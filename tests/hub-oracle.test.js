@@ -32,7 +32,8 @@ test('새 키는 월별 12달 × 6칸(이름·카드 목록·배경·이모지·
     assert.match(defOf('intro.oracle_m'+mm+'_mode'),/^(none|ddi|star)$/);
   }
   ['intro.card_oracle','intro.oracle_hero_mode','intro.oracle_title','intro.oracle_hint','intro.oracle_disclaimer','intro.oracle_deck_default','intro.oracle_saju_btn','intro.oracle_saju_note','intro.balance','intro.card_balance'].forEach(k=>assert.ok(keys.has(k),k));
-  assert.equal(defOf('intro.oracle_hero_mode'),'theme','기본은 이달의 점술관 · animal 로 바꾸면 옛 동물');
+  assert.equal(defOf('intro.oracle_hero_mode'),'mix','기본은 섞기(원장 12-01) · theme/animal/man 으로 하나만 고정');
+  assert.equal(defOf('intro.hero_mix'),'4,3,3');
 });
 test('치아 상식 카드(intro.facts·intro.card_fact)는 글 목록과 화면에서 빠졌다',()=>{
   const keys=DEFS.map(d=>d[0]);
@@ -179,4 +180,33 @@ test('캐시 키: hr.html의 hub-intro.js·hub-fortune.js ?v= 값이 올라갔�
   const f=/hub-fortune\.js\?v=(\d{10})/.exec(hr),i=/hub-intro\.js\?v=(\d{10})/.exec(hr);
   assert.ok(f&&i);assert.ok(Number(f[1])>2026100601&&Number(i[1])>2026100503);
   assert.ok(hr.indexOf('hub-fortune.js')<hr.indexOf('hub-intro.js'));
+});
+
+test('첫 화면 섞기(원장 12-01 B16·B32): 비율 4:3:3 · 바로 앞 종류는 한 번 쉼 · 그림 없는 달은 점술사 0 · 동물 조수·동물 친구들 단추', () => {
+  const j = x => JSON.parse(JSON.stringify(x));
+  assert.deepEqual(j(O.parseHeroMix('4,3,3')), [4, 3, 3]);
+  assert.deepEqual(j(O.parseHeroMix('점술관 5 · 동물 2 · 점술사 3')), [5, 2, 3]);
+  assert.deepEqual(j(O.parseHeroMix('')), [4, 3, 3], '빈 값은 기본');
+  assert.deepEqual(j(O.parseHeroMix('0,0,0')), [1, 0, 0], '다 0이면 점술관만');
+  assert.deepEqual(j(O.parseHeroMix('-1,0,2')), [0, 0, 2], '음수는 0');
+  const all = { theme: true, animal: true, man: true };
+  const pick = (r, last, av) => O.pickHeroMix([4, 3, 3], av || all, last || '', r);
+  assert.deepEqual([pick(0), pick(0.39), pick(0.41), pick(0.69), pick(0.71), pick(0.999)], ['theme', 'theme', 'animal', 'animal', 'man', 'man']);
+  assert.ok(['animal', 'man'].includes(pick(0, 'theme')), '바로 앞이 점술관이면 이번엔 다른 것');
+  assert.equal(pick(0.9, 'man', { theme: true, animal: false, man: true }), 'theme');
+  assert.equal(O.pickHeroMix([0, 0, 5], { theme: true, animal: true, man: false }, '', 0.5), 'theme', '점술사 그림 없는 달 + 다른 비율 0 → 점술관');
+  assert.equal(O.pickHeroMix([0, 3, 0], all, 'animal', 0.2), 'animal', '다른 선택지가 없으면 같은 것도 나옴');
+  // 1000번 돌려 대략 4:3:3 · 연속 같은 종류 없음
+  let last = '', cnt = { theme: 0, animal: 0, man: 0 }, rep = 0;
+  for (let i = 0; i < 3000; i++) { const k = O.pickHeroMix([4, 3, 3], all, last, (i * 0.6180339887) % 1); if (k === last) rep++; cnt[k]++; last = k; }
+  assert.equal(rep, 0);
+  assert.ok(cnt.theme > 700 && cnt.animal > 700 && cnt.man > 700, JSON.stringify(cnt));
+  for (const m of O.MAN_MONTHS) assert.ok(fs.existsSync(path.join(root, 'icons/intro/man_' + m + '.webp')), 'man_' + m + '.webp');
+  for (const m of O.MAN_MONTHS) assert.ok(defOf('intro.man_m' + m + '_name'), m);
+  assert.match(introSrc, /if\(S\.heroMode==='animal'&&S\.heroMixed\)S\.day=Math\.floor\(Math\.random\(\)\*7\);/, '섞기로 동물이 나오면 7마리 중 랜덤');
+  assert.match(introSrc, /class="hi-buddy pe" data-buddy/, '카드 옆 조수 동물');
+  assert.match(introSrc, /data-ik="intro\.buddy_label"/, '동물 친구들 이름표');
+  assert.match(introSrc, /if\(S\.theme\)selectBuddy\(S,n\);else selectDay\(S,n\);/);
+  assert.match(introSrc, /on\(himg,'error'/, '점술사 그림을 못 불러오면 이달의 카드로');
+  assert.match(read('hr.html'), /hub-intro\.js\?v=2026120101/);
 });

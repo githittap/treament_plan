@@ -1455,6 +1455,8 @@ function hubTextDefsChapter4(add){
   add('notice.btn_new',N1,'공지 화면 맨 위 「공지 작성」 단추 글','공지 작성');
   add('notice.empty',N1,'공지가 하나도 없을 때 뜨는 글','공지 없음');
   add('notice.link_full',N1,'노션 링크가 있는 공지의 「전문」 링크 글','전문 ↗');
+  add('noticeaud.label',N1,'특정 사람에게만 올린 공지의 「보는 사람」 표시({who}=보는 사람 이름들 · 2026-12-01 허브 변경 알림)','👥 {who}',['who']);
+  add('noticeaud.names',N1,'「보는 사람」 표시에 쓰는 이름 — 코드=이름;코드=이름(chief 실장·manager 매니저·desk 데스크·staff 직원·owner 원장)','chief=실장;manager=매니저;desk=데스크;staff=직원;owner=원장');
   add('notice.btn_del',N1,'공지 아래 삭제 단추 글(실장·원장 화면)','삭제');
   add('notice.attach_none',N1,'첨부가 없는 공지에 뜨는 글','첨부 없음');
   add('notice.attach_label',N1,'첨부가 있는 공지의 첨부 줄 맨 앞 글(뒤에 파일 이름 단추가 이어 붙음)','첨부:');

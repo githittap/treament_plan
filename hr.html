@@ -456,7 +456,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
 <footer>© 2026 Jung · 아산정플란트치과 · 무단 복제·배포 금지</footer>
 
 <script src="hub-fortune.js?v=2026112201"></script>
-<script src="hub-intro.js?v=2026112201"></script>
+<script src="hub-intro.js?v=2026120101"></script>
 <script>window.HUB_RECALL_CATALOG=true;</script>
 <script src="card-ledger-ui.js?v=2026101110"></script>
 <script src="payroll-bonus.js?v=2026101110"></script>
@@ -464,7 +464,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
 <script src="payroll-reply.js?v=2026112301"></script>
 <script src="payroll-compare.js?v=2026101110"></script>
 <script src="hub-help.js?v=2026112701"></script>
-<script src="hub-texts.js?v=2026120101"></script>
+<script src="hub-texts.js?v=2026120102"></script>
 <script src="hub-activity.js?v=2026101110"></script>
 <script src="security-pledge.js?v=20261003p9d"></script>
 <script src="wage-hourly.js?v=2026101110"></script>
@@ -2983,11 +2983,17 @@ async function renderNoticeBody(body,attachments){
     return `<img src="${esc(url)}" alt="${esc(attachment.name||'본문 이미지')}" style="max-width:100%;height:auto;display:block;margin:6px 0">`;
   }))).join('');
 }
+/* 공지 보는 사람 표시(2026-12-01 · 허브 변경 알림이 영향받는 사람에게만 올린 공지) — 비어 있으면 전 직원이라 표시 없음 */
+function noticeAudienceLabel(n){
+  const a=Array.isArray(n&&n.audience)?n.audience.filter(Boolean):[];if(!a.length||a.includes('all'))return '';
+  const names={};String(hubT('noticeaud.names','chief=실장;manager=매니저;desk=데스크;staff=직원;owner=원장')).split(';').forEach(p=>{const i=p.indexOf('=');if(i>0)names[p.slice(0,i).trim()]=p.slice(i+1).trim();});
+  return ' · '+esc(hubT('noticeaud.label','👥 {who}',{who:a.map(x=>names[x]||x).join('·')}));
+}
 async function renderNotice(m){
   revokeNoticeInlineObjectUrls();
   const {data:list}=await sb.from('notices').select('*').order('pinned',{ascending:false}).order('created_at',{ascending:false});
   const rows=await Promise.all((list||[]).map(async n=>`<div style="padding:8px 0;border-bottom:1px dashed var(--line)">
-      ${n.pinned?'📌 ':''}<b>${esc(n.title)}</b> <span class="sub">${md(n.created_at)} · ${esc(n.author||'')}</span>
+      ${n.pinned?'📌 ':''}<b>${esc(n.title)}</b> <span class="sub">${md(n.created_at)} · ${esc(n.author||'')}${noticeAudienceLabel(n)}</span>
       ${n.notion_url?` · <a href="${esc(n.notion_url)}" target="_blank" rel="noopener">${esc(hubT('notice.link_full','전문 ↗'))}</a>`:''}
       <div class="sub" style="white-space:pre-wrap">${await renderNoticeBody(n.body,n.attachments)}</div>${noticeAttachmentLinks(n)}
       ${isLead()?`<button class="mini rej" style="margin-top:4px" onclick="delNotice(${n.id})">${esc(hubT('notice.btn_del','삭제'))}</button>`:''}</div>`));

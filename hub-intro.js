@@ -1,4 +1,7 @@
 /* hub-intro.js — 직원허브 첫 화면(이달의 점술관 + 파티클 + 오늘 정보 · 옛 요일별 3D 동물은 intro.oracle_hero_mode=animal)
+   · 2026-12-01 원장 노션 261130-1 B16·B32 「기존의 동물도 랜덤하게 · 잘생긴 남자들 넣으면 좋겠다」: 기본(mix)은 들어올 때마다 가운데를
+     「이달의 점술관 카드 · 요일 동물(7마리 중 랜덤 3D) · 이달의 점술사(icons/intro/man_MM.webp)」 중 비율(intro.hero_mix, 기본 4,3,3)대로 고름(바로 앞 종류는 한 번 쉼).
+     카드·점술사가 나올 때도 오늘 요일 동물이 옆에 「조수」로 서 있고(누르면 말풍선), 아래 「🐾 동물 친구들」 단추로 조수를 바꿈. ?introHero=theme|animal|man 로 강제 미리보기.
    · 기본(theme): 가운데에 이달의 점술관 카드(이모지+그라데이션을 캔버스로 그림, 새 그림 파일·three.js 없음)가 떠 있고 누르면 운세 카드 창(hub-fortune.js)이 열린다.
      달마다 점술 종류·카드 목록·배경색·흩날리는 이모지·D-day가 바뀌고(글 키 intro.oracle_mMM_*), 오늘의 점괘 카드(계정+날짜로 정해지는 총운·업무운·인간관계운)가 치아 상식 카드 자리에 있다.
      ?introMonth=N(1~12)로 달을 강제해 미리볼 수 있고, ?introHero=animal|theme 로 가운데 그림을 강제할 수 있다. 상품권 추첨은 서버 함수만 정한다(hub-fortune.js).
@@ -20,6 +23,9 @@ const DAY_COLORS=['#ffb38a','#b9a4ff','#ff9f43','#ff8fb8','#5fe0b0','#ffc94a','#
 const DAY_ORDER=[1,2,3,4,5,6,0]; // 단추 순서 월~일
 const dayPng=function(n){return 'icons/intro/day'+n+'.png';};
 const dayGlb=function(n){return 'icons/intro/day'+n+'.glb';};
+/* 이달의 점술사 그림이 있는 달(원장 12-01 · 그림 icons/intro/man_MM.webp) — 없는 달은 점술사 비율을 0으로 */
+const MAN_MONTHS=['12','01','02','03'];
+const manImg=function(mk){return 'icons/intro/man_'+mk+'.webp';};
 const ANIMAL_YAW=-1.15; // 3D 동물이 그림과 같은 3/4 정면을 보는 각도
 function todayN(){
   let f=null;try{f=new URLSearchParams(location.search).get('introDay');}catch(e){}
@@ -72,7 +78,14 @@ const DEFS=[
   ['intro.soon_empty','다가오는 일정이 없을 때','2주 안에 등록된 일정이 없어요'],
   ['intro.card_quote','카드 제목 — 오늘의 한마디','💬 오늘의 한마디'],
   ['intro.card_oracle','카드 제목 — 오늘의 점괘(옛 「오늘의 치아 상식」 자리)','🔮 오늘의 점괘'],
-  ['intro.oracle_hero_mode','대문 가운데 그림 — theme(이달의 점술관 카드·기본) 또는 animal(옛 요일별 3D 동물로 되돌리기)','theme'],
+  ['intro.oracle_hero_mode','대문 가운데 그림 — mix(점술관·동물·점술사를 비율대로 랜덤 · 기본) · theme(이달의 점술관만) · animal(옛 요일별 3D 동물만) · man(이달의 점술사만)','mix'],
+  ['intro.hero_mix','대문 가운데 그림을 섞는 비율 — 점술관,동물,점술사 순서로 숫자 셋(쉼표). 0이면 그 종류는 안 나옴(원장 12-01 · 점술사 그림이 없는 달은 자동으로 0)','4,3,3'],
+  ['intro.man_m12_name','12월 점술사 이름(점술사가 나올 때 큰 인사 위 작은 글)','🔮 12월의 점술사 · 타로 마스터 리안'],
+  ['intro.man_m01_name','1월 점술사 이름(점술사가 나올 때 큰 인사 위 작은 글)','🧧 1월의 점술사 · 새해 도령 윤'],
+  ['intro.man_m02_name','2월 점술사 이름(점술사가 나올 때 큰 인사 위 작은 글)','🍃 2월의 점술사 · 오행 선비 하람'],
+  ['intro.man_m03_name','3월 점술사 이름(점술사가 나올 때 큰 인사 위 작은 글)','✨ 3월의 점술사 · 별자리 왕자 시우'],
+  ['intro.buddy_label','점술관·점술사 화면 — 요일 동물 단추 앞 이름표','🐾 동물 친구들'],
+  ['intro.buddy_hint','카드 옆 조수 동물 — 화면 읽기용 이름(누르면 한마디)','동물 친구를 누르면 한마디 해요'],
   ['intro.oracle_title','대문 큰 인사 위 작은 글 — {m}은 월, {name}은 그 달의 점술 이름','{m}월의 점술관 · {name}'],
   ['intro.oracle_hint','대문 가운데 카드 아래 안내(카드를 누르면 운세 카드 창이 열림)','카드를 눌러 오늘의 한 장을 뽑아 보세요 ✨'],
   ['intro.oracle_disclaimer','오늘의 점괘 카드 맨 아래 작은 글(재미로 보는 운세 안내)','재미로 보는 점괘예요. 믿거나 말거나 😄'],
@@ -394,6 +407,7 @@ function starRanking(names,key){
 function dayNumber(p){return Math.floor(Date.UTC(p.y,p.m-1,p.d)/86400000);}
 const ORACLE_API={hashStr:hashStr,seoulParts:seoulParts,dateKey:dateKey,oracleMonth:oracleMonth,monthKey:monthKey,parseDeck:parseDeck,pickDeckCard:pickDeckCard,parsePairs:parsePairs,
   parseBg:parseBg,parseGlyphs:parseGlyphs,fallSpecs:fallSpecs,nextEvent:nextEvent,monthRange:monthRange,dexFromDraws:dexFromDraws,oracleReading:oracleReading,starRanking:starRanking,dayNumber:dayNumber,months:ORACLE_MONTHS};
+ORACLE_API.parseHeroMix=parseHeroMix;ORACLE_API.pickHeroMix=pickHeroMix;ORACLE_API.MAN_MONTHS=MAN_MONTHS.slice();
 root.HubIntroOracle=ORACLE_API;
 
 /* ── 언제 띄우나 ── */
@@ -517,6 +531,15 @@ const CSS=`
 #hubIntro .hi-hero img{display:block;height:100%;width:auto;border-radius:18px;filter:drop-shadow(0 14px 34px rgba(0,0,0,.55)) drop-shadow(0 0 22px color-mix(in srgb,var(--day) 55%,transparent))}
 #hubIntro .hi-hero:focus-visible{outline:2px solid var(--day);outline-offset:6px;border-radius:20px}
 #hubIntro .hi-hero.wig{animation:hiWig .5s ease}
+#hubIntro .hi-hero.man img{object-fit:cover;box-shadow:0 0 0 3px color-mix(in srgb,var(--day) 70%,#ffd98a)}
+#hubIntro .hi-buddy{position:absolute;left:calc(50% + min(118px,22vw));bottom:0;height:min(38%,150px);border:0;padding:0;background:none;cursor:pointer;pointer-events:auto;animation:hiBuddy 2.8s ease-in-out infinite;-webkit-tap-highlight-color:transparent;z-index:2}
+#hubIntro .hi-buddy img{display:block;height:100%;width:auto;filter:drop-shadow(0 8px 16px rgba(0,0,0,.55))}
+#hubIntro .hi-buddy.hop{animation:hiBuddyHop .55s ease}
+#hubIntro .hi-buddy:focus-visible{outline:2px solid var(--day);outline-offset:4px;border-radius:12px}
+@keyframes hiBuddy{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes hiBuddyHop{0%{transform:translateY(0)}35%{transform:translateY(-22px) rotate(-4deg)}70%{transform:translateY(0) rotate(3deg)}100%{transform:translateY(0)}}
+#hubIntro .hi-chip.hi-buddylabel{border-color:transparent;background:none;backdrop-filter:none;-webkit-backdrop-filter:none;padding-left:2px;padding-right:2px;opacity:.85}
+@media (max-width:640px){#hubIntro .hi-buddy{left:auto;right:3%;height:min(30%,100px)}}
 @keyframes hiHero{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-9px) rotate(1deg)}}
 @keyframes hiWig{0%,100%{transform:rotate(0)}25%{transform:rotate(-5deg) scale(1.03)}75%{transform:rotate(5deg) scale(1.03)}}
 #hubIntro.theme .hi-stage{min-height:110px}
@@ -605,10 +628,33 @@ function show(opts){
 }
 
 /* ── 이달의 점술관 화면 쪽 도우미 ── */
-function heroModeNow(){
+/* 섞는 비율 글(「4,3,3」) → [점술관, 동물, 점술사]. 틀린 값은 0 · 다 0이면 점술관만 */
+function parseHeroMix(s){
+  const n=String(s==null?'':s).match(/-?\d+(?:\.\d+)?/g)||[];
+  const w=[0,1,2].map(function(i){const v=Number(n[i]);return isFinite(v)&&v>0?v:0;});
+  if(!n.length)return [4,3,3];
+  return (w[0]+w[1]+w[2])>0?w:[1,0,0];
+}
+/* 비율대로 하나 고름 — 쓸 수 없는 종류(avail false)는 빼고, 바로 앞(last)과 같은 종류는 다른 게 있으면 한 번 쉼. r은 0~1 난수 */
+function pickHeroMix(w,avail,last,r){
+  const kinds=['theme','animal','man'];
+  let ws=kinds.map(function(k,i){return avail[k]?w[i]:0;});
+  const li=kinds.indexOf(last);
+  if(li>=0&&ws[li]>0&&ws.reduce(function(a,b,i){return a+(i===li?0:b);},0)>0)ws[li]=0;
+  const tot=ws[0]+ws[1]+ws[2];if(!(tot>0))return 'theme';
+  let x=(Number(r)||0)*tot;
+  for(let i=0;i<3;i++){if(x<ws[i])return kinds[i];x-=ws[i];}
+  return kinds[ws[2]>0?2:ws[1]>0?1:0];
+}
+function heroModeNow(mk){
   let f=null;try{f=new URLSearchParams(location.search).get('introHero');}catch(e){}
-  const v=(f==='animal'||f==='theme')?f:String(T('intro.oracle_hero_mode')).trim().toLowerCase();
-  return v==='animal'?'animal':'theme'; // 모르는 값이면 기본(이달의 점술관)
+  const avail={theme:true,animal:true,man:MAN_MONTHS.indexOf(String(mk))>=0};
+  if((f==='animal'||f==='theme'||f==='man')&&avail[f])return {mode:f,mixed:false};
+  const v=String(T('intro.oracle_hero_mode')).trim().toLowerCase();
+  if((v==='animal'||v==='theme'||v==='man')&&avail[v])return {mode:v,mixed:false};
+  const mode=pickHeroMix(parseHeroMix(T('intro.hero_mix')),avail,lsGet('hubIntro.heroLast',''),Math.random()); // mix(기본)·모르는 값
+  lsSet('hubIntro.heroLast',mode);
+  return {mode:mode,mixed:true};
 }
 function currentDeck(m){
   let d=parseDeck(T('intro.oracle_m'+monthKey(m)+'_deck'));
@@ -629,9 +675,12 @@ function setupOracle(S){
   S.parts=seoulParts(now);S.dkey=dateKey(S.parts);
   S.month=oracleMonth(now,search);S.mk=monthKey(S.month);
   S.deck=currentDeck(S.month);
-  S.heroMode=heroModeNow();
+  const hm=heroModeNow(S.mk);
+  S.heroMode=hm.mode;S.heroMixed=hm.mixed;
+  S.buddy=todayN(); // 카드 옆 조수 = 오늘 요일 동물(아래 동물 친구들 단추로 바꿈)
+  if(S.heroMode==='animal'&&S.heroMixed)S.day=Math.floor(Math.random()*7); // 섞기로 동물이 나오면 7마리 중 랜덤(원장 「기존의 동물도 랜덤하게」)
   S.theme=null;
-  if(S.heroMode==='theme'){
+  if(S.heroMode==='theme'||S.heroMode==='man'){
     const bg=monthBg(S.month),glyphs=monthGlyphs(S.month);
     S.theme={bg:bg,glyphs:glyphs,art:makeThemeArt(bg,glyphs,S.dkey)};
     if(!S.theme.art){ // 색 값 탓에 못 그렸으면 기본 색으로 한 번 더(카드가 말없이 사라지지 않게)
@@ -639,6 +688,7 @@ function setupOracle(S){
       S.theme.art=makeThemeArt(dbg,glyphs,S.dkey);
       if(S.theme.art)S.theme.bg=dbg;
     }
+    if(S.heroMode==='man'){S.theme.cardArt=S.theme.art;S.theme.art=manImg(S.mk);S.theme.man=true;} // 그림을 못 불러오면 bindUi가 카드 그림으로 바꿈
   }
 }
 function applyThemeColors(S){
@@ -668,7 +718,9 @@ function makeThemeArt(bg,glyphs,seedKey){
   }catch(e){return '';}
 }
 function heroHtml(S){
-  return S.theme.art?'<button type="button" class="hi-hero pe" data-hero aria-label="'+esc(T('intro.oracle_hint'))+'"><img src="'+esc(S.theme.art)+'" alt=""></button>':'';
+  if(!S.theme.art)return '';
+  return '<button type="button" class="hi-hero pe'+(S.theme.man?' man':'')+'" data-hero aria-label="'+esc(T('intro.oracle_hint'))+'"><img src="'+esc(S.theme.art)+'" alt=""></button>'
+    +'<button type="button" class="hi-buddy pe" data-buddy aria-label="'+esc(T('intro.buddy_hint'))+'"><img src="'+esc(dayPng(S.buddy))+'" alt=""></button>';
 }
 function fallHtml(S){
   if(S.tier.reduced)return '';
@@ -770,7 +822,7 @@ ${th?fallHtml(S):''}
     <div class="sub pe" data-ik="intro.sub"></div>
     <div class="hi-hintrow"><div class="hi-hint pe" data-ik="${th?'intro.oracle_hint':'intro.model_hint'}"></div>${th?'<div class="hi-dex pe" data-dex hidden></div>':''}</div>
     <div class="hi-chips">
-      ${th?'':DAY_ORDER.map(function(n){return '<button type="button" class="hi-chip pe day" data-day="'+n+'" data-ik="intro.day'+n+'_chip"></button>';}).join('')}
+      ${th?'<span class="hi-chip hi-buddylabel pe" data-ik="intro.buddy_label"></span>':''}${DAY_ORDER.map(function(n){return '<button type="button" class="hi-chip pe day" data-day="'+n+'" data-ik="intro.day'+n+'_chip"></button>';}).join('')}
       ${th?'':'<button type="button" class="hi-chip pe" data-game data-ik="intro.chip_game"></button>'}
       ${(root.HubFortune&&opts.fortune&&opts.fortune.sb)?'<button type="button" class="hi-chip pe hi-fortune" data-fortune data-ik="intro.fortune_chip" style="display:none"></button>':''}
       ${sajuOk?'<button type="button" class="hi-chip pe hi-saju'+(S&&S.month===1?' big':'')+'" data-saju data-ik="intro.oracle_saju_btn"></button>':''}
@@ -809,6 +861,7 @@ function applyTexts(S){
     const k=n.getAttribute('data-ik');
     if(k==='greet'){n.textContent=T(greetKey(),vars);n.setAttribute('data-ikey',greetKey());return;}
     if(k==='dayname'){
+      if(S.theme&&S.theme.man){const mk='intro.man_m'+S.mk+'_name';n.textContent=T(mk);n.setAttribute('data-ikey',mk);return;}
       if(S.theme){n.textContent=T('intro.oracle_title',{m:S.month,name:T('intro.oracle_m'+S.mk+'_name')});n.setAttribute('data-ikey','intro.oracle_title');return;}
       const dk='intro.day'+S.day+'_name';n.textContent=T(dk,vars);n.setAttribute('data-ikey',dk);return;
     }
@@ -819,7 +872,8 @@ function applyTexts(S){
   const q=el.querySelector('[data-slot="quote"]');if(q){q.textContent=pickDaily('intro.quotes',0);q.setAttribute('data-ik-list','intro.quotes');}
   S.deck=currentDeck(S.month);
   renderOracle(S);renderDday(S);renderDex(S);
-  el.querySelectorAll('[data-day]').forEach(function(b){b.classList.toggle('act',Number(b.getAttribute('data-day'))===S.day);});
+  const curDay=S.theme?S.buddy:S.day;
+  el.querySelectorAll('[data-day]').forEach(function(b){b.classList.toggle('act',Number(b.getAttribute('data-day'))===curDay);});
   if(S.info)renderInfo(S);
   if(S.g&&S.g.setWords)S.g.setWords(lines('intro.particle_words'));
 }
@@ -829,6 +883,25 @@ function setDayColor(S,n){
   const c=DAY_COLORS[n]||DAY_COLORS[0],r=hexRgb(c);
   S.el.style.setProperty('--day',c);
   S.el.style.setProperty('--dayBg','rgba('+Math.round(r[0]*255)+','+Math.round(r[1]*255)+','+Math.round(r[2]*255)+',.20)');
+}
+/* 점술관·점술사 화면의 조수 동물 바꾸기(동물 친구들 단추) */
+function selectBuddy(S,n){
+  if(!(n>=0&&n<=6))return;
+  S.buddy=n;const img=S.el.querySelector('[data-buddy] img');if(img)img.src=dayPng(n);
+  S.el.querySelectorAll('[data-day]').forEach(function(b){b.classList.toggle('act',Number(b.getAttribute('data-day'))===n);});
+  buddySay(S);
+}
+/* 조수 말풍선 — 그 동물의 말(intro.dayN_say)을 누를 때마다 다음 줄로 */
+function buddySay(S){
+  const b=S.el.querySelector('[data-buddy]'),say=S.el.querySelector('.hi-say');if(!b||!say)return;
+  const L=lines('intro.day'+S.buddy+'_say');if(!L.length)return;
+  S.buddyIdx=S.buddyIdx||{};const i=S.buddyIdx[S.buddy]||0;S.buddyIdx[S.buddy]=i+1;
+  say.textContent=L[i%L.length];say.style.setProperty('--day',DAY_COLORS[S.buddy]||DAY_COLORS[0]);
+  const r=b.getBoundingClientRect(),w=say.offsetWidth||200,h=say.offsetHeight||40;
+  say.style.transform='translate('+Math.max(6,Math.min(window.innerWidth-w-6,r.left+r.width/2-w/2))+'px,'+Math.max(6,r.top-h-12)+'px)';
+  say.classList.add('on');
+  b.classList.remove('hop');void b.offsetWidth;b.classList.add('hop');
+  clearTimeout(S.buddySayT);S.buddySayT=setTimeout(function(){if(!S.destroyed)say.classList.remove('on');},2800);
 }
 /* 다른 요일 동물 보기(단추) */
 function selectDay(S,n){
@@ -911,7 +984,10 @@ function bindUi(S){
     if(e.key==='Enter'&&e.target&&e.target.closest&&e.target.closest('[data-hero],[data-saju]'))return; // 카드·사주 단추는 Enter로 누름(들어가기 아님)
     if(e.key==='Enter'||e.key==='Escape'){e.preventDefault();enter(S);}
   });
-  el.querySelectorAll('[data-day]').forEach(function(b){on(b,'click',function(){selectDay(S,Number(b.getAttribute('data-day')));});});
+  el.querySelectorAll('[data-day]').forEach(function(b){on(b,'click',function(){const n=Number(b.getAttribute('data-day'));if(S.theme)selectBuddy(S,n);else selectDay(S,n);});});
+  const bb=el.querySelector('[data-buddy]');if(bb)on(bb,'click',function(){buddySay(S);});
+  const himg=el.querySelector('[data-hero] img');
+  if(himg&&S.theme&&S.theme.man&&S.theme.cardArt)on(himg,'error',function(){himg.src=S.theme.cardArt;S.theme.art=S.theme.cardArt;S.theme.man=false;applyTexts(S);}); // 점술사 그림을 못 불러오면 이달의 카드로
   const gb=el.querySelector('[data-game]');if(gb)on(gb,'click',function(){if(S.g)S.g.startGame();});
   const fb=el.querySelector('[data-fortune]');
   if(fb){on(fb,'click',function(){openFortune(S);});loadFortuneChip(S);}
