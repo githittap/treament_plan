@@ -153,7 +153,7 @@ create table if not exists public.gbp_special_hours_sync_log (
 );
 create index if not exists idx_gbp_special_hours_sync_log_created on public.gbp_special_hours_sync_log(created_at desc, id desc);
 alter table public.gbp_special_hours_sync_log enable row level security;
-revoke all on table public.gbp_special_hours_sync_log from public, anon, authenticated;
+revoke all on table public.gbp_special_hours_sync_log from public, anon, authenticated, service_role; -- service_role도 회수(Astra B4 12-01 · 쓰기는 기록 함수로만)
 grant select on table public.gbp_special_hours_sync_log to authenticated, service_role;
 
 drop policy if exists gbp_sync_log_select_lead on public.gbp_special_hours_sync_log;

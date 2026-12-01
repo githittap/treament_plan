@@ -213,7 +213,12 @@ try {
 
   STEP='6';
   // 6) 반영 기록: service_role만 쓰기, 원장·실장만 읽기
+  // Astra B4(12-01): 운영처럼 서비스 계정에 표 직접 권한이 남아 있어도 회수 SQL 뒤엔 함수로만 씀
+  await db.exec('reset role; grant all on public.gbp_special_hours_sync_log to service_role;');
+  await db.exec(fs.readFileSync('db/gbp_log_service_role_revoke_20261201.sql', 'utf8'));
+  assert.deepEqual(await q("select has_table_privilege('service_role','public.gbp_special_hours_sync_log','insert') i, has_table_privilege('service_role','public.gbp_special_hours_sync_log','update') u, has_table_privilege('service_role','public.gbp_special_hours_sync_log','delete') d, has_table_privilege('service_role','public.gbp_special_hours_sync_log','select') s"), [{i: false, u: false, d: false, s: true}]);
   await as(db, 'service');
+  await assert.rejects(q("insert into gbp_special_hours_sync_log(action,result) values('set','ok')"), /permission denied/, 'B4: 서비스 계정 표 직접 쓰기 거절');
   const logId = (await q(`select gbp_special_hours_log_write(current_date,'set','{"closed":true}'::jsonb,'ok',null,'t2-sync') id`))[0].id;
   assert.ok(Number(logId) > 0);
   await q("select gbp_special_hours_log_write(null,'error',null,'failed','boom')");
