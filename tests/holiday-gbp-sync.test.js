@@ -58,7 +58,7 @@ test('화면에 쓰는 글은 전부 hub-texts.js에 같은 기본값으로 등�
   for (const m of hr.matchAll(/hubT\('(hgbp\.[a-z_]+)','((?:[^'\\]|\\.)*)'/g)) used.set(m[1], m[2]);
   const reg = new Map();
   for (const m of texts.matchAll(/add\('(hgbp\.[a-z_]+)',HG,'(?:[^'\\]|\\.)*','((?:[^'\\]|\\.)*)'/g)) reg.set(m[1], m[2]);
-  assert.equal(reg.size, 75);
+  assert.equal(reg.size, 76);
   assert.ok(used.size >= 30);
   for (const [k, d] of used) { assert.ok(reg.has(k), '미등록 키: ' + k); assert.equal(reg.get(k), d, '기본값 불일치: ' + k); }
   // 동작·결과 이름 등 화면 코드에서 간접으로 쓰는 키도 등록돼 있음
@@ -78,7 +78,7 @@ test('입력 권한(원장 11-25): 원장·실장·매니저·데스크 — 카�
   assert.match(hr, /ME\.department=p\?\.dept\|\|'';ME\.jobGroup=p\?\.job_group\|\|'';/);
   const c = {};
   vm.createContext(c);
-  vm.runInContext('var ME={};function isLead(){return ["chief","owner"].includes(ME.role);}' + block + ';this.can=canEditClinicHours;this.kinds=holidayGbpKindsForMe;this.rowOk=holidayGbpRowEditable;this.rowDel=holidayGbpRowDeletable;this.mode=holidayGbpPublicMode;this.setMe=m=>{ME=m;};', c);
+  vm.runInContext('var ME={};function isLead(){return ["chief","owner"].includes(ME.role);}' + block + ';this.pub=canEditPublicHolidays;this.can=canEditClinicHours;this.kinds=holidayGbpKindsForMe;this.rowOk=holidayGbpRowEditable;this.rowDel=holidayGbpRowDeletable;this.mode=holidayGbpPublicMode;this.setMe=m=>{ME=m;};', c);
   const can = me => { c.setMe(me); return c.can(); };
   assert.deepEqual([
     can({ role: 'owner' }), can({ role: 'chief' }), can({ role: 'manager' }),
@@ -86,10 +86,15 @@ test('입력 권한(원장 11-25): 원장·실장·매니저·데스크 — 카�
     can({ role: 'staff', jobGroup: 'clinical_consult', department: '진료실' }), can({ role: 'deputy', jobGroup: 'desk' }), can({ role: 'staff' })
   ], [true, true, true, true, true, false, false, false]);
   c.setMe({ role: 'manager' });
-  assert.deepEqual(Array.from(c.kinds()), ['지정휴일', '단축']);
-  assert.equal(c.rowOk({ kind: '공휴일' }), true, '매니저도 공휴일의 진료 방식은 고침');
-  assert.equal(c.rowDel({ kind: '공휴일' }), false, '공휴일 삭제는 실장·원장만');
+  assert.deepEqual(Array.from(c.kinds()), ['지정휴일', '단축', '공휴일'], '원장 12-01: 어린이날 같은 공휴일 추가는 실장·매니저 몫');
+  assert.equal(c.rowOk({ kind: '공휴일' }), true);
+  assert.equal(c.rowDel({ kind: '공휴일' }), true, '매니저도 공휴일 삭제');
   assert.equal(c.rowDel({ kind: '단축' }), true);
+  c.setMe({ role: 'staff', jobGroup: 'desk' });
+  assert.deepEqual(Array.from(c.kinds()), ['지정휴일', '단축'], '데스크는 공휴일을 새로 넣지 않음');
+  assert.equal(c.rowOk({ kind: '공휴일' }), true, '데스크도 공휴일의 진료 방식은 고침');
+  assert.equal(c.rowDel({ kind: '공휴일' }), false, '공휴일 삭제는 원장·실장·매니저만');
+  assert.deepEqual(['owner', 'chief', 'manager', 'staff'].map(role => { c.setMe({ role, jobGroup: 'desk' }); return c.pub(); }), [true, true, true, false]);
   c.setMe({ role: 'staff', jobGroup: 'clinical_consult' });
   assert.equal(c.rowOk({ kind: '단축' }), false);
   c.setMe({ role: 'chief' });
@@ -98,7 +103,7 @@ test('입력 권한(원장 11-25): 원장·실장·매니저·데스크 — 카�
   assert.equal(c.rowDel({ kind: '공휴일' }), true);
   assert.deepEqual([c.mode({ sync_gbp: false }), c.mode({ sync_gbp: true, open_time: '10:00:00', close_time: '14:00:00' }), c.mode({ sync_gbp: true })], ['normal', 'short', 'closed']);
   assert.match(hr, /const kindOpts=\(lockPublic\?\['공휴일'\]:holidayGbpKindsForMe\(\)\)\.map\(/);
-  assert.match(hr, /const lockPublic=pub&&!isLead\(\);/);
+  assert.match(hr, /const lockPublic=pub&&!canEditPublicHolidays\(\);/);
   assert.match(hr, /\$\{holidayGbpRowEditable\(h\)\?`<button class="mini" onclick="editHolidayGbp/);
 });
 
@@ -223,7 +228,7 @@ test('DB 초안: 마이그레이션·롤백·시드가 짝으로 있고 서비�
 test('PGlite: 단축 일수 계산·제약·RLS·기록 권한·2027 시드·롤백', { skip: !fs.existsSync(path.join(pkg, 'dist/index.js')) && 'PGLITE_PACKAGE_ROOT 없음' }, () => {
   const log = execFileSync(process.execPath, ['tests/sql/pglite-holiday-gbp-sync.mjs'], { cwd: root, env: { ...process.env, PGLITE_PACKAGE_ROOT: pkg }, encoding: 'utf8', timeout: 120000 });
   assert.match(log, /PGLITE_HOLIDAY_GBP_SYNC_PASS/);
-  assert.equal((log.match(/PGLITE_HOLIDAY_GBP_SCENARIO_PASS/g) || []).length, 10, 'B1·B2·B4·E1·F1·F2·F3·F4·F5·F6 시나리오 10개 통과');
+  assert.equal((log.match(/PGLITE_HOLIDAY_GBP_SCENARIO_PASS/g) || []).length, 11, 'B1·B2·B4·E1·F1·F2·F3·F4·F5·F6·G1 시나리오 11개 통과');
 });
 
 test('B1·B2 오류 코드는 화면 글로 바뀐다(저장·삭제 둘 다)', () => {
@@ -312,4 +317,13 @@ test('휴진·단축 진료 안내 창(원장 11-28 캡처 23): N일 전~그날 
   assert.match(hr, /\.mask\.hgbp-alert\{background:rgba\(12,22,32,\.94\)\}/, '닫아야 허브가 보임');
   assert.match(texts, /\{key:'hgbp\.notice_on',[^\n]*def:'true',kind:'bool'\}/);
   assert.match(texts, /\{key:'hgbp\.notice_days',[^\n]*def:'3',kind:'int',min:0,max:30,unit:'일'\}/);
+});
+
+test('바로가기 ?open=hgbp(원장 12-01 B33): 입력 권한자면 휴진·단축 창을 열고 구글 반영 기록으로 내려감', () => {
+  const fn = hr.slice(hr.indexOf('async function holidayGbpOpenFromUrl'), hr.indexOf('function holidayGbpMaskOpen('));
+  assert.match(fn, /get\('open'\)!=='hgbp'\|\|!canEditClinicHours\(\)\)return;/);
+  assert.match(fn, /await openHolidayGbpEditor\(\);/);
+  assert.match(fn, /getElementById\('hgbpLogTitle'\)/);
+  assert.match(hr, /<h3 id="hgbpLogTitle">\$\{esc\(hubT\('hgbp\.log_title','구글 반영 기록'\)\)\}<\/h3>/);
+  assert.match(hr, /maybeShowHolidayGbpReminder\(\);[^\n]*\n      if\(typeof holidayGbpOpenFromUrl==='function'\)holidayGbpOpenFromUrl\(\);/);
 });

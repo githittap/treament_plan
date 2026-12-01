@@ -252,7 +252,8 @@ try {
 
   STEP='7';
   // 7) 2027 공휴일 시드: 24일·전부 sync_gbp=false·재적용 안전·기존 행 유지
-  await db.exec("delete from holidays where date>='2026-01-01' and date<='2026-12-31'");
+  // 5단계의 「오늘 기준」 행도 지움 — 12월에 돌리면 오늘+31일이 2027-01-01(신정)과 겹쳐 시드 대신 남음(2026-12-01 발견)
+  await db.exec("delete from holidays where (date>='2026-01-01' and date<='2026-12-31') or name in ('오늘 휴진','내일 단축','보내지 않는 공휴일','30일째','31일째','어제')");
   await db.exec("insert into holidays(date,name,kind,sync_gbp,note) values('2027-05-05','원장이 고친 어린이날','공휴일',true,'원장 메모')");
   await db.exec("select set_config('app.test_uid','',false)"); // 시드는 SQL 편집기·마이그레이션(로그인 사용자 없음)으로 적용 — 수정 기록(updated_by)이 비어 있어야 함
   await db.exec(seed);
@@ -700,4 +701,37 @@ await scenario('F6 Sol 4차: 고유번호 없던 옛 백업도 중복·누락 �
   await db.exec(`insert into leave_requests(id,user_id,type,date_from,date_to,days,status) values(99,'${id(3)}','연차','2027-05-04','2027-05-06',3,'대기')`);
   await db.exec(seed);
   assert.deepEqual((await q("select count(*)::int n, count(*) filter (where date='2027-05-05')::int m from holidays where date between '2027-01-01' and '2027-12-31'"))[0], {n: 23, m: 0});
+});
+
+// ───────── 2026-12-01 원장 「어린이날 추가 같은것은 실장, 매니저에게 맡긴다」 ─────────
+const pubMgr = read('db/holiday_public_manager_20261201.sql');
+const pubMgrRollback = read('db/holiday_public_manager_20261201_rollback.sql');
+await scenario('G1 매니저도 공휴일 넣기·이름 고치기·지우기 · 데스크·일반 직원·차단 매니저는 못 함 · 롤백', async (db, q) => {
+  await db.exec(`alter table profiles add column job_group text; alter table profiles add column dept text;
+    insert into profiles(user_id,name,role,job_group,dept) values ('${id(5)}','데스크A','staff','desk',null),('${id(7)}','차단 매니저','manager',null,null);
+    update profiles set active=false where user_id='${id(7)}';`);
+  await db.exec(editors); await db.exec(fix);
+  await db.exec(pubMgr); await db.exec(pubMgr); // 다시 적용해도 안전
+  const tryAs = async (who, sql) => { await as(db, who); try { await db.exec(sql); return 'ok'; } catch (e) { return String(e.message); } finally { await sup(db); } };
+  const n = async where => (await q(`select count(*)::int n from holidays where ${where}`))[0].n;
+  assert.equal(await tryAs(2, "insert into holidays(date,name,kind,sync_gbp) values('2027-05-05','어린이날','공휴일',false)"), 'ok', '매니저가 어린이날 넣음');
+  assert.equal(await tryAs(2, "update holidays set name='어린이날(공휴일)' where date='2027-05-05'"), 'ok', '매니저가 공휴일 이름 고침');
+  assert.equal(await n("date='2027-05-05' and name='어린이날(공휴일)'"), 1);
+  assert.equal(await tryAs(2, "update holidays set kind='지정휴일' where date='2027-05-05'"), 'ok', '매니저는 종류도 바꿈');
+  assert.equal(await tryAs(2, "update holidays set kind='공휴일' where date='2027-05-05'"), 'ok');
+  // 데스크: 공휴일 새로 넣기·이름 바꾸기·지우기 못 함(진료 방식만)
+  assert.match(await tryAs(5, "insert into holidays(date,name,kind) values('2027-06-06','현충일','공휴일')"), /row-level security/);
+  assert.match(await tryAs(5, "update holidays set name='바꿈' where date='2027-05-05'"), /holiday_public_lead_only/);
+  await tryAs(5, "delete from holidays where date='2027-05-05'");
+  assert.equal(await n("date='2027-05-05'"), 1, '데스크는 공휴일을 못 지움');
+  assert.equal(await tryAs(5, "update holidays set open_time='10:00',close_time='14:00',sync_gbp=true where date='2027-05-05'"), 'ok', '데스크도 진료 방식은 고침');
+  // 일반 직원·차단 매니저: 못 넣음
+  for (const who of [3, 7]) assert.match(await tryAs(who, "insert into holidays(date,name,kind) values('2027-06-06','현충일','공휴일')"), /row-level security/, `${who}`);
+  assert.equal(await tryAs(2, "delete from holidays where date='2027-05-05'"), 'ok');
+  assert.equal(await n("date='2027-05-05'"), 0, '매니저는 공휴일 지움');
+  // 롤백: 매니저 다시 공휴일 못 넣음 · 휴진은 그대로 됨 · 실장은 그대로
+  await db.exec(pubMgrRollback); await db.exec(pubMgrRollback);
+  assert.match(await tryAs(2, "insert into holidays(date,name,kind) values('2027-06-06','현충일','공휴일')"), /row-level security/);
+  assert.equal(await tryAs(2, "insert into holidays(date,name,kind) values('2027-06-07','학회','지정휴일')"), 'ok');
+  assert.equal(await tryAs(CHIEF, "insert into holidays(date,name,kind) values('2027-06-06','현충일','공휴일')"), 'ok');
 });

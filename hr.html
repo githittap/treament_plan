@@ -464,7 +464,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
 <script src="payroll-reply.js?v=2026112301"></script>
 <script src="payroll-compare.js?v=2026101110"></script>
 <script src="hub-help.js?v=2026112701"></script>
-<script src="hub-texts.js?v=2026112801"></script>
+<script src="hub-texts.js?v=2026120101"></script>
 <script src="hub-activity.js?v=2026101110"></script>
 <script src="security-pledge.js?v=20261003p9d"></script>
 <script src="wage-hourly.js?v=2026101110"></script>
@@ -3692,9 +3692,11 @@ const HGBP_KINDS=['지정휴일','단축','공휴일'];
 /* 휴진·단축 진료 입력: 원장·실장·매니저·데스크(원장 11-25 · DB can_edit_clinic_hours와 같음).
    공휴일 행을 새로 넣거나 지우거나 날짜·이름·종류를 바꾸는 건 원장·실장만(연차·급여 기준). 매니저·데스크는 공휴일의 「진료 방식」만 고침(DB holidays_editor_guard). */
 function canEditClinicHours(){if(isLead())return true;if(ME.role==='manager')return true;return ME.role==='staff'&&(ME.jobGroup==='desk'||ME.department==='데스크');}
-function holidayGbpKindsForMe(){return isLead()?HGBP_KINDS:HGBP_KINDS.filter(k=>k!=='공휴일');}
+/* 공휴일 행(어린이날 등) 넣기·고치기·지우기: 원장·실장·매니저(원장 12-01 「어린이날 추가 같은것은 실장, 매니저에게 맡긴다」 · DB holidays_*_approvers·holidays_editor_guard와 같음) */
+function canEditPublicHolidays(){return isLead()||ME.role==='manager';}
+function holidayGbpKindsForMe(){return canEditPublicHolidays()?HGBP_KINDS:HGBP_KINDS.filter(k=>k!=='공휴일');}
 function holidayGbpRowEditable(h){return !!h&&canEditClinicHours();}
-function holidayGbpRowDeletable(h){return !!h&&(isLead()||(canEditClinicHours()&&h.kind!=='공휴일'));}
+function holidayGbpRowDeletable(h){return !!h&&(canEditPublicHolidays()||(canEditClinicHours()&&h.kind!=='공휴일'));}
 /* 공휴일 진료 방식(병원은 365일 진료): normal=평소대로(구글 그대로) · short=단축 진료(시각) · closed=휴진 */
 function holidayGbpPublicMode(h){return !h||!h.sync_gbp?'normal':(h.open_time&&h.close_time?'short':'closed');}
 function holidayGbpTime(v){return v?String(v).slice(0,5):'';}
@@ -3719,7 +3721,7 @@ function holidayGbpErrText(key,msg){
   if(key==='err_exists')return hubT('hgbp.err_exists','이 날짜에는 이미 일정이 있습니다. 아래 목록에서 수정하세요.');
   if(key==='err_leave_conflict')return hubT('hgbp.err_leave_conflict','이 날짜에 신청·승인된 연차가 있어 휴진 여부를 바꿀 수 없습니다. 먼저 그 연차의 「날짜 바꾸기」로 조정한 뒤 다시 저장하세요.');
   if(key==='err_gone')return hubT('hgbp.err_gone','이미 바뀌었거나 지워진 일정입니다 — 목록을 다시 불러왔습니다.');
-  if(key==='err_public_lead')return hubT('hgbp.err_public_lead','공휴일의 날짜·이름·종류를 바꾸거나 지우는 것은 실장·원장만 할 수 있습니다.');
+  if(key==='err_public_lead')return hubT('hgbp.err_public_lead','공휴일의 날짜·이름·종류를 바꾸거나 지우는 것은 원장·실장·매니저만 할 수 있습니다.');
   if(key==='err_month_closed')return hubT('hgbp.err_month_closed','이 날짜가 속한 달의 근태가 이미 확정되어 휴진 여부를 바꿀 수 없습니다. 근태 확정을 먼저 풀어 주세요.');
   return hubT('hgbp.err_save','저장하지 못했습니다: {msg}',{msg:msg||hubT('lvs.unknown_error','알 수 없는 오류')});
 }
@@ -3773,7 +3775,7 @@ function holidayGbpRowHtml(h){
   const pubMode=h.kind==='공휴일'?holidayGbpPublicMode(h):null,short=h.kind==='단축'||pubMode==='short';
   const time=short?holidayGbpTime(h.open_time)+'~'+holidayGbpTime(h.close_time):pubMode==='normal'?hubT('hgbp.mode_normal','평소대로 진료(구글 그대로)'):hubT('hgbp.time_closed','종일');
   const sync=h.sync_gbp?`<span class="hgbp-badge on">${esc(hubT('hgbp.sync_on','구글 보낼 대상'))}</span>`:`<span class="hgbp-badge">${esc(hubT('hgbp.sync_off','구글 대상 아님'))}</span>`;
-  return `<div class="hgbp-item"><div class="hgbp-main"><b>${esc(h.date)}</b> <span class="hgbp-kind">${esc(holidayGbpKindLabel(h.kind))}</span> <span>${esc(time)}</span> ${sync}<div class="hgbp-name">${esc(h.name)}</div></div><div class="hgbp-actions">${holidayGbpRowEditable(h)?`<button class="mini" onclick="editHolidayGbp('${esc(h.date)}')">${esc(hubT('hgbp.btn_edit','수정'))}</button>`:''}${holidayGbpRowDeletable(h)?`<button class="mini" onclick="deleteHolidayGbp('${esc(h.date)}')">${esc(hubT('hgbp.btn_del','삭제'))}</button>`:(h.kind==='공휴일'?`<span class="hint">${esc(hubT('hgbp.lead_only','공휴일은 진료 방식만 고칠 수 있음(삭제·이름은 실장·원장)'))}</span>`:'')}</div></div>`;
+  return `<div class="hgbp-item"><div class="hgbp-main"><b>${esc(h.date)}</b> <span class="hgbp-kind">${esc(holidayGbpKindLabel(h.kind))}</span> <span>${esc(time)}</span> ${sync}<div class="hgbp-name">${esc(h.name)}</div></div><div class="hgbp-actions">${holidayGbpRowEditable(h)?`<button class="mini" onclick="editHolidayGbp('${esc(h.date)}')">${esc(hubT('hgbp.btn_edit','수정'))}</button>`:''}${holidayGbpRowDeletable(h)?`<button class="mini" onclick="deleteHolidayGbp('${esc(h.date)}')">${esc(hubT('hgbp.btn_del','삭제'))}</button>`:(h.kind==='공휴일'?`<span class="hint">${esc(hubT('hgbp.lead_only','공휴일은 진료 방식만 고칠 수 있음(삭제·이름은 원장·실장·매니저)'))}</span>`:'')}</div></div>`;
 }
 function holidayGbpLogHtml(l){
   const sent=holidayGbpSentText(l.sent_value),detail=[sent,l.error?String(l.error):''].filter(Boolean).join(' · ');
@@ -3795,7 +3797,7 @@ async function renderHolidayGbpCard(box){
   if(box.isConnected===false||gen!==HGBP_GEN)return; /* 더 새로 그리는 중이면 이 결과는 버림 */
   const ed=HGBP_EDIT?rows.find(r=>r.date===HGBP_EDIT&&holidayGbpRowEditable(r)):null;if(HGBP_EDIT&&!ed)HGBP_EDIT=null;
   const f=ed||{date:today(),kind:'지정휴일',name:'',open_time:'',close_time:'',sync_gbp:true},pub=f.kind==='공휴일',pubMode=holidayGbpPublicMode(f),short=f.kind==='단축'||(pub&&pubMode==='short');
-  const lockPublic=pub&&!isLead(); /* 매니저·데스크: 공휴일은 진료 방식만 */
+  const lockPublic=pub&&!canEditPublicHolidays(); /* 데스크: 공휴일은 진료 방식만 */
   const modeOpts=[['normal',hubT('hgbp.mode_normal','평소대로 진료(구글 그대로)')],['short',hubT('hgbp.mode_short','단축 진료')],['closed',hubT('hgbp.mode_closed','휴진')]].map(([v,l])=>`<option value="${v}"${v===pubMode?' selected':''}>${esc(l)}</option>`).join('');
   const kindOpts=(lockPublic?['공휴일']:holidayGbpKindsForMe()).map(k=>`<option value="${esc(k)}"${k===f.kind?' selected':''}>${esc(holidayGbpKindLabel(k))}</option>`).join('');
   box.innerHTML=`<div class="card" id="hgbpCard"><h2>${esc(hubT('hgbp.title','🏥 병원 휴진·단축 진료'))}</h2>
@@ -3813,7 +3815,7 @@ async function renderHolidayGbpCard(box){
     <div class="rowflex" style="margin-top:8px"><button class="mini stamp" id="hgbpSaveBtn" onclick="saveHolidayGbp()">${esc(ed?hubT('hgbp.btn_update','수정 저장'):hubT('hgbp.btn_save','저장'))}</button>${ed?`<button class="mini" onclick="cancelHolidayGbpEdit()">${esc(hubT('hgbp.btn_cancel','취소'))}</button>`:''}<span id="hgbpMsg" class="hint"></span></div>
     <h3>${esc(hubT('hgbp.list_title','앞으로의 휴진·단축 일정'))}</h3>
     ${rowsErr?`<div class="cal-error">${esc(hubT('hgbp.err_load','일정을 불러오지 못했습니다.'))}</div>`:(rows.length?rows.map(holidayGbpRowHtml).join('')+(hasMore?`<div class="rowflex" style="margin-top:6px"><button class="mini" onclick="moreHolidayGbp()">${esc(hubT('hgbp.btn_more','더 보기'))}</button></div>`:''):`<div class="empty">${esc(hubT('hgbp.list_empty','등록된 일정이 없습니다.'))}</div>`)}
-    <h3>${esc(hubT('hgbp.log_title','구글 반영 기록'))}</h3><div class="hint">${esc(hubT('hgbp.log_hint','최근 20건 · 연동 작업이 구글에 보낸 결과입니다.'))}</div>
+    <h3 id="hgbpLogTitle">${esc(hubT('hgbp.log_title','구글 반영 기록'))}</h3><div class="hint">${esc(hubT('hgbp.log_hint','최근 20건 · 연동 작업이 구글에 보낸 결과입니다.'))}</div>
     ${logErr?`<div class="cal-error">${esc(hubT('hgbp.log_err','반영 기록을 불러오지 못했습니다.'))}</div>`:(logs.length?logs.map(holidayGbpLogHtml).join(''):`<div class="empty">${esc(hubT('hgbp.log_empty','아직 반영 기록이 없습니다.'))}</div>`)}
   </div>`;
 }
@@ -3860,6 +3862,18 @@ async function openHolidayGbpEditor(){
   show('hgbpEditMask');await renderHolidayGbpCard(document.getElementById('hgbpBox'));
 }
 function closeHolidayGbpEditor(){HGBP_EDIT=null;hide('hgbpEditMask');}
+/* 주소 끝에 ?open=hgbp 를 붙여 열면 휴진·단축 입력 창을 바로 열고 「구글 반영 기록」(미리보기·실제 반영 결과)으로 내려감
+   — 원장 12-01 「구글 실제 반영 작업: 미리보기 보기라고 나오는데, 어떤 파일을 봐야 확인할 수 있나?」 답의 바로가기(https://jung-plant.com/hr.html?open=hgbp) */
+async function holidayGbpOpenFromUrl(){
+  try{
+    if(typeof location==='undefined'||typeof URLSearchParams!=='function')return;
+    if(new URLSearchParams(location.search).get('open')!=='hgbp'||!canEditClinicHours())return;
+    for(let i=0;i<600&&document.getElementById('hubIntro');i++)await new Promise(r=>setTimeout(r,1000)); /* 첫 화면(3D)이 닫힌 뒤 */
+    for(let i=0;i<7200&&(HGBP_NOTICE_PENDING||holidayGbpMaskOpen('hgbpNoticeMask'));i++)await new Promise(r=>setTimeout(r,1000)); /* 휴진 안내 창을 닫은 뒤 */
+    await openHolidayGbpEditor();
+    const t=document.getElementById('hgbpLogTitle');if(t&&t.scrollIntoView)t.scrollIntoView({behavior:'smooth',block:'start'});
+  }catch(e){console.warn('hgbp open',e);}
+}
 function holidayGbpMaskOpen(id){const el=document.getElementById(id);return !!(el&&el.classList&&el.classList.contains('show'));}
 
 /* 휴진·단축 진료 안내 창 — 원장 11-28 답모음 캡처 23 「아래에 넣지말고 특정시기가 되면, 들어가게되면 팝업창을 띄워서 계속 주의를 주어라. (팝업창을 꺼야만 볼수있게)」 · 손글씨 「덴트웹처럼」「공지(3일전 알림 등)」.
@@ -3918,6 +3932,7 @@ async function maybeShowHolidayGbpReminder(){
     if(!mask){mask=document.createElement('div');mask.className='mask hgbp-alert';mask.id='hgbpRemindMask';document.body.appendChild(mask);}
     mask.innerHTML=`<div class="modal" role="alertdialog" aria-modal="true"><h3><span>${esc(hubT('hgbp.remind_title','📅 {month}월 휴진·단축 진료 입력',{month:r.month}))}</span><button class="x" onclick="hide('hgbpRemindMask')">✕</button></h3>
       <p style="margin:10px 0;line-height:1.6">${esc(holidayGbpSyncLive()?hubT('hgbp.remind_body','다음 달({month}월) 병원 휴진·단축 진료 일정을 넣어 주세요. 지금 {count}건 들어가 있습니다. 「구글에 보내기」를 켠 일정은 매월 1일에 구글 특별 영업시간에 반영됩니다.',{month:r.month,count}):hubT('hgbp.remind_body_off','다음 달({month}월) 병원 휴진·단축 진료 일정을 넣어 주세요. 지금 {count}건 들어가 있습니다. 구글 자동 반영은 아직 연결 전이라 허브에 기록만 됩니다.',{month:r.month,count}))}</p>
+      ${canEditPublicHolidays()?`<p class="hint" style="margin:0 0 10px">${esc(hubT('hgbp.remind_public','다음 달 공휴일(예: 어린이날)이 빠져 있으면 「공휴일」로 넣어 주세요 — 원장·실장·매니저 몫입니다.'))}</p>`:''}
       <div class="rowflex"><button class="mini stamp" onclick="holidayGbpRemindGo()">${esc(hubT('hgbp.remind_go','지금 입력하기'))}</button><button class="mini" onclick="hide('hgbpRemindMask')">${esc(hubT('hgbp.remind_later','닫기(다음에 허브를 열면 다시 뜸)'))}</button></div></div>`;
     show('hgbpRemindMask');
   }catch(e){console.warn('hgbp remind',e);}
@@ -6663,6 +6678,7 @@ async function onAuthed(session){
       renderNav();await render();await refreshBadges();
       if(typeof maybeShowHolidayGbpNotice==='function')maybeShowHolidayGbpNotice(); /* 휴진·단축 진료 안내 창(N일 전부터 · 전 직원 · 기다리지 않음) */
       if(typeof maybeShowHolidayGbpReminder==='function')maybeShowHolidayGbpReminder(); /* 월말 휴진·단축 입력 알림(안내 창 뒤 · 기다리지 않음) */
+      if(typeof holidayGbpOpenFromUrl==='function')holidayGbpOpenFromUrl(); /* ?open=hgbp → 휴진·단축 창의 구글 반영 기록 바로 열기 */
       // 결재선 표시(비동기)
       if(!_stepsClickBound){document.addEventListener('click',()=>setTimeout(loadSteps,300));_stepsClickBound=true;}
       _inited=rosterLoaded;
