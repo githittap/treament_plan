@@ -127,10 +127,11 @@ test('월말 입력 알림: 매달 마지막 월요일~말일에만, 다음 달 
   assert.match(fn, /mask\.className='mask hgbp-alert'/, '화면을 가리는 창(닫아야 허브가 보임)');
   assert.match(fn, /HGBP_NOTICE_PENDING\|\|holidayGbpMaskOpen\('hgbpNoticeMask'\)/, '휴진 안내 창을 먼저 띄우고 닫은 뒤에');
   assert.ok(!/holidayGbpRemindDone/.test(hr) && !/remind_done/.test(texts), '「다 넣었음(그만 보기)」 단추·글 없앰');
-  assert.match(fn, /document\.getElementById\('hubIntro'\)/, '첫 화면(3D)이 닫힌 뒤에 띄움');
+  assert.match(fn, /await holidayGbpWaitIntro\(\)/, '첫 화면(3D)이 닫힌 뒤에 띄움(오래 머물러도 빠뜨리지 않음 · Astra B6)');
   assert.match(fn, /\.or\('kind\.neq\.공휴일,sync_gbp\.eq\.true'\)/, '평소 진료 공휴일은 세지 않음');
   assert.match(fn, /holidayGbpSyncLive\(\)\?hubT\('hgbp\.remind_body'[^\n]*:hubT\('hgbp\.remind_body_off'/, '연동이 꺼져 있으면 구글 반영을 약속하지 않음');
-  assert.match(fn, /if\(document\.getElementById\('hubIntro'\)\)return;/);
+  assert.match(fn, /if\(HGBP_NOTICE_PENDING\|\|holidayGbpMaskOpen\('hgbpNoticeMask'\)\)return;/, '안내 창이 아직 열려 있으면 겹쳐 띄우지 않음(Astra B7)');
+  assert.match(fn, /const day=holidayGbpSeoulToday\(\);/, '서울 날짜(Astra B5)');
   assert.match(hr, /function holidayGbpRemindGo\(\)\{hide\('hgbpRemindMask'\);openHolidayGbpEditor\(\);\}/, '창 안에서 바로 입력');
   assert.match(hr, /renderNav\(\);await render\(\);await refreshBadges\(\);\n      if\(typeof maybeShowHolidayGbpNotice==='function'\)maybeShowHolidayGbpNotice\(\);[^\n]*\n      if\(typeof maybeShowHolidayGbpReminder==='function'\)maybeShowHolidayGbpReminder\(\);/, '안내 창 먼저(대기 표시를 먼저 세움), 월말 알림은 그 뒤');
   assert.match(texts, /\{key:'hgbp\.remind_on',[^\n]*def:'true',kind:'bool'\}/);
@@ -228,7 +229,7 @@ test('DB 초안: 마이그레이션·롤백·시드가 짝으로 있고 서비�
 test('PGlite: 단축 일수 계산·제약·RLS·기록 권한·2027 시드·롤백', { skip: !fs.existsSync(path.join(pkg, 'dist/index.js')) && 'PGLITE_PACKAGE_ROOT 없음' }, () => {
   const log = execFileSync(process.execPath, ['tests/sql/pglite-holiday-gbp-sync.mjs'], { cwd: root, env: { ...process.env, PGLITE_PACKAGE_ROOT: pkg }, encoding: 'utf8', timeout: 120000 });
   assert.match(log, /PGLITE_HOLIDAY_GBP_SYNC_PASS/);
-  assert.equal((log.match(/PGLITE_HOLIDAY_GBP_SCENARIO_PASS/g) || []).length, 11, 'B1·B2·B4·E1·F1·F2·F3·F4·F5·F6·G1 시나리오 11개 통과');
+  assert.equal((log.match(/PGLITE_HOLIDAY_GBP_SCENARIO_PASS/g) || []).length, 12, 'B1·B2·B4·E1·F1·F2·F3·F4·F5·F6·G1·H1 시나리오 12개 통과');
 });
 
 test('B1·B2 오류 코드는 화면 글로 바뀐다(저장·삭제 둘 다)', () => {
@@ -326,4 +327,21 @@ test('바로가기 ?open=hgbp(원장 12-01 B33): 입력 권한자면 휴진·단
   assert.match(fn, /getElementById\('hgbpLogTitle'\)/);
   assert.match(hr, /<h3 id="hgbpLogTitle">\$\{esc\(hubT\('hgbp\.log_title','구글 반영 기록'\)\)\}<\/h3>/);
   assert.match(hr, /maybeShowHolidayGbpReminder\(\);[^\n]*\n      if\(typeof holidayGbpOpenFromUrl==='function'\)holidayGbpOpenFromUrl\(\);/);
+});
+
+test('Astra 12-01 재검증 고침: 서울 날짜 · 첫 화면 오래 머물러도 안내 · 안내 창 열린 채면 월말 창 안 겹침 · 롤백 스위치·복원 전 재되돌림 거절', () => {
+  const sd = hr.match(/function holidayGbpSeoulToday\(\)\{[^\n]*\}/)[0];
+  const c = {}; vm.createContext(c);
+  vm.runInContext('function today(){return "x";}' + sd + ';this.f=holidayGbpSeoulToday;', c);
+  assert.match(c.f(), /^\d{4}-\d{2}-\d{2}$/);
+  const wi = hr.match(/async function holidayGbpWaitIntro\(\)\{[^\n]*\}/)[0];
+  assert.match(wi, /i<43200/);
+  assert.ok(!/i<600&&document\.getElementById\('hubIntro'\)/.test(hr), '10분 뒤 포기하던 대기 없앰');
+  const notice = hr.slice(hr.indexOf('async function maybeShowHolidayGbpNotice'), hr.indexOf('/* 월말 휴진·단축 입력 알림'));
+  assert.match(notice, /const day=holidayGbpSeoulToday\(\),rg=/);
+  for (const f of ['db/holiday_fix_20261125d_rollback.sql', 'db/holidays_2027_public_seed_rollback.sql', 'db/holiday_public_manager_20261201_rollback.sql'])
+    assert.match(read(f), /update public\.app_settings set value='false' where key='gbp\.sync_live'/, f + ' 스위치 끔(Astra B2)');
+  assert.match(read('db/holiday_gbp_sync_rollback.sql'), /raise exception 'holiday_gbp_restore_pending'/);
+  assert.match(read('db/holiday_gbp_sync_restore.sql'), /insert into public\.holidays_gbp_restore_marks_20261123 default values;/);
+  assert.match(read('docs/gbp-special-hours-contract.md'), /holiday_public_manager_20261201\.sql/);
 });

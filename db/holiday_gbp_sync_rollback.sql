@@ -6,6 +6,24 @@
 -- 여러 번 되돌리면 백업 표에 backed_up_at 이 다른 줄이 쌓임(복원은 날짜별 가장 최근 것만 씀).
 begin;
 
+-- (-1) Astra 2026-12-01 B1: 앞서 되돌린 뒤 재적용만 하고 아직 복원하지 않은 상태에서 다시 되돌리면, 재적용으로 생긴 임시 값(시각 없음·안 보냄)이
+--      「가장 최근 백업」이 돼 복원이 원래 진료 방식을 잃음 → 복원(db/holiday_gbp_sync_restore.sql)부터 하라고 거절. 이미 되돌린 상태(새 칸 없음)면 그냥 지나감.
+do $guard$
+declare last_restore timestamptz := '-infinity'; pend boolean := false;
+begin
+  if exists(select 1 from information_schema.columns where table_schema='public' and table_name='holidays' and column_name='sync_gbp')
+     and to_regclass('public.holidays_gbp_backup_20261123') is not null then
+    if to_regclass('public.holidays_gbp_restore_marks_20261123') is not null then
+      execute 'select coalesce(max(restored_at), ''-infinity''::timestamptz) from public.holidays_gbp_restore_marks_20261123' into last_restore;
+    end if;
+    execute 'select exists(select 1 from public.holidays_gbp_backup_20261123 where backed_up_at > $1)' into pend using last_restore;
+    if pend then
+      raise exception 'holiday_gbp_restore_pending' using errcode='55000',
+        hint='먼저 db/holiday_gbp_sync_restore.sql 로 복원한 뒤 다시 되돌리세요(복원 전 재되돌림은 임시 값이 백업이 됨)';
+    end if;
+  end if;
+end $guard$;
+
 -- 0) 구글 자동 연동 스위치를 먼저 끔(Sol 4차 B1 뿌리 막기): 되돌림→재적용→복원 사이에 T2가 빈 목록을 「지울 날짜」로 읽지 않게 함.
 --    재적용·복원 뒤 목록을 확인하고 원장(또는 T2)이 허브 설정에서 다시 켬.
 do $off$

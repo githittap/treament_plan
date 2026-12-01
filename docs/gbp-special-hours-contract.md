@@ -56,6 +56,8 @@ T2가 만들 일(**매월 1일 1회 + 원장이 「휴진 반영」이라고 지
 - 2027년 공휴일 24일 시드(`db/holidays_2027_public_seed.sql` — 그날을 지나는 대기·승인 연차가 있는 날짜는 건너뜀): 근거 우주항공청 월력요항(2026-06-29). 전부 `sync_gbp=false`. 설날 2027-02-06~08 + 대체공휴일 02-09, 추석 09-14~16(대체 없음), 노동절·제헌절 포함. 전부 평소대로 진료(sync_gbp=false). **운영 적용(2026-11-25): 23일 — 2027-05-05 어린이날은 그날을 지나는 대기·승인 연차가 있어 보호 트리거가 막아 빠짐(실장이 연차를 조정한 뒤 카드에서 추가).**
 - 공휴일 행(병원은 365일 진료 · 원장 11-25): `sync_gbp=false` → 평소대로 진료(목록에 안 나옴, 구글 그대로) · `sync_gbp=true`+시각 → 단축 진료(`closed=false`) · `sync_gbp=true`+시각 없음 → 휴진(`closed=true`). 공휴일은 연차·급여의 휴일 기준이라 종류는 그대로 둠. 2026-11-25부터 `sync_gbp` 기본값은 false(전송 여부를 안 적은 행은 안 보냄).
 - 입력 화면: 허브 캘린더 아래 「🏥 병원 휴진·단축 진료」 카드(원장·실장·매니저·데스크 — 원장 11-25 · 매니저·데스크는 휴진(지정휴일)·단축을 넣고 고치고 지움 · 공휴일 행은 「진료 방식」만 고침, 공휴일 추가·삭제·날짜·이름은 원장·실장만). 매달 마지막 월요일부터 말일까지 이 사람들이 허브를 열면 「다음 달 휴진·단축 진료 입력」 알림 창이 뜸(설정 `hgbp.remind_on`, 기본 켬). 병원은 365일 진료라 공휴일 행은 `sync_gbp=false`(구글로 안 보냄)가 기본. 글은 허브 설정 › 글 고치기에서 원장이 고침(키 접두 `hgbp.`).
+- **2026-11-28 바뀜**: 입력 칸은 캘린더 아래가 아니라 캘린더 위 「🏥 휴진·단축 입력」 단추로 여는 창(원장 11-28 「아래에 넣지말고 … 팝업」) · 휴진·단축 3일 전(설정 `hgbp.notice_days`)부터 전 직원에게 허브 들어올 때마다 안내 창 · 월말 입력 알림은 그만 보기 없이 매번 · `hr.html?open=hgbp`로 열면 창의 「구글 반영 기록」으로 바로 감(2026-12-01).
+- **2026-12-01 바뀜(원장 「어린이날 추가 같은것은 실장, 매니저에게 맡긴다」)**: 공휴일 행 넣기·이름·날짜·종류·지우기는 **원장·실장·매니저**(`db/holiday_public_manager_20261201.sql`). 데스크는 휴진·단축 행 + 공휴일 「진료 방식」만.
 
 ## 4b. 휴진을 바꿀 때의 안전장치(DB 트리거 `holidays_guard_status_change`)
 - 어떤 날짜의 「쉬는 날」 여부(휴진·공휴일 행이 있는지)가 바뀌는 저장(행 추가·삭제·휴진↔단축 전환·날짜 변경)은 아래를 따름. 오류는 안정된 코드 문자열로 나오고 화면이 글(`hgbp.err_leave_conflict`·`hgbp.err_month_closed`)로 바꿔 보여 줌.
@@ -79,7 +81,8 @@ T2가 만들 일(**매월 1일 1회 + 원장이 「휴진 반영」이라고 지
 되돌릴 때는 `hr.html` 먼저, 그다음 `db/holiday_gbp_sync_rollback.sql`. 달력·첫 화면은 새 칸이 없으면 옛 칸(`date,name,kind`)으로 다시 읽어 깨지지 않음.
 
 ## 되돌리기 순서(2026-11-25)
-1. `db/holiday_fix_20261125d_rollback.sql` → `db/holiday_fix_20261125b_rollback.sql` → 2. `db/holiday_editors_20261125_rollback.sql` → 3. `db/holiday_gbp_sync_rollback.sql`(`holiday_fix_20261125c.sql`은 잠금 순서만 바꿔 되돌릴 것 없음). 기반 롤백(3)만 돌려도 1·2에서 더한 권한·트리거를 함께 걷음. 모든 롤백은 먼저 `gbp.sync_live`를 끔.
+0. (12-01 변경을 걷을 때) `db/holiday_public_manager_20261201_rollback.sql` → 1. `db/holiday_fix_20261125d_rollback.sql` → `db/holiday_fix_20261125b_rollback.sql` → 2. `db/holiday_editors_20261125_rollback.sql` → 3. `db/holiday_gbp_sync_rollback.sql`(`holiday_fix_20261125c.sql`은 잠금 순서만 바꿔 되돌릴 것 없음). 기반 롤백(3)만 돌려도 1·2에서 더한 권한·트리거를 함께 걷음. 모든 롤백은 먼저 `gbp.sync_live`를 끔.
 - 다시 적용할 땐 **마이그레이션 다섯 모두**(`holiday_gbp_sync.sql` → `holiday_editors_20261125.sql` → `holiday_fix_20261125b.sql` → `holiday_fix_20261125c.sql` → `holiday_fix_20261125d.sql`)를 적용한 뒤 `db/holiday_gbp_sync_restore.sql`로 되살림(기반만 다시 적용하면 공휴일 진료 시각이 옛 제약에 걸림). 복원은 기록 고유번호 `record_uid`로 같은 기록을 알아보고 빠진 것만 새 행 번호로 넣음 — **T2는 기록의 행 번호(id)에 기대지 말고 날짜·동작·결과(·record_uid)로 읽을 것**. 고유번호가 없던 옛 백업 기록은 내용으로 정해지는 번호를 한 번 붙여 여러 번 백업돼도 한 번만 되살림.
+- **2026-12-01 덧붙임(Astra 재검증)**: 재적용 순서 끝에 `db/holiday_public_manager_20261201.sql`도 적용해야 매니저 공휴일 권한이 돌아옴(복원 전). 모든 롤백 파일은 먼저 `gbp.sync_live`를 끔. 기반 롤백은 **복원 전 재되돌림을 거절**함(`holiday_gbp_restore_pending` — 재적용만 하고 복원하지 않은 채 또 되돌리면 임시 값이 백업이 돼 원래 진료 방식을 잃음 → 복원부터). 복원 파일이 복원 표지(`holidays_gbp_restore_marks_20261123`)를 남김.
 - 근태 `attendance.is_holiday`는 2026-11-25부터 DB가 holidays 표로 직접 정함(`attendance_set_is_holiday`) — 근태 업로드와 휴진 입력이 동시에 일어나도 같은 날짜 잠금으로 어긋나지 않음.
 - 연차 신청·수정(`leave_requests`)도 같은 날짜 잠금을 잡고 DB가 일수를 다시 셈(`leave_requests_days_check`) — 화면이 보낸 일수와 다르면 `leave_days_stale`로 막고 화면은 「한 번 더 눌러 달라」고 안내함.

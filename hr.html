@@ -3868,12 +3868,16 @@ async function holidayGbpOpenFromUrl(){
   try{
     if(typeof location==='undefined'||typeof URLSearchParams!=='function')return;
     if(new URLSearchParams(location.search).get('open')!=='hgbp'||!canEditClinicHours())return;
-    for(let i=0;i<600&&document.getElementById('hubIntro');i++)await new Promise(r=>setTimeout(r,1000)); /* 첫 화면(3D)이 닫힌 뒤 */
+    if(!(await holidayGbpWaitIntro()))return; /* 첫 화면(3D)이 닫힌 뒤 */
     for(let i=0;i<7200&&(HGBP_NOTICE_PENDING||holidayGbpMaskOpen('hgbpNoticeMask'));i++)await new Promise(r=>setTimeout(r,1000)); /* 휴진 안내 창을 닫은 뒤 */
     await openHolidayGbpEditor();
     const t=document.getElementById('hgbpLogTitle');if(t&&t.scrollIntoView)t.scrollIntoView({behavior:'smooth',block:'start'});
   }catch(e){console.warn('hgbp open',e);}
 }
+/* 서울 기준 오늘(기기 시간대가 UTC여도 한국 자정에 바뀜 — Astra 12-01 B5) */
+function holidayGbpSeoulToday(){try{const s=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s;}catch(e){}return today();}
+/* 첫 화면(3D)이 닫힐 때까지 기다림 — 오래 머물러도 이번 입장의 안내를 빠뜨리지 않음(Astra 12-01 B6 · 최대 12시간) */
+async function holidayGbpWaitIntro(){for(let i=0;i<43200&&document.getElementById('hubIntro');i++)await new Promise(r=>setTimeout(r,1000));return !document.getElementById('hubIntro');}
 function holidayGbpMaskOpen(id){const el=document.getElementById(id);return !!(el&&el.classList&&el.classList.contains('show'));}
 
 /* 휴진·단축 진료 안내 창 — 원장 11-28 답모음 캡처 23 「아래에 넣지말고 특정시기가 되면, 들어가게되면 팝업창을 띄워서 계속 주의를 주어라. (팝업창을 꺼야만 볼수있게)」 · 손글씨 「덴트웹처럼」「공지(3일전 알림 등)」.
@@ -3885,12 +3889,11 @@ async function maybeShowHolidayGbpNotice(){
   HGBP_NOTICE_PENDING=true; /* 월말 입력 알림은 이 창이 끝날 때까지 기다림 */
   try{
     if(typeof hubSettingBoolean!=='function'||!hubSettingBoolean('hgbp.notice_on',true))return;
-    const day=today(),rg=holidayGbpNoticeRange(day,typeof hubSettingChecked==='function'?hubSettingChecked('hgbp.notice_days',3):3);if(!rg)return;
+    const day=holidayGbpSeoulToday(),rg=holidayGbpNoticeRange(day,typeof hubSettingChecked==='function'?hubSettingChecked('hgbp.notice_days',3):3);if(!rg)return;
     let rows=[];
     try{const res=await sb.from('holidays').select('date,name,kind,open_time,close_time,sync_gbp').gte('date',rg.from).lte('date',rg.to).order('date');if(res.error)return;rows=holidayGbpNoticeRows(res.data);}catch(e){return;}
     if(!rows.length)return;
-    for(let i=0;i<600&&document.getElementById('hubIntro');i++)await new Promise(r=>setTimeout(r,1000)); /* 첫 화면(3D)이 닫힌 뒤에 띄움 */
-    if(document.getElementById('hubIntro'))return; /* 10분 넘게 첫 화면이면 이번엔 안 띄움(다음에 허브를 열 때 다시) */
+    if(!(await holidayGbpWaitIntro()))return; /* 첫 화면(3D)이 닫힌 뒤에 띄움 */
     if(HGBP_NOTICE_SHOWN)return;HGBP_NOTICE_SHOWN=true;
     let mask=document.getElementById('hgbpNoticeMask');
     if(!mask){mask=document.createElement('div');mask.className='mask hgbp-alert';mask.id='hgbpNoticeMask';document.body.appendChild(mask);}
@@ -3921,10 +3924,10 @@ async function maybeShowHolidayGbpReminder(){
   try{
     if(HGBP_REMIND_SHOWN||!canEditClinicHours())return;
     if(typeof hubSettingBoolean!=='function'||!hubSettingBoolean('hgbp.remind_on',true))return;
-    const day=today();if(!holidayGbpRemindDue(day))return;
-    for(let i=0;i<600&&document.getElementById('hubIntro');i++)await new Promise(r=>setTimeout(r,1000)); /* 첫 화면(3D)이 닫힌 뒤에 띄움 */
-    if(document.getElementById('hubIntro'))return; /* 10분 넘게 첫 화면이면 이번엔 안 띄움(다음에 허브를 열 때 다시) */
-    for(let i=0;i<7200&&(HGBP_NOTICE_PENDING||holidayGbpMaskOpen('hgbpNoticeMask'));i++)await new Promise(r=>setTimeout(r,1000)); /* 휴진 안내 창을 먼저 — 닫은 뒤에 띄움 */
+    const day=holidayGbpSeoulToday();if(!holidayGbpRemindDue(day))return;
+    if(!(await holidayGbpWaitIntro()))return; /* 첫 화면(3D)이 닫힌 뒤에 띄움 */
+    for(let i=0;i<43200&&(HGBP_NOTICE_PENDING||holidayGbpMaskOpen('hgbpNoticeMask'));i++)await new Promise(r=>setTimeout(r,1000)); /* 휴진 안내 창을 먼저 — 닫은 뒤에 띄움 */
+    if(HGBP_NOTICE_PENDING||holidayGbpMaskOpen('hgbpNoticeMask'))return; /* 12시간 넘게 안내 창이 열려 있으면 두 창을 겹쳐 띄우지 않음(Astra 12-01 B7) */
     if(HGBP_REMIND_SHOWN)return;HGBP_REMIND_SHOWN=true;
     const r=holidayGbpNextMonthRange(day);let count='?';
     try{const res=await sb.from('holidays').select('date',{count:'exact',head:true}).gte('date',r.from).lt('date',r.to).or('kind.neq.공휴일,sync_gbp.eq.true');if(!res.error&&typeof res.count==='number')count=res.count;}catch(e){}

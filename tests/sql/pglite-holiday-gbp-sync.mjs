@@ -618,9 +618,14 @@ await scenario('F4 Sol 2차: 여러 번 되돌려 같은 번호에 쌓인 기록
   await db.exec(rollback);
   await db.exec(sync);
   await as(db, 'service'); await q("select gbp_special_hours_log_write(null,'noop','{\"open_time\":\"10:00\",\"close_time\":\"14:00\"}'::jsonb,'skipped')"); await sup(db);
+  // Astra 12-01 B1: 복원 전 재되돌림은 거절(임시 값이 백업이 되는 것을 막음) → 넷 재적용 → 복원 → 그 뒤엔 다시 되돌리고 복원해도 A·B 하나씩
+  await assert.rejects(db.exec(rollback), /holiday_gbp_restore_pending/);
+  await db.exec('rollback').catch(() => {});
+  await db.exec(editors); await db.exec(fix); await db.exec(fixc);
+  await db.exec(restoreSql); await db.exec(restoreSql);
   await db.exec(rollback);
   await db.exec(sync); await db.exec(editors); await db.exec(fix); await db.exec(fixc);
-  await db.exec(restoreSql); await db.exec(restoreSql);
+  await db.exec(restoreSql);
   const logs = await q("select id::int id, action, result from gbp_special_hours_sync_log order by id");
   assert.equal(logs.filter(l => l.action === 'set' && l.result === 'ok').length, 1, 'A가 되살아남');
   assert.equal(logs.filter(l => l.action === 'noop').length, 1, 'B도 되살아남');
@@ -734,4 +739,28 @@ await scenario('G1 매니저도 공휴일 넣기·이름 고치기·지우기 ·
   assert.match(await tryAs(2, "insert into holidays(date,name,kind) values('2027-06-06','현충일','공휴일')"), /row-level security/);
   assert.equal(await tryAs(2, "insert into holidays(date,name,kind) values('2027-06-07','학회','지정휴일')"), 'ok');
   assert.equal(await tryAs(CHIEF, "insert into holidays(date,name,kind) values('2027-06-06','현충일','공휴일')"), 'ok');
+});
+
+// ───────── 2026-12-01 Astra 재검증 B1·B2: 복원 전 재되돌림 거절 · 진료 방식 보존 · 단독 롤백 스위치 ─────────
+await scenario('H1 복원 전 재되돌림은 거절되고 원래 단축 진료·구글 보내기가 그대로 복원됨 · 단독 롤백 셋도 스위치 끔', async (db, q) => {
+  await db.exec(`alter table profiles add column job_group text; alter table profiles add column dept text;`);
+  const all = async () => { await db.exec(editors); await db.exec(fix); await db.exec(fixc); await db.exec(fixd); await db.exec(pubMgr); };
+  await all();
+  await db.exec("insert into holidays(date,name,kind,open_time,close_time,sync_gbp,note) values('2099-03-03','학회 단축','단축','09:30','13:30',true,'메모'),('2099-03-05','공휴일 휴진','공휴일',null,null,true,'휴진')");
+  const snap = async () => q("select date::text d, open_time::text o, close_time::text c, sync_gbp s, note from holidays where date in ('2099-03-03','2099-03-05') order by date");
+  const before = await snap();
+  await db.exec(rollback); await db.exec(sync); await all();            // 되돌림 → 재적용(아직 복원 안 함)
+  await assert.rejects(db.exec(rollback), /holiday_gbp_restore_pending/); // 여기서 또 되돌리면 거절
+  await db.exec('rollback').catch(() => {});
+  await db.exec(restoreSql);
+  assert.deepEqual(await snap(), before, '단축 시각·구글 보내기·메모 그대로');
+  await db.exec(rollback); await db.exec(sync); await all(); await db.exec(restoreSql); // 복원 뒤엔 정상 순서 반복 가능
+  assert.deepEqual(await snap(), before);
+  await db.exec(rollback); await db.exec(rollback);                       // 이미 되돌린 상태에서 또 되돌려도 오류 없음
+  await db.exec(sync); await all();                                       // 다시 올린 뒤 단독 롤백 셋 확인
+  for (const f of ['db/holiday_fix_20261125d_rollback.sql', 'db/holidays_2027_public_seed_rollback.sql', 'db/holiday_public_manager_20261201_rollback.sql']) {
+    await db.exec("insert into app_settings(key,value) values('gbp.sync_live','true') on conflict (key) do update set value='true'");
+    await db.exec(read(f));
+    assert.equal((await q("select value from app_settings where key='gbp.sync_live'"))[0].value, 'false', f);
+  }
 });

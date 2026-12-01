@@ -1,5 +1,13 @@
 -- 되돌리기: 공휴일 행은 다시 원장·실장만(2026-12-01 이전 운영 상태 그대로)
 begin;
+-- 0) 구글 자동 연동 스위치를 먼저 끔(계약서 「모든 롤백은 먼저 스위치를 끔」 · Astra 2026-12-01 B2) — 확인 뒤 원장·T2가 허브 설정에서 다시 켬.
+do $off$
+begin
+  if to_regclass('public.app_settings') is not null then
+    update public.app_settings set value='false' where key='gbp.sync_live';
+    if not found then insert into public.app_settings(key,value) values('gbp.sync_live','false'); end if;
+  end if;
+end $off$;
 
 create or replace function public.holidays_editor_guard()
 returns trigger language plpgsql security definer set search_path = '' as $$

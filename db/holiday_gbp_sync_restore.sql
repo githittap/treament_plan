@@ -32,4 +32,9 @@ begin
        order by x.created_at, x.id;
   end if;
 end $rs$;
+-- 복원 표지(Astra 2026-12-01 B1): 이 시각 뒤에 만든 백업이 없어야 다시 되돌릴 수 있음(되돌리기 파일이 확인).
+create table if not exists public.holidays_gbp_restore_marks_20261123(restored_at timestamptz not null default now());
+alter table public.holidays_gbp_restore_marks_20261123 enable row level security;
+revoke all on table public.holidays_gbp_restore_marks_20261123 from public, anon, authenticated;
+insert into public.holidays_gbp_restore_marks_20261123 default values;
 commit;
