@@ -1,4 +1,4 @@
-// 2026-12-04 수기 출퇴근 승인 권한(원장 지시): 매니저 승인·반려, 원장 대기 바로 확정, 매니저 자기 건 금지 — db/manual_attendance_approvers_20261204.sql
+// 2026-12-04 수기 출퇴근 승인 — 원장·실장·매니저 같은 권한(원장 2차 지시): db/manual_attendance_approvers_20261204.sql + manual_attendance_equal_approvers_20261204.sql
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -24,23 +24,28 @@ try{
   insert into public.attendance_issues(user_id,work_date,type,reason,rule_label) values('${staff}','2026-09-22','시업누락','지문 단일 인식(자동 감지)','자동');`+fs.readFileSync('db/attendance_issue_resolution_release.sql','utf8'));
   await db.exec(fs.readFileSync('db/attendance_issue_evidence.sql','utf8'));
   await db.exec(fs.readFileSync('db/manual_attendance_approvers_20261204.sql','utf8'));
+  await db.exec(fs.readFileSync('db/manual_attendance_equal_approvers_20261204.sql','utf8'));
+  await db.exec(`insert into public.attendance values('${staff}','2026-10-14','09:00','18:00','fp',0,0,0,'지문')`);
   await q('set role authenticated');
   const as=uid=>q(`select set_config('app.test_uid','${uid}',false)`);
   const submit=async(uid,date)=>{await as(uid);return (await q(`select id from public.submit_manual_attendance('${date}','09:00','18:00',0,0,'',0,'시험 입력',true)`))[0].id;};
   const review=async(uid,id,action)=>{await as(uid);return (await q(`select status from public.review_manual_attendance(${id},'${action}')`))[0].status;};
   const fails=async(uid,id,action,re)=>{let e='';try{await review(uid,id,action)}catch(x){e=String(x)}assert.match(e,re);};
-  // 1) 매니저 승인 → 실장승인 → 원장 확정
-  const a=await submit(staff,'2026-10-05');assert.equal(await review(manager,a,'approve'),'실장승인');assert.equal(await review(owner,a,'approve'),'원장확정');
-  // 2) 원장은 대기에서 바로 원장확정(지문 없는 날은 수기 근태로 들어감)
-  const b=await submit(staff,'2026-10-06');assert.equal(await review(owner,b,'approve'),'원장확정');
-  await as(owner);assert.equal((await q(`select source from public.attendance where user_id='${staff}' and work_date='2026-10-06'`))[0].source,'manual');
-  // 3) 매니저 반려 · 실장 승인은 예전 그대로
-  const c=await submit(staff,'2026-10-07');assert.equal(await review(manager,c,'reject'),'반려');
-  const d=await submit(staff,'2026-10-08');assert.equal(await review(chief,d,'approve'),'실장승인');
-  // 4) 매니저는 자기 건 승인·반려 못 함 · 실장 자기 건은 예전처럼 됨
-  const e=await submit(manager,'2026-10-09');await fails(manager,e,'approve',/cannot review own/);await fails(manager,e,'reject',/cannot review own/);assert.equal(await review(chief,e,'approve'),'실장승인');
-  const f=await submit(chief,'2026-10-12');assert.equal(await review(chief,f,'approve'),'실장승인');
-  // 5) 직원은 승인 못 함 · 매니저는 실장승인 건을 다시 승인 못 함
-  const g=await submit(other,'2026-10-13');await fails(staff,g,'approve',/not allowed/);await review(manager,g,'approve');await fails(manager,g,'approve',/not allowed/);
-  console.log('pglite manual-attendance-approvers 20261204 ok');
+  // 1) 세 명 누구든 승인 한 번 → 원장확정(지문 없는 날은 수기 근태로 들어감)
+  const a=await submit(staff,'2026-10-05');assert.equal(await review(manager,a,'approve'),'원장확정');
+  await as(owner);assert.equal((await q(`select source from public.attendance where user_id='${staff}' and work_date='2026-10-05'`))[0].source,'manual');
+  const b=await submit(staff,'2026-10-06');assert.equal(await review(chief,b,'approve'),'원장확정');
+  const b2=await submit(staff,'2026-10-07');assert.equal(await review(owner,b2,'approve'),'원장확정');
+  await fails(manager,a,'approve',/immutable/);
+  // 2) 반려도 세 명 같음
+  const c=await submit(staff,'2026-10-08');assert.equal(await review(manager,c,'reject'),'반려');
+  // 3) 자기 건은 셋 다 못 함 — 다른 사람이 처리
+  const e=await submit(manager,'2026-10-09');await fails(manager,e,'approve',/cannot review own/);await fails(manager,e,'reject',/cannot review own/);assert.equal(await review(chief,e,'approve'),'원장확정');
+  const f=await submit(chief,'2026-10-12');await fails(chief,f,'approve',/cannot review own/);assert.equal(await review(manager,f,'approve'),'원장확정');
+  // 4) 직원은 승인 못 함
+  const g=await submit(other,'2026-10-13');await fails(staff,g,'approve',/not allowed/);
+  // 5) 지문 기록이 있고 인식오류 승인이 없는 날: 실장승인에서 멈춤 · 다시 승인하면 이유를 알림 · 지문 기록은 그대로
+  const h=await submit(staff,'2026-10-14');assert.equal(await review(manager,h,'approve'),'실장승인');await fails(owner,h,'approve',/fingerprint evidence requires approved recognition-error issue/);
+  await as(owner);assert.equal((await q(`select source from public.attendance where user_id='${staff}' and work_date='2026-10-14'`))[0].source,'fp');
+  console.log('pglite manual-attendance-equal-approvers 20261204 ok');
 }finally{await db.close();}
