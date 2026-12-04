@@ -1,9 +1,9 @@
 -- 수기 출퇴근 승인 권한 넓힘 (T8 · 2026-12-04 원장 지시)
--- 원장: 「수기 출퇴근 검토하는 란에 … 반려버튼만 있고 승인버튼이 없다. 승인버튼을 만들어 주고, 승인권한을 신동광 매니저랑 임은숙 실장에게도 부여해줘」
+-- 원장: 「수기 출퇴근 검토하는 란에 … 반려버튼만 있고 승인버튼이 없다. 승인버튼을 만들어 주고, 승인권한을 (매니저)랑 (실장)에게도 부여해줘」
 -- 바뀐 점:
 --   1) 「대기」 건: 실장(chief)·매니저(manager)가 승인 → 「실장승인」 · 원장(owner)은 「대기」에서 바로 승인 → 「원장확정」(한 번에 끝).
 --   2) 반려: 매니저도 가능(대기·실장승인 건).
---   3) 실장·매니저는 자기 수기 입력을 스스로 승인·반려하지 못함(원장은 예외).
+--   3) 매니저는 자기 수기 입력을 스스로 승인·반려하지 못함(실장·원장은 예전과 같음).
 --   본문 나머지(지문 기록이 있으면 인식오류 승인 확인·근태 반영·상태 이력)는 운영 본문 그대로.
 -- 되돌리기: db/manual_attendance_approvers_20261204_rollback.sql
 begin;
@@ -16,7 +16,7 @@ begin
   role_name:=coalesce(public.my_role(),''); select * into r from public.attendance_manual_entries where id=p_id; if not found then raise exception 'manual attendance not found'; end if;
   perform pg_advisory_xact_lock(hashtextextended(r.user_id::text||'|'||r.work_date::text,0)); select * into r from public.attendance_manual_entries where id=p_id for update; if not found then raise exception 'manual attendance disappeared'; end if;
   if r.status='원장확정' then raise exception 'confirmed manual attendance is immutable'; end if; if exists(select 1 from public.attendance_manual_entries newer where newer.supersedes_id=r.id and newer.status in ('대기','실장승인')) then raise exception 'obsolete manual attendance version'; end if;
-  if role_name in ('manager','chief') and r.user_id=auth.uid() then raise exception 'cannot review own manual attendance'; end if;
+  if role_name='manager' and r.user_id=auth.uid() then raise exception 'cannot review own manual attendance'; end if;
   select name into actor_name from public.profiles where user_id=auth.uid();
   if p_action='reject' and role_name in ('manager','chief','owner') and r.status in ('대기','실장승인') then update public.attendance_manual_entries set status='반려',chief_by=case when role_name in ('manager','chief') then actor_name else chief_by end,chief_at=case when role_name in ('manager','chief') then now() else chief_at end,owner_by=case when role_name='owner' then actor_name else owner_by end,owner_at=case when role_name='owner' then now() else owner_at end where id=p_id;
   elsif p_action='approve' and role_name in ('manager','chief') and r.status='대기' then update public.attendance_manual_entries set status='실장승인',chief_by=actor_name,chief_at=now() where id=p_id;

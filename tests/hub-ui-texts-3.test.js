@@ -42,6 +42,8 @@ function attendanceLegacyLayout(value){return String(value)
 const OVERTIME_REASON_TEXT_KEYS=new Set(['att.manual.f_ot_req','att.manual.f_ot_opt','att.manual.m_ot_reason','att.manual.ot_plan_prefix','att.manual.ot_actual_prefix','att.review.ot_total','att.review.ot_none']); // 제출 오류·사유 있는 기록에서만 보임 — attendance-overtime-reason.test.js에서 확인
 const MANUAL_MATCH_TEXT_KEYS=new Set(['att.review.fp_match']); // 2026-11-27 2차 ③: 지문과 출퇴근이 같은 수기 줄에만 붙는 배지 — attendance-rules2-20261127 시험에서 실제 렌더로 확인
 const P7_DATE_TEXT_KEYS=new Set(['att.manual.confirm_discard','att.manual.m_loading','att.manual.m_load_fail']);
+// 12-04 「매니저 승인」 단추 글: 시험 화면의 매니저(u1)는 자기 건만 있어 단추가 안 나옴 → 아래 별도 확인(manualAttendanceReviewer 시험)으로 봄.
+const MANAGER_OK_KEYS=new Set(['att.btn.manager_ok']);
 const MANAGER_ONLY_LEAVE_TEXT_KEYS=new Set(['leave.pend.btn_ok_manager','leave.m_ok_confirm_manager','leave.grant.manual',
   'leave.ledger.history_title','leave.ledger.history_load_fail','leave.ledger.history_th_name','leave.ledger.history_th_date','leave.ledger.history_th_kind','leave.ledger.history_th_days','leave.ledger.history_th_note','leave.ledger.history_empty',
   // 매니저 수기 기록과 원장 설정은 leave-manager-access.test.js에서 실제 호출함.
@@ -87,7 +89,7 @@ const dynRows=defs=>defs.map(d=>({key:d.key,value:'«'+d.key+'»'+(d.vars?' '+d.
 /* ───────────── 1. 기본 글 목록 ───────────── */
 test('차례 3 글 목록: 키 모양·중복 없음·{자리표시자} 일치·화면 묶음 14개(출퇴근·근태차이 8 · 근무표 2 · 연차 4)',()=>{
   const h=helpers(),defs=h.hubTextDefs().filter(d=>CH3.test(d.key));
-  assert.equal(defs.length,506,'차례 3 글 키 수(올해 생긴 연차 문구 14개 · 2026-11-23 연장 사유 문구 10개 · 11-26 사유 선택 안내 1개 · 11-27 근태 규칙 2·3차 문구 16개 포함)');
+  assert.equal(defs.length,507,'차례 3 글 키 수(올해 생긴 연차 문구 14개 · 2026-11-23 연장 사유 문구 10개 · 11-26 사유 선택 안내 1개 · 11-27 근태 규칙 2·3차 문구 16개 포함)');
   assert.equal(new Set(defs.map(d=>d.key)).size,defs.length);
   for(const d of defs){
     assert.match(d.key,/^[a-z][a-z0-9_.]{1,80}$/,d.key);
@@ -194,12 +196,20 @@ test('시험이 실제로 잡는지: 화면 글을 한 글자만 바꾸면 대�
   assert.notEqual((await renderAll(changed3,{engine:false}))['att.xl.save.ok'],golden['att.xl.save.ok']);
 });
 
+test('수기 출퇴근 검토(12-04): 매니저도 칸을 보고 「매니저 승인」 글 키를 쓰며, 원장은 대기에서도 원장 확정 · 매니저는 자기 건 못 함',()=>{
+  assert.match(hr,/function manualAttendanceReviewer\(\)\{return \['owner','chief','manager'\]\.includes\(ME\.role\);\}/);
+  assert.match(hr,/ME\.role==='manager'\?hubT\('att\.btn\.manager_ok','매니저 승인'\):hubT\('att\.btn\.chief_ok','실장 승인'\)/);
+  assert.match(hr,/r\.status==='대기'&&\(ME\.role==='chief'\|\|ME\.role==='manager'&&r\.user_id!==ME\.id\)/);
+  assert.match(hr,/\(r\.status==='대기'\|\|r\.status==='실장승인'\)&&ME\.role==='owner'\?/);
+  assert.match(hr,/\(r\.status==='대기'\|\|r\.status==='실장승인'\)&&\(ME\.role!=='manager'\|\|r\.user_id!==ME\.id\)/);
+});
+
 /* ───────────── 3. 표에 값이 있으면 그 글 ───────────── */
 test('표에 값이 있으면 그 글: 고쳐 쓰는 글이 화면(제목·표 머리·단추·알림창·확인창·메시지)에 나온다',async()=>{
   const h=helpers(),defs=h.hubTextDefs().filter(d=>CH3.test(d.key));
   const stat=new Set([...hr.matchAll(/\bdata-hub(?:k|ph)="([a-z0-9_.]+)"/g)].map(m=>m[1]));
-  const dyn=defs.filter(d=>!stat.has(d.key)&&!P7_DATE_TEXT_KEYS.has(d.key)); // 날짜 전환 글 3개는 attendance-date-switch.test.js의 실제 호출로 확인함
-  assert.equal(dyn.length,484); // 2026-11-23 연장 사유·실제 한 일 문구 10개 추가 · 11-26 사유 선택 안내 1개 · 11-27 근태 규칙 2·3차 문구 16개
+  const dyn=defs.filter(d=>!stat.has(d.key)&&!P7_DATE_TEXT_KEYS.has(d.key)&&!MANAGER_OK_KEYS.has(d.key)); // 날짜 전환 글 3개는 attendance-date-switch.test.js의 실제 호출로 확인함
+  assert.equal(dyn.length,484); // 12-04 매니저 승인 단추는 MANAGER_OK_KEYS로 따로 // 2026-11-23 연장 사유·실제 한 일 문구 10개 추가 · 11-26 사유 선택 안내 1개 · 11-27 근태 규칙 2·3차 문구 16개
   const out=await renderAll(hr,{engine:true,textRows:dynRows(dyn),settings:{}});
   const b2Defs=defs.filter(d=>/^att\.issue\.p_date$|^att\.issueform\.|^att\.myissue\.|^att\.issue\.(?:evidence_|admin_evidence|awaiting_staff|auto_clock_)/.test(d.key));
   const b2Observed=await require('./fixtures/hub3-harness.cjs').observeAttendanceIssueB2(hr,{textRows:dynRows(b2Defs)});
