@@ -27,7 +27,7 @@ test('출석 수직 경로 프론트 연결이 포함되어 있다', () => {
   assert.match(html, /bounds\.start\)\.lt\('work_date',bounds\.next\)/);
   assert.match(html, /att\.issueform\.m_fail/);
   assert.match(html, /a\.source==='manual'/);
-  assert.match(html, /r\.user_id!==ME\.id&&\(r\.status==='대기'\|\|r\.status==='실장승인'&&!fp\)/); // 12-04 원장·실장·매니저 같은 「승인」 단추(자기 건 제외)
+  assert.match(html, /r\.user_id!==ME\.id&&\(r\.status==='대기'\|\|r\.status==='실장승인'\)/); // 12-04 원장·실장·매니저 같은 「승인」 단추(자기 건 제외)
   // 12-04 원장 지시로 원장도 대기 건을 바로 확정함(옛 「원장은 실장승인 뒤에만」 금지 검사는 뺌)
 });
 

@@ -25,6 +25,7 @@ try{
   await db.exec(fs.readFileSync('db/attendance_issue_evidence.sql','utf8'));
   await db.exec(fs.readFileSync('db/manual_attendance_approvers_20261204.sql','utf8'));
   await db.exec(fs.readFileSync('db/manual_attendance_equal_approvers_20261204.sql','utf8'));
+  await db.exec(fs.readFileSync('db/manual_attendance_fp_oneclick_20261204.sql','utf8'));
   await db.exec(`insert into public.attendance values('${staff}','2026-10-14','09:00','18:00','fp',0,0,0,'지문')`);
   await q('set role authenticated');
   const as=uid=>q(`select set_config('app.test_uid','${uid}',false)`);
@@ -45,7 +46,12 @@ try{
   // 4) 직원은 승인 못 함
   const g=await submit(other,'2026-10-13');await fails(staff,g,'approve',/not allowed/);
   // 5) 지문 기록이 있고 인식오류 승인이 없는 날: 실장승인에서 멈춤 · 다시 승인하면 이유를 알림 · 지문 기록은 그대로
-  const h=await submit(staff,'2026-10-14');assert.equal(await review(manager,h,'approve'),'실장승인');await fails(owner,h,'approve',/fingerprint evidence requires approved recognition-error issue/);
-  await as(owner);assert.equal((await q(`select source from public.attendance where user_id='${staff}' and work_date='2026-10-14'`))[0].source,'fp');
+  const h=await submit(staff,'2026-10-14');assert.equal(await review(manager,h,'approve'),'원장확정');
+  await as(owner);assert.equal((await q(`select source from public.attendance where user_id='${staff}' and work_date='2026-10-14'`))[0].source,'fp','지문 원본은 그대로');
+  assert.deepEqual((await q(`select i.rule_label,i.status,i.type,r.clock_in::text from public.attendance_issues i join public.attendance_issue_resolutions r on r.issue_id=i.id where i.user_id='${staff}' and i.work_date='2026-10-14'`)),[{rule_label:'지문인식오류',status:'원장확정',type:'정정',clock_in:'09:00:00'}],'소명을 만들어 승인 + 인정 근태');
+  // 6) 열린 자동 소명이 이미 있으면 새로 만들지 않고 그것을 승인
+  await db.exec(`reset role; insert into public.attendance values('${staff}','2026-10-15','09:30','18:00','fp',30,0,0,'지문'); insert into public.attendance_issues(user_id,work_date,type,reason,rule_label) values('${staff}','2026-10-15','시업누락','자동 감지','자동'); set role authenticated;`);
+  const k=await submit(staff,'2026-10-15');assert.equal(await review(chief,k,'approve'),'원장확정');
+  await as(owner);assert.deepEqual((await q(`select count(*)::int n, min(status) s, min(rule_label) l from public.attendance_issues where user_id='${staff}' and work_date='2026-10-15'`))[0],{n:1,s:'원장확정',l:'지문인식오류'});
   console.log('pglite manual-attendance-equal-approvers 20261204 ok');
 }finally{await db.close();}

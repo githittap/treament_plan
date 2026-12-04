@@ -200,7 +200,7 @@ test('시험이 실제로 잡는지: 화면 글을 한 글자만 바꾸면 대�
 
 test('수기 출퇴근 검토(12-04): 원장·실장·매니저 셋 다 같은 「승인」 단추 · 자기 건은 못 함 · 근무표는 모아서 「저장하기」',()=>{
   assert.match(hr,/function manualAttendanceReviewer\(\)\{return \['owner','chief','manager'\]\.includes\(ME\.role\);\}/);
-  assert.match(hr,/r\.user_id!==ME\.id&&\(r\.status==='대기'\|\|r\.status==='실장승인'&&!fp\)\?`<button class="mini stamp" onclick="reviewManualAttendance\(\$\{r\.id\},'approve'\)">\$\{esc\(hubT\('att\.btn\.manual_ok','승인'\)\)\}/);
+  assert.match(hr,/r\.user_id!==ME\.id&&\(r\.status==='대기'\|\|r\.status==='실장승인'\)\?`<button class="mini stamp" onclick="reviewManualAttendance\(\$\{r\.id\},'approve'\)">\$\{esc\(hubT\('att\.btn\.manual_ok','승인'\)\)\}/);
   assert.match(hr,/\(r\.status==='대기'\|\|r\.status==='실장승인'\)&&r\.user_id!==ME\.id\?` <button class="mini rej"/);
   assert.doesNotMatch(hr,/att\.btn\.manager_ok|att\.btn\.owner_ok/);
   assert.match(hr,/onchange="queueScheduleRoleMember\(/);
