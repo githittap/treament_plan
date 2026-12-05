@@ -326,6 +326,7 @@ test('구글 반영 제안(원장 12-05 노션 1204-01 · Sol 1차 고침): DB �
   const sql = read('db/gbp_sync_proposals_20261205.sql');
   assert.match(sql, /\('gbp\.propose_on','true'\), \('gbp\.approvers','owner,chief,manager'\)/);
   assert.match(sql, /'owner,chief,manager'\), ' ', ''\), ','\)/, 'DB 기본 승인자도 같음');
+  assert.match(sql, /if not p_ok then[^\n]*\n\s*ds := array\(select d from unnest\(ds\) d where d >= \(now\(\) at time zone 'Asia\/Seoul'\)::date order by d\);[\s\S]*?insert into public\.gbp_sync_proposals\(status, dates\) values \('pending', ds\)/, '실패한 날짜는 대기 제안으로 되돌림');
   for (const fnName of ['gbp_sync_next()', 'gbp_sync_finish(uuid, boolean, text)']) {
     assert.match(sql, new RegExp('revoke all on function public\\.' + fnName.replace(/[()]/g, '\\$&') + ' from public, anon, authenticated;'), fnName + ' 직원 실행 불가');
     assert.match(sql, new RegExp('grant execute on function public\\.' + fnName.replace(/[()]/g, '\\$&') + ' to service_role;'), fnName + ' T2(service_role)만');

@@ -902,6 +902,13 @@ await scenario('I1 휴진·단축 저장 → 대기 제안 1개에 날짜가 모
   assert.equal(await propDec(db, q, 2, pv.uid, pv.sig, 'approve'), 'approved');
   await as(db, 'service'); await q('select * from gbp_sync_next()'); assert.equal((await q(`select gbp_sync_finish('${rows[1].uid}',false,repeat('가',900)) s`))[0].s, 'failed'); await sup(db);
   assert.equal((await q(`select length(result_note)::int n from gbp_sync_proposals where id=${rows[1].id}`))[0].n, 500);
+  // 실패한 날짜는 대기 제안으로 돌아옴 — 승인자가 다시 정함(조용히 사라지지 않음)
+  const back = (await propRows(db, q, OWNER)).filter(r => r.status === 'pending');
+  assert.equal(back.length, 1); assert.deepEqual(back[0].dates, [d(10), d(12)]);
+  pv = await propPv(db, q, 2);
+  assert.equal(pv.uid, back[0].uid); assert.equal(pv.busy, false);
+  assert.deepEqual(propItems(pv.items), [[d(10), 'clear', null], [d(12), 'set', '{"open_time":"10:00","close_time":"13:00"}']], '기록대로 다시 계산');
+  assert.equal(await propDec(db, q, 2, pv.uid, pv.sig, 'dismiss'), 'dismissed');
   // 승인자를 원장만으로 바꾸면 매니저는 못 보고 못 정함 · 원장은 「반영 안 함」(지문 필요)
   await db.exec("update app_settings set value='owner' where key='gbp.approvers'");
   assert.equal(await propTry(db, CHIEF, `delete from holidays where date='${d(20)}'`), 'ok');

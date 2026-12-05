@@ -18,6 +18,7 @@
 --   4) gbp_sync_next() / gbp_sync_finish(uid, ok, msg) — T2 PC 숨김 작업(10분마다)만 부름(service_role 전용).
 --      next: 가장 먼저 승인된 제안 1건을 「반영 중」으로 바꿔 돌려줌(두 번 돌지 않음) · items 그대로만 반영(조회 기간 없음 · Sol 1차 B2).
 --      finish 는 next 가 준 uid 로만(롤백·재적용으로 id 가 다시 1부터 시작해도 옛 작업의 늦은 완료가 새 작업을 끝내지 못함 · Sol 2차 B12).
+--      실패(false)로 끝내면 그 제안의 오늘 이후 날짜를 대기 제안으로 되돌림 — 승인자가 다시 정함(반영된 날은 기록대로 다시 계산 · 실패한 변경이 조용히 사라지지 않게).
 --   5) 설정 gbp.propose_on(기본 켬 — 끄면 새 제안을 만들지 않음) · gbp.approvers(기본 owner,chief,manager).
 --   6) 기존 복원 SQL(holiday_gbp_sync_restore.sql)은 hub.gbp_propose_skip=on 을 걸어 제안을 만들지 않음 · 기존 롤백(holiday_gbp_sync_rollback.sql)은
 --      이 표가 남아 있으면 「이 기능의 롤백부터」라고 거절(Sol 1차 B6).
@@ -257,16 +258,25 @@ grant execute on function public.gbp_sync_next() to service_role;
 drop function if exists public.gbp_sync_finish(bigint, boolean, text); -- 옛 판(숫자 번호로 끝냄)
 create or replace function public.gbp_sync_finish(p_uid uuid, p_ok boolean, p_msg text default null)
 returns text language plpgsql security definer set search_path = '' as $$
-declare st text;
+declare st text; ds date[];
 begin
   if p_ok is null or p_uid is null then raise exception 'gbp_proposal_bad_result' using errcode='22023'; end if;
   update public.gbp_sync_proposals p
      set status = case when p_ok then 'done' else 'failed' end,
          finished_at = now(), updated_at = now(), result_note = left(p_msg, 500)
    where p.uid = p_uid and p.status = 'running'
-  returning p.status into st;
+  returning p.status, p.dates into st, ds;
   if st is null then
     raise exception 'gbp_proposal_not_running' using errcode='P0001';
+  end if;
+  if not p_ok then -- 실패한 날짜는 대기 제안으로 되돌림(다음 입장 때 창이 다시 뜸 · items 는 그때 기록대로 다시 계산)
+    ds := array(select d from unnest(ds) d where d >= (now() at time zone 'Asia/Seoul')::date order by d);
+    if cardinality(ds) > 0 then
+      insert into public.gbp_sync_proposals(status, dates) values ('pending', ds)
+      on conflict (status) where status='pending' do update
+        set dates = array(select distinct d from unnest(public.gbp_sync_proposals.dates || excluded.dates) d order by d),
+            updated_at = now();
+    end if;
   end if;
   return st;
 end $$;
