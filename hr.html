@@ -223,6 +223,7 @@ tr.new td{background:var(--mint-dk)}
 .modal .x{margin-left:auto;background:none;border:none;color:var(--gray);font-size:20px}
 .mask.hgbp-alert{background:rgba(12,22,32,.94)} /* 휴진 안내·월말 입력 창: 닫아야 허브가 보임(원장 11-28) */
 .hgbp-notice-list{margin:8px 0 12px 20px;line-height:1.9;font-size:15px}
+.hgbp-prop{margin:8px 0;padding:8px 10px;border:1px solid var(--green,#1a8f6a);border-radius:8px;font-size:13px;line-height:1.6}.hgbp-prop .rowflex{gap:6px;align-items:center} /* 구글 반영 제안(원장 12-05 노션 1204-01) */
 .appstamp{display:inline-block;border:2px solid #c0392b;color:#c0392b;border-radius:8px;padding:4px 8px;font-size:11px;font-weight:800;line-height:1.2;text-align:center;transform:rotate(-8deg)}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px 10px}
 .manual-clock-mobile{display:none;width:100%;min-width:0}@media(max-width:640px){.manual-clock-desktop{display:none}.manual-clock-mobile{display:block}}
@@ -3790,6 +3791,21 @@ function holidayGbpNoticeLine(h,day){
   const short=!!(h.open_time&&h.close_time)&&(h.kind==='단축'||h.kind==='공휴일');
   return hubT('hgbp.notice_line','{when} · {month}월 {day}일({wd}) {kind}{time} — {name}',{when,month:+m[2],day:+m[3],wd,kind:short?hubT('hgbp.kind_short','단축 진료'):hubT('hgbp.kind_closed','휴진'),time:short?' '+holidayGbpTime(h.open_time)+'~'+holidayGbpTime(h.close_time):'',name:String(h.name||'')});
 }
+/* 구글 반영 제안 — 원장 12-05 노션 1204-01 「휴진 입력되면 켜는 거고 … 허브에 들어오면 그걸 제안하는 팝업이 뜨고 → 거기서 승인하면 돌게」.
+   제안 날짜 하나를 「지금 구글에 보낼 값」 한 줄로(행이 없거나 보내기 끔이면 구글 특별 영업시간을 지움) */
+function holidayGbpPropLine(date,h){
+  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date||''));if(!m)return '';
+  const wd=String(hubT('hgbp.weekdays','일월화수목금토')).charAt(new Date(Date.UTC(+m[1],+m[2]-1,+m[3])).getUTCDay())||'';
+  const send=!!(h&&h.sync_gbp),short=send&&!!h.open_time&&!!h.close_time;
+  const what=!send?hubT('hgbp.prop_clear','평소대로 진료(구글 특별 영업시간 지움)'):short?hubT('hgbp.prop_short','단축 진료 {open}~{close}',{open:holidayGbpTime(h.open_time),close:holidayGbpTime(h.close_time)}):hubT('hgbp.prop_closed','휴진');
+  return hubT('hgbp.prop_line','{month}월 {day}일({wd}) {what}{name}',{month:+m[2],day:+m[3],wd,what,name:send&&h.name?' — '+String(h.name):''});
+}
+function holidayGbpPropErrText(error){
+  const s=String(error&&error.message||'');
+  if(s.includes('gbp_proposal_gone'))return hubT('hgbp.prop_gone','이미 다른 사람이 처리한 제안입니다.');
+  if(s.includes('gbp_proposal_forbidden'))return hubT('hgbp.prop_forbidden','승인은 원장·실장·매니저만 할 수 있습니다.');
+  return hubT('hgbp.prop_err','처리하지 못했습니다: {msg}',{msg:s||hubT('lvs.unknown_error','알 수 없는 오류')});
+}
 /* holiday-gbp:test-end */
 let HGBP_EDIT=null,HGBP_LIMIT=HGBP_PAGE,HGBP_GEN=0,HGBP_BUSY=false; /* HGBP_GEN: 카드를 새로 그릴 때마다 +1 — 저장·삭제 응답은 보낸 때의 카드에만 적용(Sol 3차 B1) */
 function holidayGbpKindChanged(){
@@ -3812,13 +3828,14 @@ function holidayGbpLogHtml(l){
 async function renderHolidayGbpCard(box){
   if(!box||!canEditClinicHours())return;
   const gen=++HGBP_GEN;{const b0=box.querySelector&&box.querySelector('#hgbpSaveBtn');if(b0)b0.disabled=true;} /* 새 폼이 그려지기 전엔 옛 폼으로 저장 못 함 */
-  let rows=[],logs=[],rowsErr=null,logErr=null;
+  let rows=[],logs=[],props=[],rowsErr=null,logErr=null;
   try{
-    const [a,b]=await Promise.all([
+    const [a,b,c]=await Promise.all([
       sb.from('holidays').select('date,name,kind,open_time,close_time,sync_gbp,note').gte('date',today()).order('date').limit(HGBP_LIMIT+1),
-      sb.from('gbp_special_hours_sync_log').select('id,holiday_date,action,sent_value,result,error,created_at').order('created_at',{ascending:false}).order('id',{ascending:false}).limit(20)
+      sb.from('gbp_special_hours_sync_log').select('id,holiday_date,action,sent_value,result,error,created_at').order('created_at',{ascending:false}).order('id',{ascending:false}).limit(20),
+      Promise.resolve(sb.from('gbp_sync_proposals').select('id,status,dates').in('status',['pending','approved','running']).order('id',{ascending:false}).limit(5)).catch(e=>({data:null,error:e})) /* 승인할 수 있는 사람만 보임 · 표가 아직 없어도 카드는 그대로 */
     ]);
-    rows=a.data||[];rowsErr=a.error;logs=b.data||[];logErr=b.error;
+    rows=a.data||[];rowsErr=a.error;logs=b.data||[];logErr=b.error;props=c&&!c.error&&c.data||[];
   }catch(e){rowsErr=e;logErr=e;}
   const hasMore=rows.length>HGBP_LIMIT;if(hasMore)rows=rows.slice(0,HGBP_LIMIT);
   const live=holidayGbpSyncLive();
@@ -3830,7 +3847,8 @@ async function renderHolidayGbpCard(box){
   const kindOpts=(lockPublic?['공휴일']:holidayGbpKindsForMe()).map(k=>`<option value="${esc(k)}"${k===f.kind?' selected':''}>${esc(holidayGbpKindLabel(k))}</option>`).join('');
   box.innerHTML=`<div class="card" id="hgbpCard"><h2>${esc(hubT('hgbp.title','🏥 병원 휴진·단축 진료'))}</h2>
     <div class="hint">${esc(hubT('hgbp.hint','여기 올린 휴진·단축 진료 일정은 직원허브에 기록됩니다. 연차·근태 계산에서는 휴진·공휴일만 쉬는 날로 보고 단축 진료는 근무일로 봅니다. 이미 연차가 신청·승인된 날짜를 휴진으로 바꾸거나 되돌리려면 먼저 그 연차의 「날짜 바꾸기」로 조정해야 합니다.'))}</div>
-    ${live?`<div class="hint">${esc(hubT('hgbp.notice_on','「구글에 보내기」를 켠 날짜는 매월 1일과 원장 지시 때 실행되는 연동 작업이 앞으로 60일 안의 일정을 구글 비즈니스 프로필의 특별 영업시간에 반영합니다. 결과는 아래 「구글 반영 기록」에서 확인하세요.'))}</div>`:`<div class="cal-error">${esc(hubT('hgbp.notice_off','구글 자동 반영은 아직 연결 전입니다 — 지금은 기록만 됩니다. 「구글에 보낼 대상으로 표시」한 날짜는 구글 영업시간이 바뀌지 않으니 구글 비즈니스 프로필에서는 직접 고쳐 주세요.'))}</div>`}
+    ${holidayGbpPropBannerHtml(props)}
+    ${live?`<div class="hint">${esc(hubT('hgbp.notice_on','「구글에 보내기」를 켠 일정을 넣거나 고치면 원장·실장·매니저에게 「구글 반영」 제안 창이 뜨고, 승인하면 그때 구글 비즈니스 프로필의 특별 영업시간에 반영합니다(최대 10분 안에 시작). 결과는 아래 「구글 반영 기록」에서 확인하세요.'))}</div>`:`<div class="cal-error">${esc(hubT('hgbp.notice_off','구글 자동 반영은 아직 연결 전입니다 — 지금은 기록만 됩니다. 「구글에 보낼 대상으로 표시」한 날짜는 구글 영업시간이 바뀌지 않으니 구글 비즈니스 프로필에서는 직접 고쳐 주세요.'))}</div>`}
     <div class="hgbp-form" data-edit="${ed?esc(ed.date):''}" data-gen="${gen}">
       <label>${esc(hubT('hgbp.f_date','날짜'))}<input type="date" id="hgbpDate" value="${esc(f.date)}"${lockPublic?' disabled':''}></label>
       <label>${esc(hubT('hgbp.f_kind','종류'))}<select id="hgbpKind" onchange="holidayGbpKindChanged()"${lockPublic?' disabled':''}>${kindOpts}</select></label>
@@ -3838,7 +3856,7 @@ async function renderHolidayGbpCard(box){
       <label>${esc(hubT('hgbp.f_open','문 여는 시각'))}<input type="time" id="hgbpOpen" value="${esc(holidayGbpTime(f.open_time))}"${short?'':' disabled'}></label>
       <label>${esc(hubT('hgbp.f_close','문 닫는 시각'))}<input type="time" id="hgbpClose" value="${esc(holidayGbpTime(f.close_time))}"${short?'':' disabled'}></label>
       <label class="hgbp-wide">${esc(hubT('hgbp.f_reason','사유'))}<input id="hgbpName" maxlength="100" value="${esc(f.name)}"${lockPublic?' readonly':''} placeholder="${esc(hubT('hgbp.ph_reason','예: 학회 참석 휴진'))}"></label>
-      <label class="hgbp-check" id="hgbpSyncWrap"${pub?' hidden':''}><input type="checkbox" id="hgbpSync"${f.sync_gbp?' checked':''}> ${esc(live?hubT('hgbp.f_sync','구글에 보내기(매월 1일·원장 지시 때 자동 연동)'):hubT('hgbp.f_sync_off','구글에 보낼 대상으로 표시'))}</label>
+      <label class="hgbp-check" id="hgbpSyncWrap"${pub?' hidden':''}><input type="checkbox" id="hgbpSync"${f.sync_gbp?' checked':''}> ${esc(live?hubT('hgbp.f_sync','구글에 보내기(저장하면 반영 제안 → 원장·실장·매니저가 승인하면 반영)'):hubT('hgbp.f_sync_off','구글에 보낼 대상으로 표시'))}</label>
     </div>
     <div class="rowflex" style="margin-top:8px"><button class="mini stamp" id="hgbpSaveBtn" onclick="saveHolidayGbp()">${esc(ed?hubT('hgbp.btn_update','수정 저장'):hubT('hgbp.btn_save','저장'))}</button>${ed?`<button class="mini" onclick="cancelHolidayGbpEdit()">${esc(hubT('hgbp.btn_cancel','취소'))}</button>`:''}<span id="hgbpMsg" class="hint"></span></div>
     <h3>${esc(hubT('hgbp.list_title','앞으로의 휴진·단축 일정'))}</h3>
@@ -3874,7 +3892,7 @@ function holidayGbpLateResult(ok,date,error){
 }
 async function deleteHolidayGbp(date){
   if(!canEditClinicHours()||HGBP_BUSY)return;
-  if(!confirm(holidayGbpSyncLive()?hubT('hgbp.del_confirm','{date} 일정을 삭제할까요? 구글에 이미 반영된 날짜라면 다음 연동 때 구글에서도 지워집니다.',{date}):hubT('hgbp.del_confirm_off','{date} 일정을 삭제할까요?',{date})))return;
+  if(!confirm(holidayGbpSyncLive()?hubT('hgbp.del_confirm','{date} 일정을 삭제할까요? 구글에 이미 반영된 날짜라면 반영 제안을 승인할 때 구글에서도 지워집니다.',{date}):hubT('hgbp.del_confirm_off','{date} 일정을 삭제할까요?',{date})))return;
   const gen=HGBP_GEN;setStatus('saving');HGBP_BUSY=true;let data=null,error=null;try{({data,error}=await sb.from('holidays').delete().eq('date',date).select('date'));}catch(e){error=e;}finally{HGBP_BUSY=false;}
   if(gen!==HGBP_GEN){holidayGbpLateResult(!error&&!!(data&&data.length),date,error);return;}
   if(error){setStatus('error');const msg=$('#hgbpMsg');if(msg)msg.textContent=holidayGbpErrText(holidayGbpSaveErrKey(error),error.message);return;}
@@ -3947,12 +3965,13 @@ function holidayGbpNextMonthRange(day){
   const ny=mo===12?y+1:y,nm=mo===12?1:mo+1,ay=nm===12?ny+1:ny,am=nm===12?1:nm+1;
   return {month:nm,from:`${ny}-${p(nm)}-01`,to:`${ay}-${p(am)}-01`};
 }
-let HGBP_REMIND_SHOWN=false;
+let HGBP_REMIND_SHOWN=false,HGBP_REMIND_PENDING=false; /* HGBP_REMIND_PENDING: 월말 알림이 뜰 차례면 구글 반영 제안 창은 그 뒤에(12-05) */
 async function maybeShowHolidayGbpReminder(){
   try{
     if(HGBP_REMIND_SHOWN||!canEditClinicHours())return;
     if(typeof hubSettingBoolean!=='function'||!hubSettingBoolean('hgbp.remind_on',true))return;
     const day=holidayGbpSeoulToday();if(!holidayGbpRemindDue(day))return;
+    HGBP_REMIND_PENDING=true;
     if(!(await holidayGbpWaitIntro()))return; /* 첫 화면(3D)이 닫힌 뒤에 띄움 */
     for(let i=0;i<43200&&(HGBP_NOTICE_PENDING||holidayGbpMaskOpen('hgbpNoticeMask'));i++)await new Promise(r=>setTimeout(r,1000)); /* 휴진 안내 창을 먼저 — 닫은 뒤에 띄움 */
     if(HGBP_NOTICE_PENDING||holidayGbpMaskOpen('hgbpNoticeMask'))return; /* 12시간 넘게 안내 창이 열려 있으면 두 창을 겹쳐 띄우지 않음(Astra 12-01 B7) */
@@ -3962,13 +3981,64 @@ async function maybeShowHolidayGbpReminder(){
     let mask=document.getElementById('hgbpRemindMask');
     if(!mask){mask=document.createElement('div');mask.className='mask hgbp-alert';mask.id='hgbpRemindMask';document.body.appendChild(mask);}
     mask.innerHTML=`<div class="modal" role="alertdialog" aria-modal="true"><h3><span>${esc(hubT('hgbp.remind_title','📅 {month}월 휴진·단축 진료 입력',{month:r.month}))}</span><button class="x" onclick="hide('hgbpRemindMask')">✕</button></h3>
-      <p style="margin:10px 0;line-height:1.6">${esc(holidayGbpSyncLive()?hubT('hgbp.remind_body','다음 달({month}월) 병원 휴진·단축 진료 일정을 넣어 주세요. 지금 {count}건 들어가 있습니다. 「구글에 보내기」를 켠 일정은 매월 1일에 구글 특별 영업시간에 반영됩니다.',{month:r.month,count}):hubT('hgbp.remind_body_off','다음 달({month}월) 병원 휴진·단축 진료 일정을 넣어 주세요. 지금 {count}건 들어가 있습니다. 구글 자동 반영은 아직 연결 전이라 허브에 기록만 됩니다.',{month:r.month,count}))}</p>
+      <p style="margin:10px 0;line-height:1.6">${esc(holidayGbpSyncLive()?hubT('hgbp.remind_body','다음 달({month}월) 병원 휴진·단축 진료 일정을 넣어 주세요. 지금 {count}건 들어가 있습니다. 「구글에 보내기」를 켠 일정은 원장·실장·매니저가 반영 제안을 승인하면 구글 특별 영업시간에 반영됩니다.',{month:r.month,count}):hubT('hgbp.remind_body_off','다음 달({month}월) 병원 휴진·단축 진료 일정을 넣어 주세요. 지금 {count}건 들어가 있습니다. 구글 자동 반영은 아직 연결 전이라 허브에 기록만 됩니다.',{month:r.month,count}))}</p>
       ${canEditPublicHolidays()?`<p class="hint" style="margin:0 0 10px">${esc(hubT('hgbp.remind_public','다음 달 공휴일(예: 어린이날)이 빠져 있으면 「공휴일」로 넣어 주세요 — 원장·실장·매니저 몫입니다.'))}</p>`:''}
       <div class="rowflex"><button class="mini stamp" onclick="holidayGbpRemindGo()">${esc(hubT('hgbp.remind_go','지금 입력하기'))}</button><button class="mini" onclick="hide('hgbpRemindMask')">${esc(hubT('hgbp.remind_later','닫기(다음에 허브를 열면 다시 뜸)'))}</button></div></div>`;
     show('hgbpRemindMask');
-  }catch(e){console.warn('hgbp remind',e);}
+  }catch(e){console.warn('hgbp remind',e);}finally{HGBP_REMIND_PENDING=false;}
 }
 function holidayGbpRemindGo(){hide('hgbpRemindMask');openHolidayGbpEditor();} /* 창 안에서 바로 입력(캘린더 아래로 가지 않음) */
+
+/* 구글 특별 영업시간 반영 제안 — 원장 12-05 노션 1204-01 「(구글 자동 스위치) 끄는 게 좋겠다, 직원허브에서 이벤트가 등록되면 자동으로 트리거」
+   · 「허브에 들어오면 그걸 제안하는 팝업이 뜨고 → 거기서 승인하면 돌게」.
+   휴진·단축을 저장하면 DB가 대기 제안을 만듦(gbp_sync_proposals · 원장·실장·매니저만 보임) → 그 사람이 허브에 들어오면 화면을 가린 창으로 뜸
+   → 승인하면 T2 PC가 10분 안에 받아 구글에 반영(gbp_sync_next/finish) · 「반영 안 함」 · 「나중에」는 닫기만(다음에 들어오면 다시 뜸).
+   휴진 안내 창·월말 입력 알림이 먼저 — 둘 다 닫힌 뒤에 뜸. 설정 gbp.propose_on(기본 켬) · 승인할 수 있는 사람은 설정 gbp.approvers. */
+function holidayGbpPropBannerHtml(props){
+  const list=(props||[]).filter(p=>p&&['pending','approved','running'].includes(p.status));
+  if(!list.length)return '';
+  return '<div class="hgbp-prop" id="hgbpPropBanner">'+list.map(p=>{
+    if(p.status==='pending')return `<div class="rowflex"><b>${esc(hubT('hgbp.prop_banner_pending','구글 반영 대기 {n}일 — 승인해야 구글에 반영됩니다.',{n:(p.dates||[]).length}))}</b><button class="mini stamp" data-prop="1" onclick="holidayGbpPropDecide(${Number(p.id)},'approve')">${esc(hubT('hgbp.prop_approve','승인 — 구글에 반영'))}</button><button class="mini" data-prop="1" onclick="holidayGbpPropDecide(${Number(p.id)},'dismiss')">${esc(hubT('hgbp.prop_dismiss','반영 안 함'))}</button></div>`;
+    return `<div>${esc(p.status==='running'?hubT('hgbp.prop_banner_running','구글에 반영하는 중입니다.'):hubT('hgbp.prop_banner_approved','승인됨 — 곧 구글 반영을 시작합니다(최대 10분).'))}</div>`;
+  }).join('')+'</div>';
+}
+let HGBP_PROP_SHOWN=false,HGBP_PROP_BUSY=false;
+function holidayGbpPropBlocked(){return HGBP_NOTICE_PENDING||HGBP_REMIND_PENDING||holidayGbpMaskOpen('hgbpNoticeMask')||holidayGbpMaskOpen('hgbpRemindMask');}
+async function maybeShowHolidayGbpProposal(){
+  try{
+    if(HGBP_PROP_SHOWN)return;
+    if(typeof hubSettingBoolean!=='function'||!hubSettingBoolean('gbp.propose_on',true))return;
+    let p=null;
+    try{const res=await sb.from('gbp_sync_proposals').select('id,dates').eq('status','pending').order('id',{ascending:false}).limit(1);if(res.error||!res.data||!res.data.length)return;p=res.data[0];}catch(e){return;} /* 승인할 수 없는 사람은 0행 */
+    const dates=(p.dates||[]).map(String).filter(d=>/^\d{4}-\d{2}-\d{2}$/.test(d)).sort();if(!dates.length)return;
+    if(!(await holidayGbpWaitIntro()))return; /* 첫 화면(3D)이 닫힌 뒤 */
+    for(let i=0;i<43200&&holidayGbpPropBlocked();i++)await new Promise(r=>setTimeout(r,1000)); /* 휴진 안내·월말 알림을 먼저 */
+    if(holidayGbpPropBlocked()||HGBP_PROP_SHOWN)return;HGBP_PROP_SHOWN=true;
+    let rows=[];try{const res=await sb.from('holidays').select('date,name,kind,open_time,close_time,sync_gbp').in('date',dates);if(!res.error)rows=res.data||[];}catch(e){}
+    const byDate=new Map(rows.map(h=>[String(h.date),h])),MAX=10;
+    const lines=dates.slice(0,MAX).map(d=>`<li>${esc(holidayGbpPropLine(d,byDate.get(d)))}</li>`).join('')+(dates.length>MAX?`<li>${esc(hubT('hgbp.prop_more','외 {n}일',{n:dates.length-MAX}))}</li>`:'');
+    let mask=document.getElementById('hgbpPropMask');
+    if(!mask){mask=document.createElement('div');mask.className='mask hgbp-alert';mask.id='hgbpPropMask';document.body.appendChild(mask);}
+    const id=Number(p.id);
+    mask.innerHTML=`<div class="modal" role="alertdialog" aria-modal="true"><h3><span>${esc(hubT('hgbp.prop_title','🔄 구글 특별 영업시간 반영 제안'))}</span><button class="x" onclick="hide('hgbpPropMask')">✕</button></h3>
+      <p style="margin:10px 0;line-height:1.6">${esc(holidayGbpSyncLive()?hubT('hgbp.prop_body','휴진·단축 진료 일정이 바뀌었습니다. 승인하면 아래 날짜를 구글 비즈니스 프로필의 특별 영업시간에 반영합니다(최대 10분 안에 시작).'):hubT('hgbp.prop_body_off','휴진·단축 진료 일정이 바뀌었습니다. 지금은 설정 「구글 자동 연동 켬」이 꺼져 있어 승인해도 구글은 그대로이고 미리보기 기록만 남습니다.'))}</p>
+      <ul class="hgbp-notice-list">${lines}</ul>
+      <div class="rowflex"><button class="mini stamp" data-prop="1" onclick="holidayGbpPropDecide(${id},'approve')">${esc(hubT('hgbp.prop_approve','승인 — 구글에 반영'))}</button><button class="mini" data-prop="1" onclick="holidayGbpPropDecide(${id},'dismiss')">${esc(hubT('hgbp.prop_dismiss','반영 안 함'))}</button><button class="mini" onclick="hide('hgbpPropMask')">${esc(hubT('hgbp.prop_later','나중에(닫기 · 다음에 허브를 열면 다시 뜸)'))}</button></div>
+      <div class="hint" id="hgbpPropMsg" style="margin-top:8px"></div></div>`;
+    show('hgbpPropMask');
+  }catch(e){console.warn('hgbp proposal',e);}
+}
+async function holidayGbpPropDecide(id,decision){
+  if(HGBP_PROP_BUSY||!(decision==='approve'||decision==='dismiss'))return;
+  if(decision==='dismiss'&&!confirm(hubT('hgbp.prop_dismiss_confirm','이번 변경을 구글에 반영하지 않을까요? 다음에 일정을 바꾸면 새 제안이 다시 뜹니다.')))return;
+  HGBP_PROP_BUSY=true;let error=null;
+  try{({error}=await sb.rpc('gbp_sync_decide',{p_id:id,p_decision:decision}));}catch(e){error=e;}finally{HGBP_PROP_BUSY=false;}
+  const text=error?holidayGbpPropErrText(error):decision==='approve'?hubT('hgbp.prop_done','승인했습니다 — 최대 10분 안에 반영을 시작하고, 결과는 「구글 반영 기록」에 남습니다.'):hubT('hgbp.prop_dismissed','이번 변경은 구글에 반영하지 않기로 했습니다.');
+  setStatus(error?'error':'saved');
+  if(!error||String(error.message||'').includes('gbp_proposal_gone'))document.querySelectorAll('#hgbpPropMask button[data-prop]').forEach(b=>{b.disabled=true;});
+  const m=document.getElementById('hgbpPropMsg');if(m)m.textContent=text;
+  if(holidayGbpMaskOpen('hgbpEditMask')){await renderHolidayGbpCard(document.getElementById('hgbpBox'));const m2=document.getElementById('hgbpMsg');if(m2)m2.textContent=text;}
+}
 
 /* ── 온보딩 ── */
 /* onboarding-guide:test-start */
@@ -6710,6 +6780,7 @@ async function onAuthed(session){
       if(typeof maybeShowHolidayGbpNotice==='function')maybeShowHolidayGbpNotice(); /* 휴진·단축 진료 안내 창(N일 전부터 · 전 직원 · 기다리지 않음) */
       if(typeof maybeShowHolidayGbpReminder==='function')maybeShowHolidayGbpReminder(); /* 월말 휴진·단축 입력 알림(안내 창 뒤 · 기다리지 않음) */
       if(typeof holidayGbpOpenFromUrl==='function')holidayGbpOpenFromUrl(); /* ?open=hgbp → 휴진·단축 창의 구글 반영 기록 바로 열기 */
+      if(typeof maybeShowHolidayGbpProposal==='function')maybeShowHolidayGbpProposal(); /* 구글 반영 제안(원장·실장·매니저 · 안내·월말 창 뒤 · 원장 12-05) */
       // 결재선 표시(비동기)
       if(!_stepsClickBound){document.addEventListener('click',()=>setTimeout(loadSteps,300));_stepsClickBound=true;}
       _inited=rosterLoaded;

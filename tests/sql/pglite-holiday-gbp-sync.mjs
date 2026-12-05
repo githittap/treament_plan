@@ -769,3 +769,106 @@ await scenario('H1 복원 전 재되돌림은 거절되고 원래 단축 진료�
     assert.equal((await q("select value from app_settings where key='gbp.sync_live'"))[0].value, 'false', f);
   }
 });
+
+// ───────── 2026-12-05 원장 노션 1204-01 「휴진 입력되면 → 허브 팝업으로 제안 → 승인하면 돈다」 · 월초 자동 끔 ─────────
+const prop = read('db/gbp_sync_proposals_20261205.sql');
+const propRollback = read('db/gbp_sync_proposals_20261205_rollback.sql');
+const propSetup = async db => {
+  await db.exec(`alter table profiles add column job_group text; alter table profiles add column dept text;
+    insert into profiles(user_id,name,role,job_group,dept) values ('${id(5)}','데스크A','staff','desk',null),('${id(7)}','차단 매니저','manager',null,null);
+    update profiles set active=false where user_id='${id(7)}';`);
+  for (const s of [editors, fix, fixc, fixd, pubMgr]) await db.exec(s);
+  await db.exec(prop); await db.exec(prop); // 다시 적용해도 안전
+};
+const propTry = async (db, who, sql) => { await as(db, who); try { await db.exec(sql); return 'ok'; } catch (e) { return String(e.message); } finally { await sup(db); } };
+const propRows = async (db, q, who) => { await as(db, who); try { return await q('select id::int id, status, dates::text[] dates from gbp_sync_proposals order by id'); } finally { await sup(db); } };
+
+await scenario('I1 휴진·단축 저장 → 대기 제안 1개에 날짜가 모임 · 승인은 원장·실장·매니저만 · T2 next/finish 한 번만 · 설정으로 끔', async (db, q) => {
+  await propSetup(db);
+  const t = (await q("select (now() at time zone 'Asia/Seoul')::date::text d"))[0].d;
+  const d = n => (new Date(Date.parse(t + 'T00:00:00Z') + n * 86400000)).toISOString().slice(0, 10);
+  assert.deepEqual((await q("select key, value from app_settings where key in ('gbp.propose_on','gbp.approvers') order by key")).map(r => [r.key, r.value]), [['gbp.approvers', 'owner,chief,manager'], ['gbp.propose_on', 'true']]);
+  // 매니저가 휴진, 데스크가 단축을 넣음 → 대기 제안 1개에 두 날짜
+  assert.equal(await propTry(db, 2, `insert into holidays(date,name,kind,sync_gbp) values('${d(5)}','학회 휴진','지정휴일',true)`), 'ok');
+  assert.equal(await propTry(db, 5, `insert into holidays(date,name,kind,open_time,close_time,sync_gbp) values('${d(10)}','단축','단축','10:00','14:00',true)`), 'ok');
+  // 보내기 칸을 안 적은 행(기본 끔)은 제안 안 함
+  assert.equal(await propTry(db, 5, `insert into holidays(date,name,kind,open_time,close_time) values('${d(11)}','단축','단축','10:00','14:00')`), 'ok');
+  let rows = await propRows(db, q, OWNER);
+  assert.deepEqual(rows.map(r => [r.status, r.dates]), [['pending', [d(5), d(10)]]]);
+  // 구글에 보낼 값이 그대로면(사유만 고침) 날짜를 더하지 않음 · 평소 진료 공휴일·지난 날짜도 안 더함
+  assert.equal(await propTry(db, 2, `update holidays set name='학회(서울) 휴진', note='메모' where date='${d(5)}'`), 'ok');
+  assert.equal(await propTry(db, CHIEF, `insert into holidays(date,name,kind,sync_gbp) values('${d(20)}','공휴일','공휴일',false)`), 'ok');
+  assert.equal(await propTry(db, CHIEF, `insert into holidays(date,name,kind,sync_gbp) values('${d(-3)}','지난 휴진','지정휴일',true)`), 'ok');
+  assert.deepEqual((await propRows(db, q, OWNER))[0].dates, [d(5), d(10)]);
+  // 공휴일을 휴진으로 바꾸면(보내기 켬) 더함
+  assert.equal(await propTry(db, 5, `update holidays set sync_gbp=true where date='${d(20)}'`), 'ok');
+  assert.deepEqual((await propRows(db, q, OWNER))[0].dates, [d(5), d(10), d(20)]);
+  // 보기: 원장·실장·매니저만 · 데스크·일반 직원·차단 매니저는 0행
+  for (const who of [OWNER, CHIEF, 2]) assert.equal((await propRows(db, q, who)).length, 1, `볼 수 있음 ${who}`);
+  for (const who of [5, 3, 7]) assert.equal((await propRows(db, q, who)).length, 0, `못 봄 ${who}`);
+  // 직접 쓰기 불가(함수로만)
+  assert.match(await propTry(db, OWNER, "update gbp_sync_proposals set status='approved'"), /permission denied/);
+  assert.match(await propTry(db, OWNER, "insert into gbp_sync_proposals(status) values('approved')"), /permission denied/);
+  const pid = rows[0].id;
+  // 승인: 데스크·차단 매니저·익명 불가 · 이상한 결정 불가 · 매니저 승인 → 다시 승인하면 「이미 처리」
+  assert.match(await propTry(db, 5, `select gbp_sync_decide(${pid},'approve')`), /gbp_proposal_forbidden/);
+  assert.match(await propTry(db, 7, `select gbp_sync_decide(${pid},'approve')`), /gbp_proposal_forbidden/);
+  assert.match(await propTry(db, 'anon', `select gbp_sync_decide(${pid},'approve')`), /permission denied/);
+  assert.match(await propTry(db, 2, `select gbp_sync_decide(${pid},'run')`), /gbp_proposal_bad_decision/);
+  await as(db, 2); assert.equal((await q(`select gbp_sync_decide(${pid},'approve') s`))[0].s, 'approved'); await sup(db);
+  assert.match(await propTry(db, CHIEF, `select gbp_sync_decide(${pid},'dismiss')`), /gbp_proposal_gone/);
+  assert.equal((await q(`select decided_by::text u from gbp_sync_proposals where id=${pid}`))[0].u, id(2));
+  // 승인 뒤 또 바뀌면 새 대기 제안(승인한 날짜와 섞지 않음) · 날짜를 옮기면 옛 날짜·새 날짜 둘 다
+  assert.equal(await propTry(db, 2, `update holidays set date='${d(12)}' where date='${d(10)}'`), 'ok');
+  rows = await propRows(db, q, OWNER);
+  assert.deepEqual(rows.map(r => [r.status, r.dates]), [['approved', [d(5), d(10), d(20)]], ['pending', [d(10), d(12)]]]);
+  // T2: 직원·익명은 next/finish 못 부름 · service 는 승인된 것 1건만 「반영 중」으로 받음(두 번째는 빈 값)
+  for (const who of [OWNER, 'anon']) {
+    assert.match(await propTry(db, who, 'select * from gbp_sync_next()'), /permission denied/, `next ${who}`);
+    assert.match(await propTry(db, who, `select gbp_sync_finish(${pid},true,'x')`), /permission denied/, `finish ${who}`);
+  }
+  await as(db, 'service');
+  const nx = await q('select id::int id, dates::text[] dates, days from gbp_sync_next()');
+  assert.deepEqual(nx, [{id: pid, dates: [d(5), d(10), d(20)], days: 21}]);
+  assert.deepEqual(await q('select * from gbp_sync_next()'), [], '같은 제안이 두 번 돌지 않음');
+  await assert.rejects(q(`select gbp_sync_finish(${rows[1].id},true,'x')`), /gbp_proposal_not_running/, '대기 제안은 끝낼 수 없음');
+  assert.equal((await q(`select gbp_sync_finish(${pid},true,'3일 반영') s`))[0].s, 'done');
+  await assert.rejects(q(`select gbp_sync_finish(${pid},false,'x')`), /gbp_proposal_not_running/);
+  await sup(db);
+  assert.deepEqual((await q(`select status, result_note, started_at is not null s, finished_at is not null f from gbp_sync_proposals where id=${pid}`))[0], {status: 'done', result_note: '3일 반영', s: true, f: true});
+  // 실패도 기록 · 결과 글은 500자까지
+  await as(db, 2); await q(`select gbp_sync_decide(${rows[1].id},'approve')`); await sup(db);
+  await as(db, 'service'); await q('select * from gbp_sync_next()'); assert.equal((await q(`select gbp_sync_finish(${rows[1].id},false,repeat('가',900)) s`))[0].s, 'failed'); await sup(db);
+  assert.equal((await q(`select length(result_note)::int n from gbp_sync_proposals where id=${rows[1].id}`))[0].n, 500);
+  // 승인자를 원장만으로 바꾸면 매니저는 못 보고 못 정함 · 원장은 「반영 안 함」
+  await db.exec("update app_settings set value='owner' where key='gbp.approvers'");
+  assert.equal(await propTry(db, CHIEF, `delete from holidays where date='${d(20)}'`), 'ok');
+  const p3 = (await propRows(db, q, OWNER)).find(r => r.status === 'pending');
+  assert.deepEqual(p3.dates, [d(20)]);
+  assert.equal((await propRows(db, q, 2)).length, 0);
+  assert.match(await propTry(db, 2, `select gbp_sync_decide(${p3.id},'approve')`), /gbp_proposal_forbidden/);
+  await as(db, OWNER); assert.equal((await q(`select gbp_sync_decide(${p3.id},'dismiss') s`))[0].s, 'dismissed'); await sup(db);
+  // 설정 끔: 바꿔도 제안 안 생김
+  await db.exec("update app_settings set value='false' where key='gbp.propose_on'");
+  assert.equal(await propTry(db, CHIEF, `insert into holidays(date,name,kind,sync_gbp) values('${d(30)}','휴진','지정휴일',true)`), 'ok');
+  assert.equal((await q("select count(*)::int n from gbp_sync_proposals where status='pending'"))[0].n, 0);
+  // 보낼 값 판정: 칸이 없거나 보내기 끔이면 없음 · 시각 둘이면 단축 · 아니면 휴무
+  assert.deepEqual((await q(`select gbp_sync_value('{"date":"2027-01-01"}'::jsonb) a, gbp_sync_value('{"sync_gbp":false,"open_time":"10:00:00","close_time":"14:00:00"}'::jsonb) b, gbp_sync_value('{"sync_gbp":true,"open_time":"10:00:00","close_time":"14:00:00"}'::jsonb) c, gbp_sync_value('{"sync_gbp":true}'::jsonb) e`))[0], {a: null, b: null, c: {open_time: '10:00', close_time: '14:00'}, e: {closed: true}});
+});
+
+await scenario('I2 되돌리기: 두 번 돌려도 안전 · 제안 기록은 백업 · 휴진 저장은 그대로 됨 · 다시 올려도 됨', async (db, q) => {
+  await propSetup(db);
+  const t = (await q("select (now() at time zone 'Asia/Seoul')::date::text d"))[0].d;
+  await db.exec(`insert into holidays(date,name,kind,sync_gbp) values('${t}'::date+7,'휴진','지정휴일',true)`);
+  assert.equal((await q('select count(*)::int n from gbp_sync_proposals'))[0].n, 1);
+  await db.exec(propRollback); await db.exec(propRollback);
+  assert.equal((await q("select count(*)::int n from pg_trigger where tgname='holidays_gbp_propose'"))[0].n, 0);
+  assert.equal((await q("select count(*)::int n from pg_proc where proname in ('gbp_sync_next','gbp_sync_finish','gbp_sync_decide','gbp_sync_can_decide','holidays_gbp_propose','gbp_sync_value')"))[0].n, 0);
+  assert.equal((await q("select to_regclass('public.gbp_sync_proposals') is null x"))[0].x, true);
+  assert.equal((await q('select count(*)::int n from gbp_sync_proposals_backup_20261205'))[0].n, 1, '백업 1건(두 번 돌려도 중복 없음)');
+  assert.equal((await q("select count(*)::int n from app_settings where key in ('gbp.propose_on','gbp.approvers')"))[0].n, 0);
+  assert.equal(await propTry(db, 2, `insert into holidays(date,name,kind,sync_gbp) values('${t}'::date+8,'휴진2','지정휴일',true)`), 'ok', '되돌린 뒤에도 휴진 저장 됨');
+  await db.exec(prop);
+  assert.equal(await propTry(db, 2, `delete from holidays where date='${t}'::date+8`), 'ok');
+  assert.equal((await q("select count(*)::int n from gbp_sync_proposals where status='pending'"))[0].n, 1, '다시 올리면 제안 다시 생김');
+});

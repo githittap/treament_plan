@@ -1,5 +1,12 @@
 # todos — 내부 도구(T8/D) 작업 목록
 
+## 🔁 이어받기 — 구글 휴진 제안 팝업 구현·1204-01 후속 (2026-12-05 · T8 리뷰문자 원장 대기(A99) local_91ec844c-e50d-4a21-ae01-b05af0396ba7)
+
+- 요청: T0 1204-01 노션 지시 배분·추적(local_3ab0e666-25a2-4097-8d6b-dd30496a6921) ① 「휴진·이벤트 등록 → 허브 팝업 → 승인하면 구글 특별시간 반영」. 계획서 `Z:\09_claude-output\03_병원운영·전산\T8_인프라\구글휴진제안팝업_20261205\계획서_구글휴진제안팝업.html` · T2 입구 `Z:\09_claude-output\01_마케팅·블로그\T2_로컬\work\2026-12-05-1204지시\허브_구글특별시간_입구_T2.md` 4장 · 장부 3c657fc8.
+- 이 작업트리(7f876c5 위)에서 브랜치 `feat/gbp-sync-proposals` 로 구현: `db/gbp_sync_proposals_20261205.sql`(+rollback) · PGlite 시험 · hr.html 팝업·편집 카드 버튼 · hub-texts `hgbp.prop_*` · 설정 `gbp.propose_on`·`gbp.approvers` · `gbp_sync_next()`/`gbp_sync_finish()`(service_role 전용, T2가 10분마다 부름).
+- 운영 상태(12-05 22시 확인): `gbp.sync_live='true'` · due60=0 · T2 월초 예약 Disabled. push·운영 DB 반영은 원장 승인 뒤(큰소리알림 + owner_wait).
+- 남은 것: 구현 → 전체 시험 → Sol high → 원장 승인 → 배포 → T2에 next/finish 알림(T0 경유) → 매니저 카드. ② 솔라피 만료(장부 1e2f6dd8) `결과.md` 나오면 확인·T0 보고.
+
 ## 🔁 이어받기 — 건의함 반영 (2026-11-06 22:3x · 클로드 → 새 대화)
 
 000. **11-09**: 원장 「결제 제개」 → baf7c4fe queued·자동 대상 복귀(남은 작업 이어서). 원장 새 질문(허브 급여 계좌 목록 + 이체 금액 일괄 입력)은 G27.

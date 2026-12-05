@@ -5,6 +5,15 @@
 **첫 가동 순서(스위치와 첫 반영이 서로 기다리지 않게)**: ① 스위치가 꺼진 상태에서 T2가 **미리보기 실행**(읽기·비교만, 구글에 쓰지 않음)을 하고 날짜마다 `p_action=noop, p_result=skipped`, `p_sent_value`에 보낼 값으로 기록(허브 「구글 반영 기록」에 「보낼 값: 휴무」 또는 「보낼 값: 10:00~14:00」으로 보임 — `p_sent_value`는 `{"closed":true}` 또는 `{"open_time":"10:00","close_time":"14:00"}` 꼴) → ② 원장(또는 T8)이 허브 「구글 반영 기록」에서 확인 → ③ 원장 지시가 오면 T2가 `gbp.sync_live`를 `true`로 켜고(원장 설정 화면 또는 app_settings 한 줄) 바로 첫 실제 반영. 스위치가 꺼져 있는 동안에는 `set`·`clear`를 절대 하지 않음.
 T2가 만들 일(**매월 1일 1회 + 원장이 「휴진 반영」이라고 지시할 때** — 원장 11-25 「매일 연동은 비효율, 매월 혹은 내가 지시시」 · 앞으로 60일, 구글 비즈니스 프로필 specialHours와 비교 후 패치)이 읽고 쓰는 약속만 적음. 구글 API 호출·n8n 작업은 T8이 안 만듦.
 
+## 0. 2026-12-05 바뀜 — 「휴진 입력 → 허브 제안 창 → 승인하면 한 번 반영」 (월초 자동은 끔)
+원장 노션 1204-01(12-05): 「구글은 휴진 입력되면 켜는 거고(자동으로 하기엔 리소스가 많이 소모됨) … 허브에 들어오면 그걸 제안하는 팝업이 뜨고 → 거기서 승인하면 돌게」 · 「(구글 자동 스위치) 끄는 게 좋겠다, 직원허브에서 이벤트가 등록되면 자동으로 트리거」.
+T2 예약 작업 「T2_GBP_휴진_월초반영」은 사용 안 함(12-05 T2) · `gbp.sync_live`는 `true` 그대로(승인한 반영이 실제로 써지려면 켜져 있어야 함). 아래 1~3장의 읽기·기록 약속은 그대로이고, **언제 도는지**만 바뀜.
+1. 허브: 「구글에 보내기」를 켠 휴진·단축을 넣거나 고치거나 지우면(구글에 보낼 값이 바뀐 오늘 이후 날짜) DB 트리거 `holidays_gbp_propose`가 대기 제안(`gbp_sync_proposals`, status `pending`)을 만들거나 그 제안에 날짜를 더함 — 대기 제안은 늘 1개.
+2. 원장·실장·매니저(설정 `gbp.approvers`)가 허브에 들어오면 제안 창이 뜸 → 「승인」이면 `gbp_sync_decide(id,'approve')` → status `approved`. 「반영 안 함」이면 `dismissed`. 「나중에」는 닫기만(다음 입장 때 다시 뜸).
+3. T2 PC 숨김 작업(10분마다 · `gbp_holiday_monthly.py --queue`): `select * from gbp_sync_next()` (service_role 전용) — 비면 바로 끝(기록 안 남김). 있으면 그 제안이 `running`으로 바뀌어 `id, dates, days`가 옴(같은 제안은 두 번 안 옴). `gbp_special_hours_due(days)`로 기존 흐름(비교·패치·`gbp_special_hours_log_write`)을 돌리고, `dates` 중 due 목록에 없는 날짜는 구글 특별 영업시간을 지움(`clear`).
+4. 끝나면 `select gbp_sync_finish(id, true, '<한 줄 결과>')`, 실패면 `false` + 사유(500자까지). 코덱스 화면 입력이 24시간 안에 안 끝나면 T2가 `gbp_sync_finish(id, false, '시간 초과')`로 닫음. `running`이 아닌 제안을 끝내면 `gbp_proposal_not_running` 오류.
+5. 끄기: 허브 설정 「구글 반영 제안 창」(`gbp.propose_on`)을 끄면 제안이 안 생김. 되돌리기: `db/gbp_sync_proposals_20261205_rollback.sql`(제안 기록은 `gbp_sync_proposals_backup_20261205`에 남김).
+
 ## 1. 한눈에
 1. 매월 1일(또는 원장 지시 때) `gbp_special_hours_due(60)`를 부름 → 앞으로 60일 안에 구글로 보낼 날짜 목록이 옴.
 2. 구글 specialHours와 비교해서 다르면 패치.
