@@ -11,10 +11,13 @@
 --      승인·반영 안 함이 화면에 보인 내용에 묶임 · uid 는 롤백·재적용으로 id 가 다시 1부터 시작해도 옛 화면이 새 제안을 처리하지 못하게).
 --      승인하는 순간 items 를 고정함 — 승인 뒤에 바뀐 일정은 새 대기 제안으로 감(승인본에 섞이지 않음).
 --      설정 gbp.sync_live 가 꺼져 있으면 승인을 거절함(꺼진 동안 승인된 제안이 「끝남」으로 사라져 켠 뒤에도 반영되지 않는 일을 막음 · Sol 1차 N2).
+--      앞선 승인 제안이 아직 반영 대기·반영 중(approved·running)이면 승인·반영 안 함을 거절함(gbp_sync_busy) — 한 번에 하나만 돌고,
+--      다음 제안은 앞선 반영 기록이 끝난 뒤 다시 계산한 내용으로만 정함(Sol 2차 B7·B8: 승인 뒤 날짜 이동·삭제 유실 · 같은 날짜 작업 순서 뒤바뀜).
 --      지울 날짜(clear)는 구글 반영 기록에 마지막으로 성공한 동작이 「등록(set)」인 날짜만(허브가 넣은 적 없는 구글 값은 건드리지 않음 · Sol 1차 N1).
 --      고정한 결과 바꿀 것이 없으면 바로 「끝남」(T2가 돌 일이 없음).
---   4) gbp_sync_next() / gbp_sync_finish(id, ok, msg) — T2 PC 숨김 작업(10분마다)만 부름(service_role 전용).
+--   4) gbp_sync_next() / gbp_sync_finish(uid, ok, msg) — T2 PC 숨김 작업(10분마다)만 부름(service_role 전용).
 --      next: 가장 먼저 승인된 제안 1건을 「반영 중」으로 바꿔 돌려줌(두 번 돌지 않음) · items 그대로만 반영(조회 기간 없음 · Sol 1차 B2).
+--      finish 는 next 가 준 uid 로만(롤백·재적용으로 id 가 다시 1부터 시작해도 옛 작업의 늦은 완료가 새 작업을 끝내지 못함 · Sol 2차 B12).
 --   5) 설정 gbp.propose_on(기본 켬 — 끄면 새 제안을 만들지 않음) · gbp.approvers(기본 owner,chief,manager).
 --   6) 기존 복원 SQL(holiday_gbp_sync_restore.sql)은 hub.gbp_propose_skip=on 을 걸어 제안을 만들지 않음 · 기존 롤백(holiday_gbp_sync_rollback.sql)은
 --      이 표가 남아 있으면 「이 기능의 롤백부터」라고 거절(Sol 1차 B6).
@@ -78,7 +81,7 @@ returns jsonb language sql immutable set search_path = '' as $$
     when r is null or coalesce((r->>'sync_gbp')::boolean, false) is not true then null
     when coalesce(r->>'kind','공휴일')='단축' and (nullif(r->>'open_time','') is null or nullif(r->>'close_time','') is null) then null
     when (nullif(r->>'open_time','') is null) <> (nullif(r->>'close_time','') is null) then null
-    when nullif(r->>'open_time','') is not null and (r->>'open_time')::time >= (r->>'close_time')::time then null
+    when nullif(r->>'open_time','') is not null and left(r->>'open_time',5) >= left(r->>'close_time',5) then null -- 구글은 분 단위(초만 다른 길이 0 시각도 없음 · Sol 2차 N3)
     when nullif(r->>'open_time','') is not null
       then jsonb_build_object('open_time', left(r->>'open_time',5), 'close_time', left(r->>'close_time',5))
     else jsonb_build_object('closed', true)
@@ -129,12 +132,13 @@ create trigger holidays_gbp_propose after insert or update or delete on public.h
 
 -- 3) 화면: 승인·반영 안 함 ---------------------------------------------------------
 -- 승인 때 고정하는 items: [{"date":"YYYY-MM-DD","action":"set","value":{"closed":true}|{"open_time":"10:00","close_time":"14:00"},"name":…,"kind":…}
---                         | {"date":…,"action":"clear"}] — 날짜 오름차순 · 오늘(서울) 이전 날짜는 뺌.
+--                         | {"date":…,"action":"clear","expect":<마지막으로 성공한 set 의 sent_value>}] — 날짜 오름차순 · 오늘(서울) 이전 날짜는 뺌.
+-- clear 의 expect: T2는 지우기 직전 지금 구글 값이 expect 와 같을 때만 지움(다르면 사람이 구글에서 고친 값 — 건너뛰고 clear/skipped 기록 · Sol 2차 B9).
 create or replace function public.gbp_sync_items(p_dates date[])
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
   today_kst date := (now() at time zone 'Asia/Seoul')::date;
-  d date; h jsonb; v jsonb; last_act text; out jsonb := '[]'::jsonb;
+  d date; h jsonb; v jsonb; last_act text; last_val jsonb; out jsonb := '[]'::jsonb;
 begin
   for d in select distinct x from unnest(coalesce(p_dates,'{}'::date[])) x where x >= today_kst order by 1 loop
     select to_jsonb(t) into h from public.holidays t where t.date = d;
@@ -142,14 +146,14 @@ begin
     if v is not null then
       out := out || jsonb_build_array(jsonb_build_object('date', d, 'action', 'set', 'value', v, 'name', h->>'name', 'kind', h->>'kind'));
     else
-      last_act := null;
+      last_act := null; last_val := null;
       if to_regclass('public.gbp_special_hours_sync_log') is not null then
-        execute 'select l.action from public.gbp_special_hours_sync_log l
+        execute 'select l.action, l.sent_value from public.gbp_special_hours_sync_log l
                   where l.holiday_date = $1 and l.result = ''ok'' and l.action in (''set'',''clear'')
-                  order by l.created_at desc, l.id desc limit 1' into last_act using d;
+                  order by l.created_at desc, l.id desc limit 1' into last_act, last_val using d;
       end if;
       if last_act = 'set' then
-        out := out || jsonb_build_array(jsonb_build_object('date', d, 'action', 'clear'));
+        out := out || jsonb_build_array(jsonb_build_object('date', d, 'action', 'clear', 'expect', last_val));
       end if;
     end if;
   end loop;
@@ -157,9 +161,17 @@ begin
 end $$;
 revoke all on function public.gbp_sync_items(date[]) from public, anon, authenticated;
 
--- 화면: 지금 대기 중인 제안과, 지금 승인하면 고정될 items·지문(승인할 수 있는 사람만 · 없으면 0행)
+-- 앞선 승인 제안이 아직 반영 대기·반영 중인가(그동안은 다음 제안을 정하지 않음 · Sol 2차 B7·B8)
+create or replace function public.gbp_sync_busy()
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists(select 1 from public.gbp_sync_proposals p where p.status in ('approved','running'))
+$$;
+revoke all on function public.gbp_sync_busy() from public, anon, authenticated;
+
+-- 화면: 지금 대기 중인 제안과, 지금 승인하면 고정될 items·지문 · 앞선 반영이 아직 안 끝났는지(busy) — 승인할 수 있는 사람만 · 없으면 0행
+drop function if exists public.gbp_sync_preview(); -- 돌려주는 칸이 바뀐 판을 다시 올릴 때
 create or replace function public.gbp_sync_preview()
-returns table(uid uuid, items jsonb, sig text, created_at timestamptz)
+returns table(uid uuid, items jsonb, sig text, busy boolean, created_at timestamptz)
 language plpgsql stable security definer set search_path = '' as $$
 #variable_conflict use_column
 declare its jsonb; r public.gbp_sync_proposals;
@@ -170,7 +182,7 @@ begin
   select * into r from public.gbp_sync_proposals p where p.status = 'pending' limit 1;
   if not found then return; end if;
   its := public.gbp_sync_items(r.dates);
-  uid := r.uid; items := its; sig := md5(its::text); created_at := r.created_at;
+  uid := r.uid; items := its; sig := md5(its::text); busy := public.gbp_sync_busy(); created_at := r.created_at;
   return next;
 end $$;
 revoke all on function public.gbp_sync_preview() from public, anon;
@@ -189,6 +201,9 @@ begin
   select * into r from public.gbp_sync_proposals p where p.uid = p_uid for update;
   if not found or r.status <> 'pending' then
     raise exception 'gbp_proposal_gone' using errcode='P0001', hint='already decided by someone else';
+  end if;
+  if public.gbp_sync_busy() then
+    raise exception 'gbp_sync_busy' using errcode='P0001', hint='wait until the approved proposal finishes, then reload';
   end if;
   its := public.gbp_sync_items(r.dates);
   if md5(its::text) <> p_sig then
@@ -216,8 +231,9 @@ revoke all on function public.gbp_sync_decide(uuid, text, text) from public, ano
 grant execute on function public.gbp_sync_decide(uuid, text, text) to authenticated;
 
 -- 4) T2 숨김 작업: 다음 승인 제안 받기 · 끝 알리기 ---------------------------------------
+drop function if exists public.gbp_sync_next(); -- 돌려주는 칸이 바뀐 판을 다시 올릴 때
 create or replace function public.gbp_sync_next()
-returns table(id bigint, items jsonb, dates date[])
+returns table(id bigint, uid uuid, items jsonb, dates date[])
 language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
 begin
@@ -233,28 +249,29 @@ begin
        set status = 'running', started_at = now(), updated_at = now()
       from pick
      where p.id = pick.id
-    returning p.id, p.items, p.dates;
+    returning p.id, p.uid, p.items, p.dates;
 end $$;
 revoke all on function public.gbp_sync_next() from public, anon, authenticated;
 grant execute on function public.gbp_sync_next() to service_role;
 
-create or replace function public.gbp_sync_finish(p_id bigint, p_ok boolean, p_msg text default null)
+drop function if exists public.gbp_sync_finish(bigint, boolean, text); -- 옛 판(숫자 번호로 끝냄)
+create or replace function public.gbp_sync_finish(p_uid uuid, p_ok boolean, p_msg text default null)
 returns text language plpgsql security definer set search_path = '' as $$
 declare st text;
 begin
-  if p_ok is null then raise exception 'gbp_proposal_bad_result' using errcode='22023'; end if;
+  if p_ok is null or p_uid is null then raise exception 'gbp_proposal_bad_result' using errcode='22023'; end if;
   update public.gbp_sync_proposals p
      set status = case when p_ok then 'done' else 'failed' end,
          finished_at = now(), updated_at = now(), result_note = left(p_msg, 500)
-   where p.id = p_id and p.status = 'running'
+   where p.uid = p_uid and p.status = 'running'
   returning p.status into st;
   if st is null then
     raise exception 'gbp_proposal_not_running' using errcode='P0001';
   end if;
   return st;
 end $$;
-revoke all on function public.gbp_sync_finish(bigint, boolean, text) from public, anon, authenticated;
-grant execute on function public.gbp_sync_finish(bigint, boolean, text) to service_role;
+revoke all on function public.gbp_sync_finish(uuid, boolean, text) from public, anon, authenticated;
+grant execute on function public.gbp_sync_finish(uuid, boolean, text) to service_role;
 
 -- 5) 설정 기본값 -----------------------------------------------------------------
 do $s$

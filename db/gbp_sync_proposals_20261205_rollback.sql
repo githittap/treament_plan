@@ -1,5 +1,6 @@
 -- 되돌리기: db/gbp_sync_proposals_20261205.sql (구글 반영 제안·승인)
 -- hr.html 을 먼저 옛 판으로 되돌리지 않아도 됨(표가 없으면 팝업·안내만 안 뜸). 여러 번 돌려도 안전.
+-- 먼저 T2 예약 작업(승인 확인 · 10분마다)을 끄고 돌림 — 반영 중이던 작업의 늦은 완료는 uid 가 없어져 거절되므로 다른 제안을 끝내지 못함(Sol 2차 B12).
 -- 제안 기록(누가 언제 승인했는지)은 백업 표로 남김.
 begin;
 
@@ -17,11 +18,13 @@ begin
   end if;
 end $b$;
 
+drop function if exists public.gbp_sync_finish(uuid, boolean, text);
 drop function if exists public.gbp_sync_finish(bigint, boolean, text);
 drop function if exists public.gbp_sync_next();
 drop function if exists public.gbp_sync_decide(uuid, text, text);
 drop function if exists public.gbp_sync_decide(uuid, int, text);
 drop function if exists public.gbp_sync_preview();
+drop function if exists public.gbp_sync_busy();
 drop function if exists public.gbp_sync_decide(bigint, text);
 drop function if exists public.gbp_sync_items(date[]);
 drop function if exists public.holidays_gbp_propose();

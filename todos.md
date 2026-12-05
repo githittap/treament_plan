@@ -6,7 +6,9 @@
 - 이 작업트리(7f876c5 위)에서 브랜치 `feat/gbp-sync-proposals` 로 구현: `db/gbp_sync_proposals_20261205.sql`(+rollback) · PGlite 시험 · hr.html 팝업·편집 카드 버튼 · hub-texts `hgbp.prop_*` · 설정 `gbp.propose_on`·`gbp.approvers` · `gbp_sync_next()`/`gbp_sync_finish()`(service_role 전용, T2가 10분마다 부름).
 - 운영 상태(12-05 22시 확인): `gbp.sync_live='true'` · due60=0 · T2 월초 예약 Disabled. push·운영 DB 반영은 원장 승인 뒤(큰소리알림 + owner_wait).
 - 진행(12-05 밤): v1 커밋 5d0c3ec(전체 1569 통과) → Sol 1차 FAIL(`...\구글휴진제안팝업_20261205\검증_r1\Sol결과_r1.txt` — B1 승인이 내용에 안 묶임 · B2 366일 밖 누락 · B3 휴진표 오류를 「지움」으로 · B4 ?open=hgbp 창 겹침 · B5 롤백 뒤 번호 재사용 · B6 옛 롤백·복원과 충돌 · N1 초 단위 변경·되돌린 날짜 · N2 문구·NULL·failed 표시 · V1 T2 --queue 없음).
-- v2 재설계 중: 승인 때 날짜별 items 고정 · 화면은 uid+rev로 승인(다르면 gbp_proposal_changed) · next는 items 반환 · clear는 마지막 성공 기록이 set일 때만 · 복원 중 제안 안 만듦(hub.gbp_propose_skip) · 옛 롤백은 제안 표 있으면 거절. SQL·롤백·옛 롤백 가드·복원 skip은 고쳤음(시험 전). 남은 것: PGlite I1/I2 새 서명으로 다시 쓰기+새 경우 · hr.html(uid/rev·전체 날짜·불러오기 오류·배너는 창 열기·편집창/URL 겹침·sync_live 끔 문구) · hub-texts 7키 추가(총 30) · JS 시험·개수 · 계약서 0장 → 전체 시험 → 커밋 → Sol 2차(`검증_r2\`).
+- v2 커밋 92ad9e8(승인 때 items 고정 · preview의 지문 sig로 승인 · clear는 마지막 성공 set일 때만 · 복원 중 제안 안 만듦 · 옛 롤백 가드) → Sol 2차 FAIL(`...\검증_r2\Sol결과_r2.txt` — 지문 묶기는 통과 · B7 앞선 승인이 끝나기 전 다음 승인 시 삭제 유실 · B8 같은 날짜 작업 순서 뒤바뀜 · B9 clear에 손으로 고친 값 보호 없음 · B10 창 겹침(월말 알림·두 번째 받기) · B11 연도 없음 · B12 롤백 뒤 id 재사용 늦은 완료 · N3 초 단위 길이 0 · N4 다시 받은 뒤 글 · N5 계약서·hub-texts 판 번호).
+- v3(미커밋, 12-05 밤): busy 직렬화(approved·running이면 승인·반영 안 함 거절 `gbp_sync_busy`) · clear에 `expect`(마지막 set 값 — T2가 비교 뒤 지움) · next가 uid 돌려줌 · `gbp_sync_finish(uid, ok, msg)` · URL 바로가기는 월말 알림 뒤 · 자동 창은 받은 뒤 막힘 다시 확인 · 연도 표시 · 분 단위 길이 0 · 다시 받은 뒤 글 하나 · hub-texts `?v=2026120501` · 계약서 0장·배포·되돌리기 순서 반영. 시험: PGlite 15/15 · 관련 198/198. 남은 것: 전체 시험 → 커밋 → Sol 3차(`검증_r3\`).
+- 알려진 한계(계약서·검증기준에 적음): T2가 승인된 제안을 아예 안 집어 가면 busy가 다음 결정을 막음(T2 24시간 시간 초과는 running만 닫음).
 - 그 뒤: 원장 승인 → 배포 → T2에 next/finish(items) 알림(T0 경유) → 매니저 카드. ② 솔라피 만료(장부 1e2f6dd8) `결과.md` 나오면 확인·T0 보고.
 
 ## 🔁 이어받기 — 건의함 반영 (2026-11-06 22:3x · 클로드 → 새 대화)

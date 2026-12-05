@@ -2845,7 +2845,7 @@ function hubTextDefsHolidayGbp(add){
   add('hgbp.prop_title',HG,'구글 반영 제안 창 — 제목(원장·실장·매니저가 허브에 들어올 때 뜸)','🔄 구글 특별 영업시간 반영 제안');
   add('hgbp.prop_body',HG,'구글 반영 제안 창 — 본문(설정 「구글 자동 연동 켬」이 켜져 있을 때)','휴진·단축 진료 일정이 바뀌었습니다. 승인하면 아래 내용을 그대로 구글 비즈니스 프로필의 특별 영업시간에 반영합니다(최대 10분 안에 시작).');
   add('hgbp.prop_body_off',HG,'구글 반영 제안 창 — 본문(설정 「구글 자동 연동 켬」이 꺼져 있을 때 · 승인 단추가 막힘)','휴진·단축 진료 일정이 바뀌었습니다. 지금은 설정 「구글 자동 연동 켬」이 꺼져 있어 승인할 수 없습니다 — 원장이 설정에서 켠 뒤 승인하면 반영됩니다.');
-  add('hgbp.prop_line',HG,'구글 반영 제안 창 — 날짜 한 줄({month}·{day}=날짜 · {wd}=요일 · {what}=구글에 보낼 값 · {name}=「 — 사유」)','{month}월 {day}일({wd}) {what}{name}',['month','day','wd','what','name']);
+  add('hgbp.prop_line',HG,'구글 반영 제안 창 — 날짜 한 줄({year}·{month}·{day}=날짜 · {wd}=요일 · {what}=구글에 보낼 값 · {name}=「 — 사유」)','{year}년 {month}월 {day}일({wd}) {what}{name}',['year','month','day','wd','what','name']);
   add('hgbp.prop_closed',HG,'구글 반영 제안 창 — 휴진으로 보낼 때','휴진');
   add('hgbp.prop_short',HG,'구글 반영 제안 창 — 단축 진료로 보낼 때({open}·{close}=시각)','단축 진료 {open}~{close}',['open','close']);
   add('hgbp.prop_clear',HG,'구글 반영 제안 창 — 허브가 전에 구글에 넣었던 날짜를 일정 삭제·「구글에 보내기」 끔으로 되돌릴 때','평소대로 진료(구글 특별 영업시간 지움)');
@@ -2859,6 +2859,7 @@ function hubTextDefsHolidayGbp(add){
   add('hgbp.prop_gone',HG,'다른 사람이 먼저 처리한 제안일 때','이미 다른 사람이 처리한 제안입니다.');
   add('hgbp.prop_forbidden',HG,'승인할 수 없는 사람이 눌렀을 때','승인은 원장·실장·매니저만 할 수 있습니다.');
   add('hgbp.prop_changed',HG,'창을 연 뒤 일정이 바뀌어 승인·반영 안 함이 거절됐을 때(창은 새 내용으로 다시 그려짐)','그사이 일정이 바뀌어 새 내용으로 다시 불러왔습니다. 확인한 뒤 다시 눌러 주세요.');
+  add('hgbp.prop_busy',HG,'구글 반영 제안 창 — 앞선 승인 제안이 아직 반영 대기·반영 중일 때(승인·반영 안 함 단추가 막힘)','앞선 구글 반영이 아직 끝나지 않았습니다 — 끝난 뒤(보통 10분 안) 다시 열면 바뀐 결과로 정할 수 있습니다.');
   add('hgbp.prop_sync_off',HG,'설정 「구글 자동 연동 켬」이 꺼져 있어 승인이 거절됐을 때','설정 「구글 자동 연동 켬」이 꺼져 있어 지금은 승인할 수 없습니다. 원장이 설정에서 켠 뒤 승인하세요.');
   add('hgbp.prop_err',HG,'승인·반영 안 함이 실패했을 때({msg}=오류)','처리하지 못했습니다: {msg}',['msg']);
   add('hgbp.prop_load_err',HG,'구글 반영 제안 창 — 제안을 불러오지 못했을 때(승인 단추 없음)','반영 제안을 불러오지 못했습니다.');
