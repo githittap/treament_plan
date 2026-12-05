@@ -861,7 +861,8 @@ await scenario('I1 휴진·단축 저장 → 대기 제안 1개에 날짜가 모
   // 앞선 승인본이 아직 반영 전(approved)이면 새 제안은 보이되(busy) 정할 수 없음 — 옛 날짜(d10)의 지움 여부는 앞선 반영 결과가 나온 뒤 계산(Sol 2차 B7·B8)
   let pv2 = await propPv(db, q, 2);
   assert.equal(pv2.busy, true);
-  assert.deepEqual(propItems(pv2.items), [[d(12), 'set', '{"open_time":"10:00","close_time":"13:00"}']], '반영 기록이 아직 없으니 d10 지움은 아직 없음');
+  assert.deepEqual(propItems(pv2.items), [[d(12), 'set', '{"open_time":"10:00","close_time":"13:00"}']], 'T2가 받아 가기 전이고 기록도 없으니 d10 지움 근거 없음');
+  const pvApproved = pv2;
   assert.match(await propDec(db, q, 2, pv2.uid, pv2.sig, 'approve'), /gbp_sync_busy/);
   assert.match(await propDec(db, q, 2, pv2.uid, pv2.sig, 'dismiss'), /gbp_sync_busy/);
   // T2: 직원·익명은 next/finish 못 부름 · service 는 승인된 것 1건만 「반영 중」으로 받음(고정 items 그대로 · 두 번째는 빈 값)
@@ -879,9 +880,11 @@ await scenario('I1 휴진·단축 저장 → 대기 제안 1개에 날짜가 모
   await assert.rejects(q(`select gbp_sync_finish('${job}',null,'x')`), /gbp_proposal_bad_result/, '결과가 비면 거절');
   await assert.rejects(q(`select gbp_sync_finish(null,true,'x')`), /gbp_proposal_bad_result/, '번호가 비면 거절');
   await sup(db);
-  // 반영 중(running)에도 다음 제안은 정할 수 없음
+  // 반영 중(running)에도 다음 제안은 정할 수 없음 · T2가 받아 간 뒤엔 기록 전이어도 d10 지움 근거가 있음(Sol 3차 B13)
   pv2 = await propPv(db, q, 2);
   assert.equal(pv2.busy, true);
+  assert.deepEqual(propItems(pv2.items), [[d(10), 'clear', null], [d(12), 'set', '{"open_time":"10:00","close_time":"13:00"}']]);
+  assert.deepEqual(pv2.items[0].expect, [{open_time: '10:00', close_time: '13:00'}]);
   assert.match(await propDec(db, q, 2, pv2.uid, pv2.sig, 'approve'), /gbp_sync_busy/);
   // T2가 구글에 d10 단축을 넣었다고 기록(실제 흐름) → 끝남
   await as(db, 'service');
@@ -890,14 +893,15 @@ await scenario('I1 휴진·단축 저장 → 대기 제안 1개에 날짜가 모
   assert.equal((await q(`select gbp_sync_finish('${job}',true,'3일 반영') s`))[0].s, 'done');
   await assert.rejects(q(`select gbp_sync_finish('${job}',false,'x')`), /gbp_proposal_not_running/);
   await sup(db);
-  // 앞선 반영이 끝나기 전에 본 화면(지문)으로는 못 정함 — 결과가 바뀌었으니 다시 받음
-  assert.match(await propDec(db, q, 2, pv2.uid, pv2.sig, 'approve'), /gbp_proposal_changed/);
+  // T2가 받아 가기 전에 본 화면(d10 지움 없음)으로는 못 정함 — 결과가 바뀌었으니 다시 받음
+  assert.match(await propDec(db, q, 2, pvApproved.uid, pvApproved.sig, 'approve'), /gbp_proposal_changed/);
   assert.deepEqual((await q(`select status, result_note, started_at is not null s, finished_at is not null f from gbp_sync_proposals where id=${pid}`))[0], {status: 'done', result_note: '3일 반영', s: true, f: true});
   // 이제 d10 은 구글에 넣은 기록이 있으니 지움(clear) 포함 · 지우기 직전 비교할 값(expect = 마지막으로 넣은 값)
   pv = await propPv(db, q, 2);
   assert.equal(pv.busy, false);
   assert.deepEqual(propItems(pv.items), [[d(10), 'clear', null], [d(12), 'set', '{"open_time":"10:00","close_time":"13:00"}']]);
-  assert.deepEqual(pv.items[0].expect, {open_time: '10:00', close_time: '13:00'});
+  assert.deepEqual(pv.items[0].expect, [{open_time: '10:00', close_time: '13:00'}]);
+  assert.equal(pv.sig, pv2.sig, '반영 중에 본 내용과 끝난 뒤 내용이 같으면 지문도 같음');
   // 실패도 기록 · 결과 글은 500자까지
   assert.equal(await propDec(db, q, 2, pv.uid, pv.sig, 'approve'), 'approved');
   await as(db, 'service'); await q('select * from gbp_sync_next()'); assert.equal((await q(`select gbp_sync_finish('${rows[1].uid}',false,repeat('가',900)) s`))[0].s, 'failed'); await sup(db);
@@ -909,6 +913,40 @@ await scenario('I1 휴진·단축 저장 → 대기 제안 1개에 날짜가 모
   assert.equal(pv.uid, back[0].uid); assert.equal(pv.busy, false);
   assert.deepEqual(propItems(pv.items), [[d(10), 'clear', null], [d(12), 'set', '{"open_time":"10:00","close_time":"13:00"}']], '기록대로 다시 계산');
   assert.equal(await propDec(db, q, 2, pv.uid, pv.sig, 'dismiss'), 'dismissed');
+  // 구글에 쓴 뒤 기록 전에 끊겨(기록 없음) 실패로 닫혀도, 그사이 허브에서 지운 날짜는 T2가 받아 간 제안 값으로 지움(Sol 3차 B13) · 닫힌 작업은 alive=false(B14)
+  assert.equal(await propTry(db, CHIEF, `insert into holidays(date,name,kind,sync_gbp) values('${d(40)}','휴진','지정휴일',true)`), 'ok');
+  pv = await propPv(db, q, 2);
+  assert.deepEqual(propItems(pv.items), [[d(40), 'set', CLOSED]]);
+  assert.equal(await propDec(db, q, 2, pv.uid, pv.sig, 'approve'), 'approved');
+  await as(db, 'service');
+  const j40 = (await q('select uid::text uid from gbp_sync_next()'))[0].uid;
+  assert.equal((await q(`select gbp_sync_alive('${j40}') a`))[0].a, true, '반영 중이면 써도 됨');
+  await sup(db);
+  for (const who of [OWNER, 'anon']) assert.match(await propTry(db, who, `select gbp_sync_alive('${j40}')`), /permission denied/, `alive ${who}`);
+  assert.equal(await propTry(db, CHIEF, `delete from holidays where date='${d(40)}'`), 'ok');
+  await as(db, 'service');
+  assert.equal((await q(`select gbp_sync_finish('${j40}',false,'기록 전에 끊김') s`))[0].s, 'failed');
+  assert.equal((await q(`select gbp_sync_alive('${j40}') a`))[0].a, false, '닫힌 작업은 더 쓰지 않음');
+  await sup(db);
+  pv = await propPv(db, q, 2);
+  assert.deepEqual(pv.items, [{date: d(40), action: 'clear', expect: [{closed: true}]}]);
+  assert.equal(await propDec(db, q, 2, pv.uid, pv.sig, 'dismiss'), 'dismissed');
+  // 기록 값 꼴: 구글 API 꼴도 허브 꼴로 맞춰 비교값에 넣고, 맞출 수 없는 값(null)은 지움 근거로 안 씀(Sol 3차 N7)
+  await as(db, 'service');
+  await q(`select gbp_special_hours_log_write('${d(41)}','set',null,'ok')`);
+  await q(`select gbp_special_hours_log_write('${d(42)}','set','{"startDate":{"year":2027,"month":1,"day":1},"openTime":{"hours":10},"closeTime":{"hours":14,"minutes":30}}'::jsonb,'ok')`);
+  await sup(db);
+  for (const n of [41, 42]) {
+    assert.equal(await propTry(db, CHIEF, `insert into holidays(date,name,kind,sync_gbp) values('${d(n)}','휴진','지정휴일',true)`), 'ok');
+    assert.equal(await propTry(db, CHIEF, `delete from holidays where date='${d(n)}'`), 'ok');
+  }
+  pv = await propPv(db, q, 2);
+  assert.deepEqual(pv.items, [{date: d(42), action: 'clear', expect: [{open_time: '10:00', close_time: '14:30'}]}]);
+  // 마지막 성공 지움 뒤엔 그 전의 넣은 값은 근거가 아님
+  await as(db, 'service'); await q(`select gbp_special_hours_log_write('${d(42)}','clear',null,'ok')`); await sup(db);
+  pv = await propPv(db, q, 2);
+  assert.deepEqual(pv.items, []);
+  assert.equal(await propDec(db, q, 2, pv.uid, pv.sig, 'dismiss'), 'dismissed');
   // 승인자를 원장만으로 바꾸면 매니저는 못 보고 못 정함 · 원장은 「반영 안 함」(지문 필요)
   await db.exec("update app_settings set value='owner' where key='gbp.approvers'");
   assert.equal(await propTry(db, CHIEF, `delete from holidays where date='${d(20)}'`), 'ok');
@@ -917,7 +955,7 @@ await scenario('I1 휴진·단축 저장 → 대기 제안 1개에 날짜가 모
   assert.equal((await propRows(db, q, 2)).length, 0);
   pv = await propPv(db, q, OWNER);
   assert.deepEqual(propItems(pv.items), [[d(20), 'clear', null]], 'd20 은 구글에 넣었던 날이라 지움');
-  assert.deepEqual(pv.items[0].expect, {closed: true});
+  assert.deepEqual(pv.items[0].expect, [{closed: true}]);
   // 지운 뒤 아무것도 안 바꾼 기록(noop/skipped)·실패한 기록은 판단을 바꾸지 않음
   await as(db, 'service');
   await q(`select gbp_special_hours_log_write('${d(20)}','noop',null,'skipped')`);
@@ -943,6 +981,9 @@ await scenario('I1 휴진·단축 저장 → 대기 제안 1개에 날짜가 모
   // 보낼 값 판정: 칸이 없거나 보내기 끔이면 없음 · 시각 둘이면 단축 · 아니면 휴무 · 비교 열쇠는 초까지
   assert.deepEqual((await q(`select gbp_sync_value('{"date":"2027-01-01"}'::jsonb) a, gbp_sync_value('{"sync_gbp":false,"open_time":"10:00:00","close_time":"14:00:00"}'::jsonb) b, gbp_sync_value('{"sync_gbp":true,"open_time":"10:00:00","close_time":"14:00:00"}'::jsonb) c, gbp_sync_value('{"sync_gbp":true}'::jsonb) e, gbp_sync_value('{"sync_gbp":true,"kind":"단축"}'::jsonb) f`))[0], {a: null, b: null, c: {open_time: '10:00', close_time: '14:00'}, e: {closed: true}, f: null});
   assert.equal((await q(`select gbp_sync_key('{"sync_gbp":true,"open_time":"10:00:00","close_time":"14:00:00"}'::jsonb) = gbp_sync_key('{"sync_gbp":true,"open_time":"10:00:30","close_time":"14:00:00"}'::jsonb) x`))[0].x, false);
+  // 비교값 맞추기(Sol 3차 N7): 허브 꼴·구글 API 꼴 → 허브 꼴 · 그 밖은 null
+  assert.deepEqual((await q(`select gbp_sync_norm('{"closed":true}'::jsonb) a, gbp_sync_norm('{"open_time":"10:00:00","close_time":"14:00"}'::jsonb) b, gbp_sync_norm('{"openTime":{"hours":9,"minutes":5},"closeTime":{"hours":13}}'::jsonb) c, gbp_sync_norm('{"openTime":{"hours":123},"closeTime":{"hours":13}}'::jsonb) e, gbp_sync_norm('{"open_time":"14:00","close_time":"10:00"}'::jsonb) f, gbp_sync_norm('null'::jsonb) g, gbp_sync_norm('{"closed":false}'::jsonb) h, gbp_sync_norm('{"openTime":{"hours":9}}'::jsonb) i, gbp_sync_norm(null) j`))[0],
+    {a: {closed: true}, b: {open_time: '10:00', close_time: '14:00'}, c: {open_time: '09:05', close_time: '13:00'}, e: null, f: null, g: null, h: null, i: null, j: null});
   // 구글은 분 단위 — 초만 다른 길이 0 시각은 보낼 값 없음(Sol 2차 N3)
   assert.equal((await q(`select gbp_sync_value('{"sync_gbp":true,"kind":"단축","open_time":"10:00:10","close_time":"10:00:50"}'::jsonb) v`))[0].v, null);
 });
@@ -956,11 +997,16 @@ await scenario('I2 되돌리기: 두 번 돌려도 안전 · 제안 기록은 �
   assert.equal(await propDec(db, q, OWNER, old.uid, old.sig, 'approve'), 'approved');
   await as(db, 'service'); const oldJob = (await q('select id::int id, uid::text uid from gbp_sync_next()'))[0]; await sup(db); // 롤백 전에 T2가 받아 둔 작업
   assert.equal(oldJob.id, 1);
+  // 반영 중 작업이 남아 있으면 제안 롤백은 거절(아무것도 안 지움 · Sol 3차 B14) — T2 작업을 멈추고 닫은 뒤 돌림
+  await assert.rejects(db.exec(propRollback), /gbp_proposal_running/);
+  await db.exec('rollback').catch(() => {});
+  assert.equal((await q("select to_regclass('public.gbp_sync_proposals') is not null x"))[0].x, true, '거절되면 표 그대로');
+  await as(db, 'service'); await q(`select gbp_sync_finish('${oldJob.uid}',false,'롤백')`); await sup(db);
   await db.exec(propRollback); await db.exec(propRollback);
   assert.equal((await q("select count(*)::int n from pg_trigger where tgname='holidays_gbp_propose'"))[0].n, 0);
-  assert.equal((await q("select count(*)::int n from pg_proc where proname in ('gbp_sync_next','gbp_sync_finish','gbp_sync_decide','gbp_sync_preview','gbp_sync_busy','gbp_sync_items','gbp_sync_can_decide','holidays_gbp_propose','gbp_sync_value','gbp_sync_key')"))[0].n, 0);
+  assert.equal((await q("select count(*)::int n from pg_proc where proname in ('gbp_sync_next','gbp_sync_finish','gbp_sync_decide','gbp_sync_preview','gbp_sync_busy','gbp_sync_items','gbp_sync_can_decide','holidays_gbp_propose','gbp_sync_value','gbp_sync_key','gbp_sync_alive','gbp_sync_norm')"))[0].n, 0);
   assert.equal((await q("select to_regclass('public.gbp_sync_proposals') is null x"))[0].x, true);
-  assert.equal((await q('select count(*)::int n from gbp_sync_proposals_backup_20261205'))[0].n, 1, '백업 1건(두 번 돌려도 중복 없음)');
+  assert.equal((await q('select count(*)::int n from gbp_sync_proposals_backup_20261205'))[0].n, 2, '백업 2건(닫은 작업 + 실패로 돌아온 대기 · 두 번 돌려도 중복 없음)');
   assert.equal((await q("select count(*)::int n from app_settings where key in ('gbp.propose_on','gbp.approvers')"))[0].n, 0);
   assert.equal(await propTry(db, 2, `insert into holidays(date,name,kind,sync_gbp) values('${d(8)}','휴진2','지정휴일',true)`), 'ok', '되돌린 뒤에도 휴진 저장 됨');
   await db.exec(prop);
@@ -998,6 +1044,7 @@ await scenario('I3 1년 넘게 앞선 날짜도 반영 · 기존 롤백은 제�
   assert.equal((await q("select count(*)::int n from information_schema.columns where table_name='holidays' and column_name='sync_gbp'"))[0].n, 1, '거절되면 아무것도 안 지움');
   // 순서대로: 제안 롤백 → 기반 롤백 → 다섯 재적용 → 제안 재적용 → 복원
   await db.exec(`insert into holidays(date,name,kind,open_time,close_time,sync_gbp) values('${d(9)}','단축','단축','10:00','14:00',true)`);
+  await as(db, 'service'); await q(`select gbp_sync_finish((select uid from gbp_sync_proposals where status='running'),true,'반영')`); await sup(db);
   await db.exec(propRollback); await db.exec(rollback);
   await db.exec(sync); for (const s of [editors, fix, fixc, fixd, pubMgr]) await db.exec(s);
   await db.exec(prop);

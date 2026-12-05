@@ -130,7 +130,9 @@ test('월말 입력 알림: 매달 마지막 월요일~말일에만, 다음 달 
   assert.match(fn, /await holidayGbpWaitIntro\(\)/, '첫 화면(3D)이 닫힌 뒤에 띄움(오래 머물러도 빠뜨리지 않음 · Astra B6)');
   assert.match(fn, /\.or\('kind\.neq\.공휴일,sync_gbp\.eq\.true'\)/, '평소 진료 공휴일은 세지 않음');
   assert.match(fn, /holidayGbpSyncLive\(\)\?hubT\('hgbp\.remind_body'[^\n]*:hubT\('hgbp\.remind_body_off'/, '연동이 꺼져 있으면 구글 반영을 약속하지 않음');
-  assert.match(fn, /if\(HGBP_NOTICE_PENDING\|\|holidayGbpMaskOpen\('hgbpNoticeMask'\)\)return;/, '안내 창이 아직 열려 있으면 겹쳐 띄우지 않음(Astra B7)');
+  assert.match(fn, /const remBusy=\(\)=>HGBP_NOTICE_PENDING\|\|holidayGbpMaskOpen\('hgbpNoticeMask'\)\|\|holidayGbpMaskOpen\('hgbpEditMask'\);/, '안내 창·입력 창이 열려 있으면 기다림(Sol 3차 B17)');
+  assert.equal((fn.match(/if\(remBusy\(\)\)return;/g) || []).length, 2, '안내 창이 아직 열려 있으면 겹쳐 띄우지 않음(Astra B7) · 건수를 받은 뒤에도 다시 확인(Sol 3차 B17)');
+  assert.ok(fn.indexOf('if(remBusy())return;\n    let mask=') > fn.indexOf("count=res.count"), '건수를 받은 뒤 창을 그리기 직전에 확인');
   assert.match(fn, /const day=holidayGbpSeoulToday\(\);/, '서울 날짜(Astra B5)');
   assert.match(hr, /function holidayGbpRemindGo\(\)\{hide\('hgbpRemindMask'\);openHolidayGbpEditor\(\);\}/, '창 안에서 바로 입력');
   assert.match(hr, /renderNav\(\);await render\(\);await refreshBadges\(\);\n      if\(typeof maybeShowHolidayGbpNotice==='function'\)maybeShowHolidayGbpNotice\(\);[^\n]*\n      if\(typeof maybeShowHolidayGbpReminder==='function'\)maybeShowHolidayGbpReminder\(\);/, '안내 창 먼저(대기 표시를 먼저 세움), 월말 알림은 그 뒤');
@@ -240,7 +242,7 @@ test('구글 반영 제안(원장 12-05 노션 1204-01 · Sol 1차 고침): DB �
   vm.runInContext('function hubT(k,d,v){return v?String(d).replace(/\\{([a-z_]+)\\}/g,(m,n)=>Object.prototype.hasOwnProperty.call(v,n)?String(v[n]):m):String(d);}' + block + ';this.line=holidayGbpPropItemLine;this.perr=holidayGbpPropErrText;', c);
   assert.equal(c.line({ date: '2026-12-25', action: 'set', value: { closed: true }, name: '성탄 휴진' }), '2026년 12월 25일(금) 휴진 — 성탄 휴진');
   assert.equal(c.line({ date: '2026-12-26', action: 'set', value: { open_time: '10:00', close_time: '14:00' }, name: '학회' }), '2026년 12월 26일(토) 단축 진료 10:00~14:00 — 학회');
-  assert.equal(c.line({ date: '2026-12-27', action: 'clear', expect: { closed: true } }), '2026년 12월 27일(일) 평소대로 진료(구글 특별 영업시간 지움)');
+  assert.equal(c.line({ date: '2026-12-27', action: 'clear', expect: [{ closed: true }] }), '2026년 12월 27일(일) 평소대로 진료(구글 특별 영업시간 지움)');
   assert.notEqual(c.line({ date: '2027-01-01', action: 'set', value: { closed: true }, name: '신정' }), c.line({ date: '2038-01-01', action: 'set', value: { closed: true }, name: '신정' }), '연도가 다르면 다른 줄(Sol 2차 B11)');
   assert.equal(c.line({ date: '엉터리', action: 'set', value: {} }), '');
   assert.equal(c.line(null), '');
@@ -262,6 +264,7 @@ test('구글 반영 제안(원장 12-05 노션 1204-01 · Sol 1차 고침): DB �
   assert.match(fn, /const ready=pv=>!!\(pv&&pv\.items\.length&&!pv\.busy\);/, '바꿀 것이 있고 앞선 반영이 끝났을 때만');
   assert.equal((fn.match(/if\(f\.error\|\|!ready\(f\.pv\)\)return;/g) || []).length, 2, '처음과 띄우기 직전 두 번 확인 — 그사이 처리됐으면 안 띄움(Sol 2차 N4)');
   assert.match(fn, /if\(holidayGbpPropBlocked\(\)\)continue;/, '받는 사이 다른 창이 열렸으면 다시 기다림(Sol 2차 B10)');
+  assert.match(fn, /continue;[^\n]*\n      if\(!canEditClinicHours\(\)\|\|!hubSettingBoolean\('gbp\.propose_on',true\)\|\|!holidayGbpSyncLive\(\)\)return;[^\n]*\n      if\(HGBP_PROP_SHOWN\)return;/, '받는 사이 설정을 껐으면 안 띄움(Sol 3차 N6)');
   assert.match(fn, /HGBP_PROP_SHOWN=true;\n      holidayGbpPropRender\(\{pv:f\.pv\}\);return;/);
   assert.match(fn, /await holidayGbpWaitIntro\(\)/);
   assert.match(fn, /holidayGbpPropBlocked\(\)/);
@@ -298,6 +301,7 @@ test('구글 반영 제안(원장 12-05 노션 1204-01 · Sol 1차 고침): DB �
   assert.match(dec, /decision==='dismiss'&&!confirm\(hubT\('hgbp\.prop_dismiss_confirm'/);
   assert.match(dec, /if\(es\.includes\('gbp_proposal_changed'\)\|\|es\.includes\('gbp_sync_busy'\)\)\{/);
   assert.match(dec, /if\(f\.error\)\{holidayGbpPropRender\(\{error:f\.error\}\);setStatus\('error'\);return;\}/, '다시 받기 실패면 「불러오지 못함」 하나만(Sol 2차 N4)');
+  assert.match(dec, /holidayGbpPropErrText\(es\.includes\('gbp_sync_busy'\)&&!f\.pv\.busy\?\{message:'gbp_proposal_changed'\}:error\)/, '앞선 반영이 끝났으면 「바뀜」 안내(Sol 3차 N6)');
   assert.match(dec, /String\(data\)==='done'\?hubT\('hgbp\.prop_done_nothing'/);
   assert.match(dec, /button\[data-prop\]'\)\.forEach\(b=>\{b\.disabled=true;\}\)/);
   assert.match(dec, /holidayGbpMaskOpen\('hgbpEditMask'\)\)\{await renderHolidayGbpCard/);
@@ -327,7 +331,7 @@ test('구글 반영 제안(원장 12-05 노션 1204-01 · Sol 1차 고침): DB �
   assert.match(sql, /\('gbp\.propose_on','true'\), \('gbp\.approvers','owner,chief,manager'\)/);
   assert.match(sql, /'owner,chief,manager'\), ' ', ''\), ','\)/, 'DB 기본 승인자도 같음');
   assert.match(sql, /if not p_ok then[^\n]*\n\s*ds := array\(select d from unnest\(ds\) d where d >= \(now\(\) at time zone 'Asia\/Seoul'\)::date order by d\);[\s\S]*?insert into public\.gbp_sync_proposals\(status, dates\) values \('pending', ds\)/, '실패한 날짜는 대기 제안으로 되돌림');
-  for (const fnName of ['gbp_sync_next()', 'gbp_sync_finish(uuid, boolean, text)']) {
+  for (const fnName of ['gbp_sync_next()', 'gbp_sync_finish(uuid, boolean, text)', 'gbp_sync_alive(uuid)']) {
     assert.match(sql, new RegExp('revoke all on function public\\.' + fnName.replace(/[()]/g, '\\$&') + ' from public, anon, authenticated;'), fnName + ' 직원 실행 불가');
     assert.match(sql, new RegExp('grant execute on function public\\.' + fnName.replace(/[()]/g, '\\$&') + ' to service_role;'), fnName + ' T2(service_role)만');
   }
@@ -337,7 +341,11 @@ test('구글 반영 제안(원장 12-05 노션 1204-01 · Sol 1차 고침): DB �
   }
   // 되돌리기 짝: 새 함수 모두 지움 · 기존 롤백은 제안 표가 있으면 거절 · 복원은 제안을 만들지 않음
   const rb = read('db/gbp_sync_proposals_20261205_rollback.sql');
-  for (const f of ['gbp_sync_preview()', 'gbp_sync_busy()', 'gbp_sync_decide(uuid, text, text)', 'gbp_sync_items(date[])', 'gbp_sync_key(jsonb)', 'gbp_sync_value(jsonb)', 'gbp_sync_next()', 'gbp_sync_finish(uuid, boolean, text)', 'gbp_sync_finish(bigint, boolean, text)']) assert.ok(rb.includes('drop function if exists public.' + f + ';'), f);
+  for (const f of ['gbp_sync_preview()', 'gbp_sync_busy()', 'gbp_sync_decide(uuid, text, text)', 'gbp_sync_items(date[])', 'gbp_sync_key(jsonb)', 'gbp_sync_value(jsonb)', 'gbp_sync_next()', 'gbp_sync_finish(uuid, boolean, text)', 'gbp_sync_finish(bigint, boolean, text)', 'gbp_sync_alive(uuid)', 'gbp_sync_norm(jsonb)']) assert.ok(rb.includes('drop function if exists public.' + f + ';'), f);
+  assert.match(rb, /begin;\n\ndo \$guard\$[\s\S]*?status = 'running'\) then\n\s*raise exception 'gbp_proposal_running'/, '반영 중 작업이 있으면 롤백 거절(Sol 3차 B14)');
+  assert.ok(!/gbp\.sync_live/.test(rb.replace(/^--.*$/gm, '')), '제안 롤백은 스위치를 건드리지 않음');
+  assert.match(sql, /revoke all on function public\.gbp_sync_norm\(jsonb\) from public, anon, authenticated;/);
+  assert.match(sql, /where p\.started_at is not null and it->>'date' = d::text and it->>'action' = 'set'/, 'T2가 받아 간 제안의 set 도 지움 근거(Sol 3차 B13)');
   assert.match(sql, /revoke all on function public\.gbp_sync_busy\(\) from public, anon, authenticated;/);
   assert.match(read('db/holiday_gbp_sync_rollback.sql'), /to_regclass\('public\.gbp_sync_proposals'\) is not null then\s+raise exception 'gbp_proposals_rollback_first'/);
   assert.match(read('db/holiday_gbp_sync_restore.sql'), /begin;\nselect set_config\('hub\.gbp_propose_skip', 'on', true\);/);

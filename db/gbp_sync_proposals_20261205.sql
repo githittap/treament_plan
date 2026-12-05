@@ -19,6 +19,9 @@
 --      next: 가장 먼저 승인된 제안 1건을 「반영 중」으로 바꿔 돌려줌(두 번 돌지 않음) · items 그대로만 반영(조회 기간 없음 · Sol 1차 B2).
 --      finish 는 next 가 준 uid 로만(롤백·재적용으로 id 가 다시 1부터 시작해도 옛 작업의 늦은 완료가 새 작업을 끝내지 못함 · Sol 2차 B12).
 --      실패(false)로 끝내면 그 제안의 오늘 이후 날짜를 대기 제안으로 되돌림 — 승인자가 다시 정함(반영된 날은 기록대로 다시 계산 · 실패한 변경이 조용히 사라지지 않게).
+--      gbp_sync_alive(uid): T2가 날짜마다 구글에 쓰기 직전에 부름 — 그 작업이 아직 「반영 중」일 때만 true(시간 초과·롤백으로 닫힌 작업이 늦게 쓰지 않게 · Sol 3차 B14).
+--      지움(clear) 근거는 성공한 기록만이 아니라 「허브가 넣었거나 넣으려 한 값」 — set 기록(ok·failed) + T2가 받아 간 제안의 set 항목(구글에 쓴 뒤 기록 전에 끊겨도 놓치지 않음 · Sol 3차 B13).
+--      expect 는 그 값들을 허브 꼴로 맞춘 목록 — T2는 지금 구글 값이 그중 하나일 때만 지움(gbp_sync_norm · Sol 3차 N7).
 --   5) 설정 gbp.propose_on(기본 켬 — 끄면 새 제안을 만들지 않음) · gbp.approvers(기본 owner,chief,manager).
 --   6) 기존 복원 SQL(holiday_gbp_sync_restore.sql)은 hub.gbp_propose_skip=on 을 걸어 제안을 만들지 않음 · 기존 롤백(holiday_gbp_sync_rollback.sql)은
 --      이 표가 남아 있으면 「이 기능의 롤백부터」라고 거절(Sol 1차 B6).
@@ -89,6 +92,30 @@ returns jsonb language sql immutable set search_path = '' as $$
   end
 $$;
 revoke all on function public.gbp_sync_value(jsonb) from public, anon, authenticated;
+-- 비교값 맞추기: 허브 꼴({"closed":true} | {"open_time":"HH:MM","close_time":"HH:MM"}) 또는 구글 API 꼴(closed · openTime/closeTime{hours,minutes})을
+-- 허브 꼴로 — 그 밖(빈 값·한쪽 시각만·거꾸로·이상한 숫자)은 null = 비교 못 함 → 지움 근거로 안 씀(Sol 3차 N7)
+create or replace function public.gbp_sync_norm(v jsonb)
+returns jsonb language plpgsql immutable set search_path = '' as $$
+declare o text; c text; oh text; om text; ch text; cm text;
+begin
+  if v is null or jsonb_typeof(v) is distinct from 'object' then return null; end if;
+  if v ? 'open_time' or v ? 'close_time' then
+    o := left(v->>'open_time', 5); c := left(v->>'close_time', 5);
+  elsif v ? 'openTime' or v ? 'closeTime' then
+    if jsonb_typeof(v->'openTime') is distinct from 'object' or jsonb_typeof(v->'closeTime') is distinct from 'object' then return null; end if;
+    oh := coalesce(v->'openTime'->>'hours', '0'); om := coalesce(v->'openTime'->>'minutes', '0');
+    ch := coalesce(v->'closeTime'->>'hours', '0'); cm := coalesce(v->'closeTime'->>'minutes', '0');
+    if oh !~ '^[0-9]{1,2}$' or om !~ '^[0-9]{1,2}$' or ch !~ '^[0-9]{1,2}$' or cm !~ '^[0-9]{1,2}$' then return null; end if;
+    o := lpad(oh, 2, '0') || ':' || lpad(om, 2, '0'); c := lpad(ch, 2, '0') || ':' || lpad(cm, 2, '0');
+  elsif v->'closed' = 'true'::jsonb then
+    return '{"closed":true}'::jsonb;
+  else
+    return null;
+  end if;
+  if o is null or c is null or o !~ '^([01][0-9]|2[0-4]):[0-5][0-9]$' or c !~ '^([01][0-9]|2[0-4]):[0-5][0-9]$' or o >= c then return null; end if;
+  return jsonb_build_object('open_time', o, 'close_time', c);
+end $$;
+revoke all on function public.gbp_sync_norm(jsonb) from public, anon, authenticated;
 -- 비교용 열쇠: 보낼 값 + 초까지의 시각
 create or replace function public.gbp_sync_key(r jsonb)
 returns jsonb language sql immutable set search_path = '' as $$
@@ -133,13 +160,15 @@ create trigger holidays_gbp_propose after insert or update or delete on public.h
 
 -- 3) 화면: 승인·반영 안 함 ---------------------------------------------------------
 -- 승인 때 고정하는 items: [{"date":"YYYY-MM-DD","action":"set","value":{"closed":true}|{"open_time":"10:00","close_time":"14:00"},"name":…,"kind":…}
---                         | {"date":…,"action":"clear","expect":<마지막으로 성공한 set 의 sent_value>}] — 날짜 오름차순 · 오늘(서울) 이전 날짜는 뺌.
--- clear 의 expect: T2는 지우기 직전 지금 구글 값이 expect 와 같을 때만 지움(다르면 사람이 구글에서 고친 값 — 건너뛰고 clear/skipped 기록 · Sol 2차 B9).
+--                         | {"date":…,"action":"clear","expect":[<허브가 넣었거나 넣으려 한 값>, …]}] — 날짜 오름차순 · 오늘(서울) 이전 날짜는 뺌.
+-- clear 는 보낼 값이 없어진 날짜 중, 마지막 성공 지움(clear·ok) 뒤에 ① set 기록(ok·failed) ② T2가 받아 간(started_at) 제안의 set 항목이 있는 날짜에만.
+-- expect: 그 값들을 gbp_sync_norm 으로 맞춘 목록(중복 없음·정렬) — T2는 지우기 직전 지금 구글 값이 그중 하나일 때만 지움
+-- (다르면 사람이 구글에서 고친 값 — 건너뛰고 clear/skipped 기록 · Sol 2차 B9). 맞출 수 없는 값만 있으면 clear 를 안 냄.
 create or replace function public.gbp_sync_items(p_dates date[])
 returns jsonb language plpgsql stable security definer set search_path = '' as $$
 declare
   today_kst date := (now() at time zone 'Asia/Seoul')::date;
-  d date; h jsonb; v jsonb; last_act text; last_val jsonb; out jsonb := '[]'::jsonb;
+  d date; h jsonb; v jsonb; lc_at timestamptz; lc_id bigint; ex jsonb; out jsonb := '[]'::jsonb;
 begin
   for d in select distinct x from unnest(coalesce(p_dates,'{}'::date[])) x where x >= today_kst order by 1 loop
     select to_jsonb(t) into h from public.holidays t where t.date = d;
@@ -147,14 +176,28 @@ begin
     if v is not null then
       out := out || jsonb_build_array(jsonb_build_object('date', d, 'action', 'set', 'value', v, 'name', h->>'name', 'kind', h->>'kind'));
     else
-      last_act := null; last_val := null;
+      lc_at := null; lc_id := null; ex := '[]'::jsonb;
       if to_regclass('public.gbp_special_hours_sync_log') is not null then
-        execute 'select l.action, l.sent_value from public.gbp_special_hours_sync_log l
-                  where l.holiday_date = $1 and l.result = ''ok'' and l.action in (''set'',''clear'')
-                  order by l.created_at desc, l.id desc limit 1' into last_act, last_val using d;
+        execute 'select l.created_at, l.id from public.gbp_special_hours_sync_log l
+                  where l.holiday_date = $1 and l.result = ''ok'' and l.action = ''clear''
+                  order by l.created_at desc, l.id desc limit 1' into lc_at, lc_id using d;
+        execute 'select coalesce(jsonb_agg(x.v), ''[]''::jsonb) from (
+                   select public.gbp_sync_norm(l.sent_value) v from public.gbp_special_hours_sync_log l
+                    where l.holiday_date = $1 and l.action = ''set'' and l.result in (''ok'',''failed'')
+                      and ($2::timestamptz is null or (l.created_at, l.id) > ($2::timestamptz, $3::bigint))) x
+                  where x.v is not null' into ex using d, lc_at, lc_id;
       end if;
-      if last_act = 'set' then
-        out := out || jsonb_build_array(jsonb_build_object('date', d, 'action', 'clear', 'expect', last_val));
+      -- T2가 받아 간 제안의 set 항목도 근거(구글에 쓴 뒤 기록 전에 끊긴 경우 · Sol 3차 B13)
+      select coalesce(jsonb_agg(distinct y.v order by y.v), '[]'::jsonb) into ex from (
+        select e.v from jsonb_array_elements(ex) e(v)
+        union all
+        select public.gbp_sync_norm(it->'value') from public.gbp_sync_proposals p
+          cross join lateral jsonb_array_elements(case when jsonb_typeof(p.items) = 'array' then p.items else '[]'::jsonb end) it
+         where p.started_at is not null and it->>'date' = d::text and it->>'action' = 'set'
+           and (lc_at is null or p.started_at > lc_at)
+      ) y where y.v is not null;
+      if jsonb_array_length(ex) > 0 then
+        out := out || jsonb_build_array(jsonb_build_object('date', d, 'action', 'clear', 'expect', ex));
       end if;
     end if;
   end loop;
@@ -282,6 +325,14 @@ begin
 end $$;
 revoke all on function public.gbp_sync_finish(uuid, boolean, text) from public, anon, authenticated;
 grant execute on function public.gbp_sync_finish(uuid, boolean, text) to service_role;
+
+-- T2: 날짜마다 구글에 쓰기 직전에 부름 — 그 작업이 아직 「반영 중」일 때만 true(false면 그 자리에서 멈춤 · Sol 3차 B14)
+create or replace function public.gbp_sync_alive(p_uid uuid)
+returns boolean language sql stable security definer set search_path = '' as $$
+  select exists(select 1 from public.gbp_sync_proposals p where p.uid = p_uid and p.status = 'running')
+$$;
+revoke all on function public.gbp_sync_alive(uuid) from public, anon, authenticated;
+grant execute on function public.gbp_sync_alive(uuid) to service_role;
 
 -- 5) 설정 기본값 -----------------------------------------------------------------
 do $s$
