@@ -7,12 +7,17 @@ T2가 만들 일(**매월 1일 1회 + 원장이 「휴진 반영」이라고 지
 
 ## 0. 2026-12-05 바뀜 — 「휴진 입력 → 허브 제안 창 → 승인하면 한 번 반영」 (월초 자동은 끔)
 원장 노션 1204-01(12-05): 「구글은 휴진 입력되면 켜는 거고(자동으로 하기엔 리소스가 많이 소모됨) … 허브에 들어오면 그걸 제안하는 팝업이 뜨고 → 거기서 승인하면 돌게」 · 「(구글 자동 스위치) 끄는 게 좋겠다, 직원허브에서 이벤트가 등록되면 자동으로 트리거」.
-T2 예약 작업 「T2_GBP_휴진_월초반영」은 사용 안 함(12-05 T2) · `gbp.sync_live`는 `true` 그대로(승인한 반영이 실제로 써지려면 켜져 있어야 함). 아래 1~3장의 읽기·기록 약속은 그대로이고, **언제 도는지**만 바뀜.
-1. 허브: 「구글에 보내기」를 켠 휴진·단축을 넣거나 고치거나 지우면(구글에 보낼 값이 바뀐 오늘 이후 날짜) DB 트리거 `holidays_gbp_propose`가 대기 제안(`gbp_sync_proposals`, status `pending`)을 만들거나 그 제안에 날짜를 더함 — 대기 제안은 늘 1개.
-2. 원장·실장·매니저(설정 `gbp.approvers`)가 허브에 들어오면 제안 창이 뜸 → 「승인」이면 `gbp_sync_decide(id,'approve')` → status `approved`. 「반영 안 함」이면 `dismissed`. 「나중에」는 닫기만(다음 입장 때 다시 뜸).
-3. T2 PC 숨김 작업(10분마다 · `gbp_holiday_monthly.py --queue`): `select * from gbp_sync_next()` (service_role 전용) — 비면 바로 끝(기록 안 남김). 있으면 그 제안이 `running`으로 바뀌어 `id, dates, days`가 옴(같은 제안은 두 번 안 옴). `gbp_special_hours_due(days)`로 기존 흐름(비교·패치·`gbp_special_hours_log_write`)을 돌리고, `dates` 중 due 목록에 없는 날짜는 구글 특별 영업시간을 지움(`clear`).
-4. 끝나면 `select gbp_sync_finish(id, true, '<한 줄 결과>')`, 실패면 `false` + 사유(500자까지). 코덱스 화면 입력이 24시간 안에 안 끝나면 T2가 `gbp_sync_finish(id, false, '시간 초과')`로 닫음. `running`이 아닌 제안을 끝내면 `gbp_proposal_not_running` 오류.
-5. 끄기: 허브 설정 「구글 반영 제안 창」(`gbp.propose_on`)을 끄면 제안이 안 생김. 되돌리기: `db/gbp_sync_proposals_20261205_rollback.sql`(제안 기록은 `gbp_sync_proposals_backup_20261205`에 남김).
+T2 예약 작업 「T2_GBP_휴진_월초반영」은 사용 안 함(12-05 T2) · `gbp.sync_live`는 `true` 그대로(승인한 반영이 실제로 써지려면 켜져 있어야 함). 아래 3장의 기록 약속(`gbp_special_hours_log_write`)은 그대로이고, **언제 무엇을 반영하는지**가 바뀜 — 반영할 날짜와 값은 승인 때 DB가 고정한 `items`만(2장의 `gbp_special_hours_due`로 다시 고르지 않음).
+1. 허브: 「구글에 보내기」를 켠 휴진·단축을 넣거나 고치거나 지우면(구글에 보낼 값이 바뀐 오늘 이후 날짜 · 1년 넘게 앞선 날짜도) DB 트리거 `holidays_gbp_propose`가 대기 제안(`gbp_sync_proposals`, status `pending`)을 만들거나 그 제안에 날짜를 더함 — 대기 제안은 늘 1개. 복원 SQL(`holiday_gbp_sync_restore.sql`)이 값을 되살릴 때는 제안을 만들지 않음.
+2. 원장·실장·매니저(설정 `gbp.approvers`)가 허브에 들어오면 제안 창이 뜸. 창은 `gbp_sync_preview()`가 준 「지금 승인하면 구글에 보낼 날짜별 값(`items`)」과 그 지문(`sig` = md5(items))을 그대로 보여 줌.
+   「승인」 = `gbp_sync_decide(uid, sig, 'approve')` → status `approved`, 그 순간 `items` 고정(승인 뒤에 바뀐 일정은 새 대기 제안). 「반영 안 함」 = `'dismiss'` → `dismissed`. 「나중에」는 닫기만.
+   창을 연 뒤 일정이 바뀌어 지금 계산한 `items`의 지문이 다르면 DB가 `gbp_proposal_changed`로 거절하고 창이 새 내용으로 다시 그려짐. 바꿀 것이 없는 제안(`items` 빈 배열)을 승인하면 바로 `done`(T2가 받지 않음).
+   `gbp.sync_live`가 꺼져 있으면 승인이 `gbp_sync_off`로 거절됨(꺼진 동안 승인된 제안이 「끝남」으로 사라져 켠 뒤에도 반영되지 않는 일을 막음 · 제안은 남아 있다가 켠 뒤 승인).
+3. `items` 꼴(날짜 오름차순): `{"date":"2026-12-25","action":"set","value":{"closed":true},"name":"성탄 휴진","kind":"지정휴일"}` · 단축은 `"value":{"open_time":"10:00","close_time":"14:00"}` · 지우기는 `{"date":"2026-12-27","action":"clear"}`.
+   `clear`는 그 날짜의 `gbp_special_hours_sync_log`에서 마지막으로 성공(`result='ok'`)한 `set`/`clear` 기록이 `set`인 날짜에만 들어감 — 허브가 구글에 넣은 적 없는 날짜의 구글 값은 건드리지 않음.
+4. T2 PC 숨김 작업(10분마다 · 입구는 T2가 정함, 예 `gbp_holiday_monthly.py --queue`): `select * from gbp_sync_next()` (service_role 전용) — 비면 바로 끝(기록 안 남김). 있으면 그 제안이 `running`으로 바뀌어 `id, items, dates`가 옴(같은 제안은 두 번 안 옴). `items`의 날짜마다 `set`이면 그 값으로 특별 영업시간을 넣고 `clear`면 지움 — 날짜마다 `gbp_special_hours_log_write(date, 'set'|'clear', value, 'ok'|'failed', …)`로 기록. 실행 처음에 `gbp.sync_live`를 다시 읽어 `'true'`가 아니면 구글에 쓰지 않고 `gbp_sync_finish(id, false, 'sync_live off')`.
+5. 끝나면 `select gbp_sync_finish(id, true, '<한 줄 결과>')`, 실패면 `false` + 사유(500자까지 · 허브 입력 창 위에 「지난 구글 반영이 실패했습니다: 사유」로 보임). 코덱스 화면 입력이 24시간 안에 안 끝나면 T2가 `gbp_sync_finish(id, false, '시간 초과')`로 닫음. `running`이 아닌 제안을 끝내면 `gbp_proposal_not_running`, 결과(true/false)가 비면 `gbp_proposal_bad_result` 오류.
+6. 끄기: 허브 설정 「구글 반영 제안 창」(`gbp.propose_on`)을 끄면 새 제안이 안 생기고 창도 안 뜸(이미 생긴 제안은 입력 창 위 「검토하기」로 처리). 되돌리기: `db/gbp_sync_proposals_20261205_rollback.sql`(제안 기록은 `gbp_sync_proposals_backup_20261205`에 남김) — 기존 기반 롤백(`holiday_gbp_sync_rollback.sql`)은 제안 표가 남아 있으면 `gbp_proposals_rollback_first`로 거절하므로 이 롤백을 먼저 돌림.
 
 ## 1. 한눈에
 1. 매월 1일(또는 원장 지시 때) `gbp_special_hours_due(60)`를 부름 → 앞으로 60일 안에 구글로 보낼 날짜 목록이 옴.

@@ -6,6 +6,16 @@
 -- 여러 번 되돌리면 백업 표에 backed_up_at 이 다른 줄이 쌓임(복원은 날짜별 가장 최근 것만 씀).
 begin;
 
+-- (-2) 2026-12-05: 구글 반영 제안 기능(gbp_sync_proposals_20261205.sql)이 남아 있으면 그 롤백부터 — 이 롤백이 지우는 칸·기록 표·due 를
+--      제안 작업이 쓰므로, 반영 중인 제안만 남고 작업이 깨지는 것을 막음(Sol 1차 B6).
+do $guard_prop$
+begin
+  if to_regclass('public.gbp_sync_proposals') is not null then
+    raise exception 'gbp_proposals_rollback_first' using errcode='P0001',
+      hint='run db/gbp_sync_proposals_20261205_rollback.sql first';
+  end if;
+end $guard_prop$;
+
 -- (-1) Astra 2026-12-01 B1: 앞서 되돌린 뒤 재적용만 하고 아직 복원하지 않은 상태에서 다시 되돌리면, 재적용으로 생긴 임시 값(시각 없음·안 보냄)이
 --      「가장 최근 백업」이 돼 복원이 원래 진료 방식을 잃음 → 복원(db/holiday_gbp_sync_restore.sql)부터 하라고 거절. 이미 되돌린 상태(새 칸 없음)면 그냥 지나감.
 do $guard$

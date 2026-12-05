@@ -19,8 +19,13 @@ end $b$;
 
 drop function if exists public.gbp_sync_finish(bigint, boolean, text);
 drop function if exists public.gbp_sync_next();
+drop function if exists public.gbp_sync_decide(uuid, text, text);
+drop function if exists public.gbp_sync_decide(uuid, int, text);
+drop function if exists public.gbp_sync_preview();
 drop function if exists public.gbp_sync_decide(bigint, text);
+drop function if exists public.gbp_sync_items(date[]);
 drop function if exists public.holidays_gbp_propose();
+drop function if exists public.gbp_sync_key(jsonb);
 drop function if exists public.gbp_sync_value(jsonb);
 drop table if exists public.gbp_sync_proposals;
 drop function if exists public.gbp_sync_can_decide();

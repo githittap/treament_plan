@@ -5,7 +5,9 @@
 - 요청: T0 1204-01 노션 지시 배분·추적(local_3ab0e666-25a2-4097-8d6b-dd30496a6921) ① 「휴진·이벤트 등록 → 허브 팝업 → 승인하면 구글 특별시간 반영」. 계획서 `Z:\09_claude-output\03_병원운영·전산\T8_인프라\구글휴진제안팝업_20261205\계획서_구글휴진제안팝업.html` · T2 입구 `Z:\09_claude-output\01_마케팅·블로그\T2_로컬\work\2026-12-05-1204지시\허브_구글특별시간_입구_T2.md` 4장 · 장부 3c657fc8.
 - 이 작업트리(7f876c5 위)에서 브랜치 `feat/gbp-sync-proposals` 로 구현: `db/gbp_sync_proposals_20261205.sql`(+rollback) · PGlite 시험 · hr.html 팝업·편집 카드 버튼 · hub-texts `hgbp.prop_*` · 설정 `gbp.propose_on`·`gbp.approvers` · `gbp_sync_next()`/`gbp_sync_finish()`(service_role 전용, T2가 10분마다 부름).
 - 운영 상태(12-05 22시 확인): `gbp.sync_live='true'` · due60=0 · T2 월초 예약 Disabled. push·운영 DB 반영은 원장 승인 뒤(큰소리알림 + owner_wait).
-- 남은 것: 구현 → 전체 시험 → Sol high → 원장 승인 → 배포 → T2에 next/finish 알림(T0 경유) → 매니저 카드. ② 솔라피 만료(장부 1e2f6dd8) `결과.md` 나오면 확인·T0 보고.
+- 진행(12-05 밤): v1 커밋 5d0c3ec(전체 1569 통과) → Sol 1차 FAIL(`...\구글휴진제안팝업_20261205\검증_r1\Sol결과_r1.txt` — B1 승인이 내용에 안 묶임 · B2 366일 밖 누락 · B3 휴진표 오류를 「지움」으로 · B4 ?open=hgbp 창 겹침 · B5 롤백 뒤 번호 재사용 · B6 옛 롤백·복원과 충돌 · N1 초 단위 변경·되돌린 날짜 · N2 문구·NULL·failed 표시 · V1 T2 --queue 없음).
+- v2 재설계 중: 승인 때 날짜별 items 고정 · 화면은 uid+rev로 승인(다르면 gbp_proposal_changed) · next는 items 반환 · clear는 마지막 성공 기록이 set일 때만 · 복원 중 제안 안 만듦(hub.gbp_propose_skip) · 옛 롤백은 제안 표 있으면 거절. SQL·롤백·옛 롤백 가드·복원 skip은 고쳤음(시험 전). 남은 것: PGlite I1/I2 새 서명으로 다시 쓰기+새 경우 · hr.html(uid/rev·전체 날짜·불러오기 오류·배너는 창 열기·편집창/URL 겹침·sync_live 끔 문구) · hub-texts 7키 추가(총 30) · JS 시험·개수 · 계약서 0장 → 전체 시험 → 커밋 → Sol 2차(`검증_r2\`).
+- 그 뒤: 원장 승인 → 배포 → T2에 next/finish(items) 알림(T0 경유) → 매니저 카드. ② 솔라피 만료(장부 1e2f6dd8) `결과.md` 나오면 확인·T0 보고.
 
 ## 🔁 이어받기 — 건의함 반영 (2026-11-06 22:3x · 클로드 → 새 대화)
 

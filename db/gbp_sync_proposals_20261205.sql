@@ -4,21 +4,31 @@
 -- T2 쪽(12-05): 월초 자동 예약 작업은 사용 안 함(지우지 않음) · gbp.sync_live 는 'true' 그대로(승인한 반영이 실제로 구글에 써지려면 켜져 있어야 함).
 -- 하는 일:
 --   1) 제안 표 gbp_sync_proposals — 대기(pending) → 승인(approved) → 반영 중(running) → 끝남(done)/실패(failed) · 반영 안 함(dismissed).
---      대기 제안은 늘 1개 — 일정이 또 바뀌면 그 대기 제안에 날짜만 더함.
+--      대기 제안은 늘 1개 — 일정이 또 바뀌면 그 대기 제안에 날짜를 더함.
 --   2) holidays 가 바뀌어 「구글에 보낼 값」(휴진·단축 시각·보내기 끔)이 달라진 오늘 이후 날짜가 있으면 대기 제안을 만들거나 날짜를 더함(같은 트랜잭션).
---   3) gbp_sync_decide(id, 'approve'|'dismiss') — 화면에서 승인·반영 안 함(설정 gbp.approvers 의 역할만 · 기본 원장·실장·매니저).
+--   3) 화면은 gbp_sync_preview() 로 「지금 승인하면 구글에 보낼 날짜별 값(items)」과 그 지문(sig = md5(items))을 받아 그대로 보여 주고,
+--      gbp_sync_decide(uid, sig, 'approve'|'dismiss') 는 지금 다시 계산한 items 의 지문이 화면이 본 지문과 같을 때만 처리(Sol 1차 B1·B5 —
+--      승인·반영 안 함이 화면에 보인 내용에 묶임 · uid 는 롤백·재적용으로 id 가 다시 1부터 시작해도 옛 화면이 새 제안을 처리하지 못하게).
+--      승인하는 순간 items 를 고정함 — 승인 뒤에 바뀐 일정은 새 대기 제안으로 감(승인본에 섞이지 않음).
+--      설정 gbp.sync_live 가 꺼져 있으면 승인을 거절함(꺼진 동안 승인된 제안이 「끝남」으로 사라져 켠 뒤에도 반영되지 않는 일을 막음 · Sol 1차 N2).
+--      지울 날짜(clear)는 구글 반영 기록에 마지막으로 성공한 동작이 「등록(set)」인 날짜만(허브가 넣은 적 없는 구글 값은 건드리지 않음 · Sol 1차 N1).
+--      고정한 결과 바꿀 것이 없으면 바로 「끝남」(T2가 돌 일이 없음).
 --   4) gbp_sync_next() / gbp_sync_finish(id, ok, msg) — T2 PC 숨김 작업(10분마다)만 부름(service_role 전용).
---      next: 가장 먼저 승인된 제안 1건을 「반영 중」으로 바꿔 돌려줌(두 번 돌지 않음) · days = 마지막 날짜까지 일수(gbp_special_hours_due(days)에 넘김).
---   5) 설정 gbp.propose_on(기본 켬 — 끄면 제안을 만들지 않음) · gbp.approvers(기본 owner,chief,manager).
--- 배포 순서: 이 SQL → hr.html. 되돌리기: db/gbp_sync_proposals_20261205_rollback.sql (hr.html 은 표가 없어도 팝업·안내만 안 뜨고 깨지지 않음).
+--      next: 가장 먼저 승인된 제안 1건을 「반영 중」으로 바꿔 돌려줌(두 번 돌지 않음) · items 그대로만 반영(조회 기간 없음 · Sol 1차 B2).
+--   5) 설정 gbp.propose_on(기본 켬 — 끄면 새 제안을 만들지 않음) · gbp.approvers(기본 owner,chief,manager).
+--   6) 기존 복원 SQL(holiday_gbp_sync_restore.sql)은 hub.gbp_propose_skip=on 을 걸어 제안을 만들지 않음 · 기존 롤백(holiday_gbp_sync_rollback.sql)은
+--      이 표가 남아 있으면 「이 기능의 롤백부터」라고 거절(Sol 1차 B6).
+-- 배포 순서: 이 SQL → hr.html. 되돌리기: db/gbp_sync_proposals_20261205_rollback.sql (hr.html 은 표가 없어도 창·안내만 안 뜨고 깨지지 않음).
 begin;
 
 -- 1) 제안 표 ---------------------------------------------------------------------
 create table if not exists public.gbp_sync_proposals (
   id bigint generated always as identity primary key,
+  uid uuid not null default gen_random_uuid() unique,   -- 화면이 승인할 때 쓰는 번호(롤백·재적용으로 id 가 다시 1부터 시작해도 옛 화면이 새 제안을 승인하지 못함)
   status text not null default 'pending'
     check (status in ('pending','approved','running','done','failed','dismissed')),
   dates date[] not null default '{}'::date[],
+  items jsonb,                                           -- 승인 때 고정한 날짜별 반영 값(아래 3장)
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   decided_by uuid,
@@ -59,18 +69,29 @@ create policy employee_hub_access_gate on public.gbp_sync_proposals
   with check (public.employee_hub_access_allowed());
 
 -- 2) 휴진·단축이 바뀌면 대기 제안에 날짜를 모음 ----------------------------------------
--- 「구글에 보낼 값」: 보내기 끔이면 없음(null) · 시각 둘 다 있으면 단축 · 아니면 휴무. gbp_special_hours_due 와 같은 기준.
+-- 「구글에 보낼 값」: 보내기 끔이면 없음(null) · 시각 둘 다 있으면 단축 · 아니면 휴무. gbp_special_hours_due 와 같은 기준
+-- (시각이 하나만 있거나 여는 시각이 늦은 행은 due 가 빼므로 여기서도 없음). 비교는 초까지(Sol 1차 N1) · 보내는 값은 시:분.
 -- to_jsonb 로 읽어서 holidays 칸이 없어진 뒤(옛 롤백)에도 holidays 저장이 깨지지 않음.
 create or replace function public.gbp_sync_value(r jsonb)
 returns jsonb language sql immutable set search_path = '' as $$
   select case
     when r is null or coalesce((r->>'sync_gbp')::boolean, false) is not true then null
-    when nullif(r->>'open_time','') is not null and nullif(r->>'close_time','') is not null
+    when coalesce(r->>'kind','공휴일')='단축' and (nullif(r->>'open_time','') is null or nullif(r->>'close_time','') is null) then null
+    when (nullif(r->>'open_time','') is null) <> (nullif(r->>'close_time','') is null) then null
+    when nullif(r->>'open_time','') is not null and (r->>'open_time')::time >= (r->>'close_time')::time then null
+    when nullif(r->>'open_time','') is not null
       then jsonb_build_object('open_time', left(r->>'open_time',5), 'close_time', left(r->>'close_time',5))
     else jsonb_build_object('closed', true)
   end
 $$;
 revoke all on function public.gbp_sync_value(jsonb) from public, anon, authenticated;
+-- 비교용 열쇠: 보낼 값 + 초까지의 시각
+create or replace function public.gbp_sync_key(r jsonb)
+returns jsonb language sql immutable set search_path = '' as $$
+  select case when public.gbp_sync_value(r) is null then null
+    else public.gbp_sync_value(r) || jsonb_build_object('o', r->>'open_time', 'c', r->>'close_time') end
+$$;
+revoke all on function public.gbp_sync_key(jsonb) from public, anon, authenticated;
 
 create or replace function public.holidays_gbp_propose()
 returns trigger language plpgsql security definer set search_path = '' as $$
@@ -82,11 +103,12 @@ declare
   today_kst date := (now() at time zone 'Asia/Seoul')::date;
   changed date[] := '{}'::date[];
 begin
+  if coalesce(current_setting('hub.gbp_propose_skip', true), '') = 'on' then return null; end if; -- 복원 SQL
   if coalesce((select s.value from public.app_settings s where s.key='gbp.propose_on'), 'true') = 'false' then
     return null;
   end if;
   if od is not null and od = nd then
-    if public.gbp_sync_value(o) is distinct from public.gbp_sync_value(n) then changed := array[od]; end if;
+    if public.gbp_sync_key(o) is distinct from public.gbp_sync_key(n) then changed := array[od]; end if;
   else
     -- 날짜가 옮겨지면 옛 날짜는 「없음」, 새 날짜는 새 값으로 봄
     if od is not null and public.gbp_sync_value(o) is not null then changed := changed || od; end if;
@@ -106,35 +128,98 @@ create trigger holidays_gbp_propose after insert or update or delete on public.h
   for each row execute function public.holidays_gbp_propose();
 
 -- 3) 화면: 승인·반영 안 함 ---------------------------------------------------------
-create or replace function public.gbp_sync_decide(p_id bigint, p_decision text)
-returns text language plpgsql security definer set search_path = '' as $$
-declare st text;
+-- 승인 때 고정하는 items: [{"date":"YYYY-MM-DD","action":"set","value":{"closed":true}|{"open_time":"10:00","close_time":"14:00"},"name":…,"kind":…}
+--                         | {"date":…,"action":"clear"}] — 날짜 오름차순 · 오늘(서울) 이전 날짜는 뺌.
+create or replace function public.gbp_sync_items(p_dates date[])
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  today_kst date := (now() at time zone 'Asia/Seoul')::date;
+  d date; h jsonb; v jsonb; last_act text; out jsonb := '[]'::jsonb;
+begin
+  for d in select distinct x from unnest(coalesce(p_dates,'{}'::date[])) x where x >= today_kst order by 1 loop
+    select to_jsonb(t) into h from public.holidays t where t.date = d;
+    v := public.gbp_sync_value(h);
+    if v is not null then
+      out := out || jsonb_build_array(jsonb_build_object('date', d, 'action', 'set', 'value', v, 'name', h->>'name', 'kind', h->>'kind'));
+    else
+      last_act := null;
+      if to_regclass('public.gbp_special_hours_sync_log') is not null then
+        execute 'select l.action from public.gbp_special_hours_sync_log l
+                  where l.holiday_date = $1 and l.result = ''ok'' and l.action in (''set'',''clear'')
+                  order by l.created_at desc, l.id desc limit 1' into last_act using d;
+      end if;
+      if last_act = 'set' then
+        out := out || jsonb_build_array(jsonb_build_object('date', d, 'action', 'clear'));
+      end if;
+    end if;
+  end loop;
+  return out;
+end $$;
+revoke all on function public.gbp_sync_items(date[]) from public, anon, authenticated;
+
+-- 화면: 지금 대기 중인 제안과, 지금 승인하면 고정될 items·지문(승인할 수 있는 사람만 · 없으면 0행)
+create or replace function public.gbp_sync_preview()
+returns table(uid uuid, items jsonb, sig text, created_at timestamptz)
+language plpgsql stable security definer set search_path = '' as $$
+#variable_conflict use_column
+declare its jsonb; r public.gbp_sync_proposals;
 begin
   if not public.gbp_sync_can_decide() then
     raise exception 'gbp_proposal_forbidden' using errcode='42501';
   end if;
-  if p_decision not in ('approve','dismiss') then
+  select * into r from public.gbp_sync_proposals p where p.status = 'pending' limit 1;
+  if not found then return; end if;
+  its := public.gbp_sync_items(r.dates);
+  uid := r.uid; items := its; sig := md5(its::text); created_at := r.created_at;
+  return next;
+end $$;
+revoke all on function public.gbp_sync_preview() from public, anon;
+grant execute on function public.gbp_sync_preview() to authenticated;
+
+create or replace function public.gbp_sync_decide(p_uid uuid, p_sig text, p_decision text)
+returns text language plpgsql security definer set search_path = '' as $$
+declare r public.gbp_sync_proposals; its jsonb; st text;
+begin
+  if not public.gbp_sync_can_decide() then
+    raise exception 'gbp_proposal_forbidden' using errcode='42501';
+  end if;
+  if p_decision is null or p_decision not in ('approve','dismiss') or p_uid is null or p_sig is null then
     raise exception 'gbp_proposal_bad_decision' using errcode='22023';
   end if;
-  update public.gbp_sync_proposals p
-     set status = case when p_decision='approve' then 'approved' else 'dismissed' end,
-         decided_by = auth.uid(), decided_at = now(), updated_at = now()
-   where p.id = p_id and p.status = 'pending'
-  returning p.status into st;
-  if st is null then
+  select * into r from public.gbp_sync_proposals p where p.uid = p_uid for update;
+  if not found or r.status <> 'pending' then
     raise exception 'gbp_proposal_gone' using errcode='P0001', hint='already decided by someone else';
   end if;
+  its := public.gbp_sync_items(r.dates);
+  if md5(its::text) <> p_sig then
+    raise exception 'gbp_proposal_changed' using errcode='P0001', hint='reload and show the new dates';
+  end if;
+  if p_decision = 'dismiss' then
+    update public.gbp_sync_proposals p set status='dismissed', items=its, decided_by=auth.uid(), decided_at=now(), updated_at=now()
+     where p.id = r.id returning p.status into st;
+    return st;
+  end if;
+  if jsonb_array_length(its) > 0
+     and coalesce((select s.value from public.app_settings s where s.key='gbp.sync_live'), 'false') <> 'true' then
+    raise exception 'gbp_sync_off' using errcode='P0001', hint='turn on gbp.sync_live first';
+  end if;
+  update public.gbp_sync_proposals p
+     set status = case when jsonb_array_length(its) = 0 then 'done' else 'approved' end,
+         items = its, decided_by = auth.uid(), decided_at = now(), updated_at = now(),
+         finished_at = case when jsonb_array_length(its) = 0 then now() end,
+         result_note = case when jsonb_array_length(its) = 0 then 'nothing to change' end
+   where p.id = r.id
+  returning p.status into st;
   return st;
 end $$;
-revoke all on function public.gbp_sync_decide(bigint, text) from public, anon;
-grant execute on function public.gbp_sync_decide(bigint, text) to authenticated;
+revoke all on function public.gbp_sync_decide(uuid, text, text) from public, anon;
+grant execute on function public.gbp_sync_decide(uuid, text, text) to authenticated;
 
 -- 4) T2 숨김 작업: 다음 승인 제안 받기 · 끝 알리기 ---------------------------------------
 create or replace function public.gbp_sync_next()
-returns table(id bigint, dates date[], days int)
+returns table(id bigint, items jsonb, dates date[])
 language plpgsql security definer set search_path = '' as $$
 #variable_conflict use_column
-declare today_kst date := (now() at time zone 'Asia/Seoul')::date;
 begin
   return query
     with pick as (
@@ -148,8 +233,7 @@ begin
        set status = 'running', started_at = now(), updated_at = now()
       from pick
      where p.id = pick.id
-    returning p.id, p.dates,
-      greatest(1, least(366, coalesce((select max(d) from unnest(p.dates) d), today_kst) - today_kst + 1));
+    returning p.id, p.items, p.dates;
 end $$;
 revoke all on function public.gbp_sync_next() from public, anon, authenticated;
 grant execute on function public.gbp_sync_next() to service_role;
@@ -158,6 +242,7 @@ create or replace function public.gbp_sync_finish(p_id bigint, p_ok boolean, p_m
 returns text language plpgsql security definer set search_path = '' as $$
 declare st text;
 begin
+  if p_ok is null then raise exception 'gbp_proposal_bad_result' using errcode='22023'; end if;
   update public.gbp_sync_proposals p
      set status = case when p_ok then 'done' else 'failed' end,
          finished_at = now(), updated_at = now(), result_note = left(p_msg, 500)

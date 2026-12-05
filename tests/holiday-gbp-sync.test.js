@@ -58,7 +58,7 @@ test('화면에 쓰는 글은 전부 hub-texts.js에 같은 기본값으로 등�
   for (const m of hr.matchAll(/hubT\('(hgbp\.[a-z_]+)','((?:[^'\\]|\\.)*)'/g)) used.set(m[1], m[2]);
   const reg = new Map();
   for (const m of texts.matchAll(/add\('(hgbp\.[a-z_]+)',HG,'(?:[^'\\]|\\.)*','((?:[^'\\]|\\.)*)'/g)) reg.set(m[1], m[2]);
-  assert.equal(reg.size, 99);
+  assert.equal(reg.size, 107); // +8 = 구글 반영 제안 v2(Sol 1차 고침 · 2026-12-05): 검토하기·실패 안내·스위치 꺼짐·정리·바뀜·불러오기 실패·다시 불러오기·바꿀 것 없음 9개 추가 − 「외 n일」 1개 삭제
   assert.ok(used.size >= 30);
   for (const [k, d] of used) { assert.ok(reg.has(k), '미등록 키: ' + k); assert.equal(reg.get(k), d, '기본값 불일치: ' + k); }
   // 동작·결과 이름 등 화면 코드에서 간접으로 쓰는 키도 등록돼 있음
@@ -230,58 +230,84 @@ test('DB 초안: 마이그레이션·롤백·시드가 짝으로 있고 서비�
 test('PGlite: 단축 일수 계산·제약·RLS·기록 권한·2027 시드·롤백', { skip: !fs.existsSync(path.join(pkg, 'dist/index.js')) && 'PGLITE_PACKAGE_ROOT 없음' }, () => {
   const log = execFileSync(process.execPath, ['tests/sql/pglite-holiday-gbp-sync.mjs'], { cwd: root, env: { ...process.env, PGLITE_PACKAGE_ROOT: pkg }, encoding: 'utf8', timeout: 120000 });
   assert.match(log, /PGLITE_HOLIDAY_GBP_SYNC_PASS/);
-  assert.equal((log.match(/PGLITE_HOLIDAY_GBP_SCENARIO_PASS/g) || []).length, 14, 'B1·B2·B4·E1·F1·F2·F3·F4·F5·F6·G1·H1·I1·I2 시나리오 14개 통과');
+  assert.equal((log.match(/PGLITE_HOLIDAY_GBP_SCENARIO_PASS/g) || []).length, 15, 'B1·B2·B4·E1·F1·F2·F3·F4·F5·F6·G1·H1·I1·I2·I3 시나리오 15개 통과');
 });
 
-test('구글 반영 제안(원장 12-05 노션 1204-01): 날짜 한 줄 · 오류 글 · 창 순서 · 승인 단추 · 설정', () => {
-  // 날짜 한 줄: 휴진 · 단축 시각 · 지웠거나 보내기 끔이면 구글 특별 영업시간 지움 · 엉터리 날짜는 빈 글
+test('구글 반영 제안(원장 12-05 노션 1204-01 · Sol 1차 고침): DB 미리보기 그대로 한 줄 · 지문으로 승인 · 창 순서 · 불러오기 실패 · 설정', () => {
+  // 날짜 한 줄: DB가 준 items 그대로(휴진 · 단축 시각 · 지움) · 엉터리 날짜는 빈 글
   const c = {};
   vm.createContext(c);
-  vm.runInContext('function hubT(k,d,v){return v?String(d).replace(/\\{([a-z_]+)\\}/g,(m,n)=>Object.prototype.hasOwnProperty.call(v,n)?String(v[n]):m):String(d);}' + block + ';this.line=holidayGbpPropLine;this.perr=holidayGbpPropErrText;', c);
-  assert.equal(c.line('2026-12-25', { sync_gbp: true, name: '성탄 휴진' }), '12월 25일(금) 휴진 — 성탄 휴진');
-  assert.equal(c.line('2026-12-26', { sync_gbp: true, name: '학회', open_time: '10:00:00', close_time: '14:00:00' }), '12월 26일(토) 단축 진료 10:00~14:00 — 학회');
-  assert.equal(c.line('2026-12-27', undefined), '12월 27일(일) 평소대로 진료(구글 특별 영업시간 지움)');
-  assert.equal(c.line('2026-12-27', { sync_gbp: false, name: '공휴일' }), '12월 27일(일) 평소대로 진료(구글 특별 영업시간 지움)');
-  assert.equal(c.line('엉터리', {}), '');
+  vm.runInContext('function hubT(k,d,v){return v?String(d).replace(/\\{([a-z_]+)\\}/g,(m,n)=>Object.prototype.hasOwnProperty.call(v,n)?String(v[n]):m):String(d);}' + block + ';this.line=holidayGbpPropItemLine;this.perr=holidayGbpPropErrText;', c);
+  assert.equal(c.line({ date: '2026-12-25', action: 'set', value: { closed: true }, name: '성탄 휴진' }), '12월 25일(금) 휴진 — 성탄 휴진');
+  assert.equal(c.line({ date: '2026-12-26', action: 'set', value: { open_time: '10:00', close_time: '14:00' }, name: '학회' }), '12월 26일(토) 단축 진료 10:00~14:00 — 학회');
+  assert.equal(c.line({ date: '2026-12-27', action: 'clear' }), '12월 27일(일) 평소대로 진료(구글 특별 영업시간 지움)');
+  assert.equal(c.line({ date: '엉터리', action: 'set', value: {} }), '');
+  assert.equal(c.line(null), '');
   assert.match(c.perr({ message: 'gbp_proposal_gone' }), /이미 다른 사람/);
   assert.match(c.perr({ message: 'gbp_proposal_forbidden' }), /원장·실장·매니저/);
+  assert.match(c.perr({ message: 'gbp_proposal_changed' }), /새 내용으로 다시 불러왔습니다/);
+  assert.match(c.perr({ message: 'gbp_sync_off' }), /구글 자동 연동 켬/);
   assert.match(c.perr({ message: 'boom' }), /처리하지 못했습니다: boom/);
-  // 창: 승인할 수 있는 사람만 보이는 대기 제안을 읽음 · 첫 화면 뒤 · 휴진 안내·월말 알림 뒤 · 화면을 가린 창 · 승인/반영 안 함/나중에
-  const fn = hr.slice(hr.indexOf('async function maybeShowHolidayGbpProposal'), hr.indexOf('async function holidayGbpPropDecide'));
-  assert.match(fn, /hubSettingBoolean\('gbp\.propose_on',true\)/);
-  assert.match(fn, /from\('gbp_sync_proposals'\)\.select\('id,dates'\)\.eq\('status','pending'\)/);
+  // 화면은 휴진표를 다시 읽어 계산하지 않음 — 미리보기(gbp_sync_preview)만
+  const all = hr.slice(hr.indexOf('function holidayGbpPropBannerHtml'), hr.indexOf('/* ── 온보딩 ── */'));
+  assert.ok(!/from\('holidays'\)/.test(all), '제안 창은 holidays 를 직접 읽지 않음(Sol 1차 B3)');
+  assert.ok(!/MAX|prop_more/.test(all), '날짜를 10개로 자르지 않음');
+  assert.match(all, /sb\.rpc\('gbp_sync_preview'\)/);
+  // 저절로 뜨는 창: 입력할 수 있는 사람 · 제안 창 켬 · 연동 켬 · 바꿀 것이 있을 때만 · 첫 화면 뒤 · 안내·월말·?open=hgbp 입력 창 뒤
+  const fn = hr.slice(hr.indexOf('async function maybeShowHolidayGbpProposal'), hr.indexOf('async function holidayGbpShowProposal'));
+  assert.match(fn, /HGBP_PROP_SHOWN\|\|!canEditClinicHours\(\)/);
+  assert.match(fn, /hubSettingBoolean\('gbp\.propose_on',true\)\|\|!holidayGbpSyncLive\(\)/);
+  assert.match(fn, /if\(f\.error\|\|!f\.pv\|\|!f\.pv\.items\.length\)return;/);
   assert.match(fn, /await holidayGbpWaitIntro\(\)/);
   assert.match(fn, /holidayGbpPropBlocked\(\)/);
-  assert.match(hr, /function holidayGbpPropBlocked\(\)\{return HGBP_NOTICE_PENDING\|\|HGBP_REMIND_PENDING\|\|holidayGbpMaskOpen\('hgbpNoticeMask'\)\|\|holidayGbpMaskOpen\('hgbpRemindMask'\);\}/, '안내·월말 창이 먼저');
-  assert.match(fn, /mask\.className='mask hgbp-alert'/);
-  assert.match(fn, /holidayGbpPropDecide\(\$\{id\},'approve'\)/);
-  assert.match(fn, /holidayGbpPropDecide\(\$\{id\},'dismiss'\)/);
-  assert.match(fn, /hide\('hgbpPropMask'\)">\$\{esc\(hubT\('hgbp\.prop_later'/);
-  assert.match(fn, /holidayGbpSyncLive\(\)\?hubT\('hgbp\.prop_body'[^\n]*:hubT\('hgbp\.prop_body_off'/, '연동이 꺼져 있으면 구글 반영을 약속하지 않음');
+  assert.match(hr, /function holidayGbpPropBlocked\(\)\{return HGBP_NOTICE_PENDING\|\|HGBP_REMIND_PENDING\|\|HGBP_URL_PENDING\|\|holidayGbpMaskOpen\('hgbpNoticeMask'\)\|\|holidayGbpMaskOpen\('hgbpRemindMask'\)\|\|holidayGbpMaskOpen\('hgbpEditMask'\);\}/, '안내·월말·입력 창이 먼저(Sol 1차 B4)');
+  // ?open=hgbp: 첫 await 전에 표시를 세우고 끝나면 내림
+  const url = hr.slice(hr.indexOf('async function holidayGbpOpenFromUrl'), hr.indexOf('/* 서울 기준 오늘'));
+  assert.match(url, /!canEditClinicHours\(\)\)return;\n    HGBP_URL_PENDING=true;\n    if\(!\(await holidayGbpWaitIntro\(\)\)\)return;/);
+  assert.match(url, /finally\{HGBP_URL_PENDING=false;\}/);
+  // 그리기: 화면을 가린 창 · 맨 뒤로 옮김 · 불러오기 실패면 승인 단추 없이 다시 불러오기 · 연동 꺼짐이면 승인 단추 막힘 · 바꿀 것 없으면 정리
+  const rd = hr.slice(hr.indexOf('function holidayGbpPropRender'), hr.indexOf('async function holidayGbpPropDecide'));
+  assert.match(rd, /mask\.className='mask hgbp-alert'/);
+  assert.match(rd, /document\.body\.appendChild\(mask\);/);
+  assert.match(rd, /HGBP_PROP_PV=pv\?\{uid:pv\.uid,sig:pv\.sig\}:null;/);
+  const errBranch = rd.slice(rd.indexOf('if(st&&st.error){'), rd.indexOf('}else if(!pv){'));
+  assert.match(errBranch, /hgbp\.prop_load_err/);
+  assert.match(errBranch, /onclick="holidayGbpShowProposal\(\)"/);
+  assert.ok(!/holidayGbpPropDecide/.test(errBranch), '불러오기 실패 때 승인 단추 없음');
+  assert.match(rd, /onclick="holidayGbpPropDecide\('approve'\)"\$\{live\?'':' disabled'\}/);
+  assert.match(rd, /live\?hubT\('hgbp\.prop_body'[^\n]*:hubT\('hgbp\.prop_body_off'/, '연동이 꺼져 있으면 구글 반영을 약속하지 않음');
+  assert.match(rd, /hgbp\.prop_nothing[\s\S]*?holidayGbpPropDecide\('approve'\)">\$\{esc\(hubT\('hgbp\.prop_tidy'/);
+  assert.match(rd, /class="hgbp-notice-list hgbp-prop-list"/);
+  assert.match(hr, /\.hgbp-prop-list\{max-height:50vh;overflow:auto\}/);
   // 월말 알림은 차례가 오면 대기 표시를 세우고 끝나면 내림(제안 창이 겹치지 않음)
   const rem = hr.slice(hr.indexOf('async function maybeShowHolidayGbpReminder'), hr.indexOf('function holidayGbpRemindGo'));
   assert.match(rem, /if\(!holidayGbpRemindDue\(day\)\)return;\n    HGBP_REMIND_PENDING=true;/);
   assert.match(rem, /finally\{HGBP_REMIND_PENDING=false;\}/);
-  // 승인: DB 함수로만 · 반영 안 함은 한 번 더 물음 · 처리하면 단추 잠금 · 입력 창이 열려 있으면 다시 그림
+  // 승인: 창에 보인 uid·지문으로만 · 반영 안 함은 한 번 더 물음 · 바뀌면 새 내용으로 다시 그림 · 처리하면 단추 잠금 · 입력 창이 열려 있으면 다시 그림
   const dec = hr.slice(hr.indexOf('async function holidayGbpPropDecide'), hr.indexOf('/* ── 온보딩 ── */'));
-  assert.match(dec, /sb\.rpc\('gbp_sync_decide',\{p_id:id,p_decision:decision\}\)/);
+  assert.match(dec, /sb\.rpc\('gbp_sync_decide',\{p_uid:pv\.uid,p_sig:pv\.sig,p_decision:decision\}\)/);
   assert.match(dec, /decision==='dismiss'&&!confirm\(hubT\('hgbp\.prop_dismiss_confirm'/);
+  assert.match(dec, /if\(es\.includes\('gbp_proposal_changed'\)\)await holidayGbpShowProposal\(\);/);
+  assert.match(dec, /String\(data\)==='done'\?hubT\('hgbp\.prop_done_nothing'/);
   assert.match(dec, /button\[data-prop\]'\)\.forEach\(b=>\{b\.disabled=true;\}\)/);
   assert.match(dec, /holidayGbpMaskOpen\('hgbpEditMask'\)\)\{await renderHolidayGbpCard/);
-  // 입력 카드: 승인할 수 있는 사람에게 대기·반영 중 안내와 승인 단추 · 표가 없어도 카드는 그대로
+  // 입력 카드: 대기면 「검토하기」(창을 엶 · 바로 승인하지 않음) · 가장 최근 처리가 승인됨·반영 중·실패면 안내 · 표가 없어도 카드는 그대로
   const card = hr.slice(hr.indexOf('async function renderHolidayGbpCard'), hr.indexOf('function moreHolidayGbp'));
-  assert.match(card, /Promise\.resolve\(sb\.from\('gbp_sync_proposals'\)[^\n]*\.catch\(e=>\(\{data:null,error:e\}\)\)/);
+  assert.match(card, /Promise\.resolve\(sb\.from\('gbp_sync_proposals'\)\.select\('uid,status,result_note'\)\.in\('status',\['pending','approved','running','failed','done'\]\)[^\n]*\.catch\(e=>\(\{data:null,error:e\}\)\)/);
   assert.match(card, /\$\{holidayGbpPropBannerHtml\(props\)\}/);
   const c2 = {};
   vm.createContext(c2);
   vm.runInContext('function hubT(k,d,v){return v?String(d).replace(/\\{([a-z_]+)\\}/g,(m,n)=>String(v[n])):String(d);}function esc(s){return String(s);}' + hr.match(/function holidayGbpPropBannerHtml\(props\)\{[\s\S]*?\n\}/)[0] + ';this.banner=holidayGbpPropBannerHtml;', c2);
   assert.equal(c2.banner([]), '');
-  assert.equal(c2.banner([{ id: 9, status: 'done', dates: [] }]), '', '끝난 제안은 안내 안 함');
-  const b = c2.banner([{ id: 9, status: 'pending', dates: ['2026-12-25', '2026-12-26'] }, { id: 8, status: 'running', dates: [] }]);
-  assert.match(b, /구글 반영 대기 2일/);
-  assert.match(b, /holidayGbpPropDecide\(9,'approve'\)/);
+  assert.equal(c2.banner([{ status: 'done' }]), '', '끝난 제안은 안내 안 함');
+  const b = c2.banner([{ status: 'pending' }, { status: 'running' }]);
+  assert.match(b, /기다리는 중/);
+  assert.match(b, /onclick="holidayGbpShowProposal\(\)">검토하기/);
+  assert.ok(!/holidayGbpPropDecide/.test(b), '배너에서 바로 승인하지 않음(창에서 내용을 보고)');
   assert.match(b, /구글에 반영하는 중/);
-  assert.match(c2.banner([{ id: 7, status: 'approved', dates: ['2026-12-25'] }]), /최대 10분/);
+  assert.match(c2.banner([{ status: 'approved' }]), /최대 10분/);
+  assert.match(c2.banner([{ status: 'failed', result_note: '시간 초과' }, { status: 'done' }]), /실패했습니다: 시간 초과/);
+  assert.equal(c2.banner([{ status: 'done' }, { status: 'failed', result_note: 'x' }]), '', '실패 뒤에 성공했으면 안내 안 함');
   // 시작 순서: 안내 → 월말 → ?open=hgbp → 제안
   assert.match(hr, /holidayGbpOpenFromUrl\(\);[^\n]*\n      if\(typeof maybeShowHolidayGbpProposal==='function'\)maybeShowHolidayGbpProposal\(\);/);
   // 설정: 제안 창 켬(기본) · 승인하는 사람(기본 원장·실장·매니저) — DB 기본값과 같음
@@ -294,6 +320,15 @@ test('구글 반영 제안(원장 12-05 노션 1204-01): 날짜 한 줄 · 오�
     assert.match(sql, new RegExp('revoke all on function public\\.' + fnName.replace(/[()]/g, '\\$&') + ' from public, anon, authenticated;'), fnName + ' 직원 실행 불가');
     assert.match(sql, new RegExp('grant execute on function public\\.' + fnName.replace(/[()]/g, '\\$&') + ' to service_role;'), fnName + ' T2(service_role)만');
   }
+  for (const fnName of ['gbp_sync_preview()', 'gbp_sync_decide(uuid, text, text)']) {
+    assert.match(sql, new RegExp('revoke all on function public\\.' + fnName.replace(/[()]/g, '\\$&') + ' from public, anon;'), fnName + ' 익명 불가');
+    assert.match(sql, new RegExp('grant execute on function public\\.' + fnName.replace(/[()]/g, '\\$&') + ' to authenticated;'), fnName + ' 로그인한 사람(함수 안에서 승인자 확인)');
+  }
+  // 되돌리기 짝: 새 함수 모두 지움 · 기존 롤백은 제안 표가 있으면 거절 · 복원은 제안을 만들지 않음
+  const rb = read('db/gbp_sync_proposals_20261205_rollback.sql');
+  for (const f of ['gbp_sync_preview()', 'gbp_sync_decide(uuid, text, text)', 'gbp_sync_items(date[])', 'gbp_sync_key(jsonb)', 'gbp_sync_value(jsonb)', 'gbp_sync_next()', 'gbp_sync_finish(bigint, boolean, text)']) assert.ok(rb.includes('drop function if exists public.' + f + ';'), f);
+  assert.match(read('db/holiday_gbp_sync_rollback.sql'), /to_regclass\('public\.gbp_sync_proposals'\) is not null then\s+raise exception 'gbp_proposals_rollback_first'/);
+  assert.match(read('db/holiday_gbp_sync_restore.sql'), /begin;\nselect set_config\('hub\.gbp_propose_skip', 'on', true\);/);
 });
 
 test('B1·B2 오류 코드는 화면 글로 바뀐다(저장·삭제 둘 다)', () => {

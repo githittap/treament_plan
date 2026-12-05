@@ -3,7 +3,9 @@
 -- 되살리는 것: holidays 의 open_time·close_time·sync_gbp·note·updated_at·updated_by(날짜·종류가 같은 행만, 날짜별 가장 최근 백업) + 구글 반영 기록 전체.
 -- 백업 표(..._backup_20261123)는 지우지 않음. 여러 번 실행해도 같은 결과.
 -- 구글 반영 기록은 record_uid로 같은 기록을 알아봐 빠진 것만 새 번호로 넣음(Sol 2026-11-25 3차 B2 — 번호를 지키려다 생긴 누락·중복을 뿌리에서 없앰).
+-- 2026-12-05: 되살리는 값은 새 변경이 아니므로 구글 반영 제안(gbp_sync_proposals_20261205.sql)을 만들지 않음(이 트랜잭션 동안만).
 begin;
+select set_config('hub.gbp_propose_skip', 'on', true);
 alter table public.holidays disable trigger holidays_stamp_update;
 update public.holidays h
    set open_time=b.open_time, close_time=b.close_time, sync_gbp=b.sync_gbp, note=b.note, updated_at=b.updated_at, updated_by=b.updated_by
