@@ -273,6 +273,8 @@ test('구글 반영 제안(원장 12-05 노션 1204-01 · Sol 1차 고침): DB �
   const url = hr.slice(hr.indexOf('async function holidayGbpOpenFromUrl'), hr.indexOf('/* 서울 기준 오늘'));
   assert.match(url, /!canEditClinicHours\(\)\)return;\n    HGBP_URL_PENDING=true;\n    if\(!\(await holidayGbpWaitIntro\(\)\)\)return;/);
   assert.match(url, /finally\{HGBP_URL_PENDING=false;\}/);
+  assert.match(url, /if\(!holidayGbpMaskOpen\('hgbpEditMask'\)\)await openHolidayGbpEditor\(\);/, '이미 열린 입력 창은 다시 그리지 않음(Sol 4차 B20)');
+  assert.match(read('db/gbp_sync_proposals_20261205.sql'), /p\.status = 'running'\)\n     and coalesce\(\(select s\.value from public\.app_settings s where s\.key='gbp\.sync_live'\), 'false'\) = 'true'/, 'alive 는 스위치도 봄(Sol 4차 B21)');
   assert.match(url, /HGBP_NOTICE_PENDING\|\|HGBP_REMIND_PENDING\|\|holidayGbpMaskOpen\('hgbpNoticeMask'\)\|\|holidayGbpMaskOpen\('hgbpRemindMask'\)\);i\+\+\)/, '바로가기는 휴진 안내·월말 알림 뒤(Sol 2차 B10)');
   // 그리기: 화면을 가린 창 · 맨 뒤로 옮김 · 불러오기 실패면 승인 단추 없이 다시 불러오기 · 연동 꺼짐이면 승인 단추 막힘 · 바꿀 것 없으면 정리
   const rd = hr.slice(hr.indexOf('function holidayGbpPropRender'), hr.indexOf('async function holidayGbpPropDecide'));

@@ -326,10 +326,12 @@ end $$;
 revoke all on function public.gbp_sync_finish(uuid, boolean, text) from public, anon, authenticated;
 grant execute on function public.gbp_sync_finish(uuid, boolean, text) to service_role;
 
--- T2: 날짜마다 구글에 쓰기 직전에 부름 — 그 작업이 아직 「반영 중」일 때만 true(false면 그 자리에서 멈춤 · Sol 3차 B14)
+-- T2: 날짜마다 구글에 쓰기 직전에 부름 — 그 작업이 아직 「반영 중」이고 gbp.sync_live 가 켜져 있을 때만 true
+-- (false면 그 자리에서 멈춤 · Sol 3차 B14 · 실행 중에 스위치를 꺼도 다음 날짜부터 멈춤 · Sol 4차 B21)
 create or replace function public.gbp_sync_alive(p_uid uuid)
 returns boolean language sql stable security definer set search_path = '' as $$
   select exists(select 1 from public.gbp_sync_proposals p where p.uid = p_uid and p.status = 'running')
+     and coalesce((select s.value from public.app_settings s where s.key='gbp.sync_live'), 'false') = 'true'
 $$;
 revoke all on function public.gbp_sync_alive(uuid) from public, anon, authenticated;
 grant execute on function public.gbp_sync_alive(uuid) to service_role;

@@ -922,6 +922,9 @@ await scenario('I1 휴진·단축 저장 → 대기 제안 1개에 날짜가 모
   const j40 = (await q('select uid::text uid from gbp_sync_next()'))[0].uid;
   assert.equal((await q(`select gbp_sync_alive('${j40}') a`))[0].a, true, '반영 중이면 써도 됨');
   await sup(db);
+  await db.exec("update app_settings set value='false' where key='gbp.sync_live'");
+  await as(db, 'service'); assert.equal((await q(`select gbp_sync_alive('${j40}') a`))[0].a, false, '실행 중에 스위치를 끄면 다음 날짜부터 멈춤(Sol 4차 B21)'); await sup(db);
+  await db.exec("update app_settings set value='true' where key='gbp.sync_live'");
   for (const who of [OWNER, 'anon']) assert.match(await propTry(db, who, `select gbp_sync_alive('${j40}')`), /permission denied/, `alive ${who}`);
   assert.equal(await propTry(db, CHIEF, `delete from holidays where date='${d(40)}'`), 'ok');
   await as(db, 'service');

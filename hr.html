@@ -3922,7 +3922,7 @@ async function holidayGbpOpenFromUrl(){
     if(!(await holidayGbpWaitIntro()))return; /* 첫 화면(3D)이 닫힌 뒤 */
     for(let i=0;i<7200&&(HGBP_NOTICE_PENDING||HGBP_REMIND_PENDING||holidayGbpMaskOpen('hgbpNoticeMask')||holidayGbpMaskOpen('hgbpRemindMask'));i++)await new Promise(r=>setTimeout(r,1000)); /* 휴진 안내 창·월말 입력 알림을 닫은 뒤(Sol 2차 B10) */
     if(HGBP_NOTICE_PENDING||HGBP_REMIND_PENDING||holidayGbpMaskOpen('hgbpNoticeMask')||holidayGbpMaskOpen('hgbpRemindMask'))return; /* 2시간 넘게 열려 있으면 겹쳐 열지 않음 */
-    await openHolidayGbpEditor();
+    if(!holidayGbpMaskOpen('hgbpEditMask'))await openHolidayGbpEditor(); /* 그사이 월말 알림 「지금 입력하기」 등으로 이미 열었으면 다시 그리지 않음 — 입력 중인 값 보존(Sol 4차 B20) */
     const t=document.getElementById('hgbpLogTitle');if(t&&t.scrollIntoView)t.scrollIntoView({behavior:'smooth',block:'start'});
   }catch(e){console.warn('hgbp open',e);}finally{HGBP_URL_PENDING=false;}
 }
