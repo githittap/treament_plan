@@ -1777,9 +1777,9 @@ function empAttRows({month,person,att=[],manual=[],leaves=[]}){
     return {date,day:new Date(y,m-1,i+1).getDay(),in:hm(d?d.clockIn:e?.clock_in),out:hm(d?d.clockOut:e?.clock_out),late:d?d.lateMinutes:num('late_min'),early:d?d.earlyMinutes:num('early_min'),ot:d?d.overtimeMinutes:num('overtime_min')+num('evening_overtime_min'),off,notes,basis:d?d.basis+(d.needsClockReview?' · '+hubT('empatt.review','시각 확인 필요'):''):'',manual:e?e.status:'',waiting:!d&&!!e};
   });
 }
-/* 하루 출퇴근 직접 수정(원장·실장·매니저, 본인 기록·확정된 달 제외) — DB att_direct_edit가 다시 검사함 */
+/* 하루 출퇴근 직접 수정(원장·실장·매니저, 본인 기록 포함 · 확정된 달 제외) — DB att_direct_edit가 다시 검사함 */
 let EMP_ATT_EDIT=null,EMP_ATT_ROWS={rows:[],user:'',final:false};
-function empAttCanEdit(date){return attMonthlyAllowed()&&!!EMP_ATT_ROWS.user&&EMP_ATT_ROWS.user!==ME.id&&!EMP_ATT_ROWS.final&&date<=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
+function empAttCanEdit(date){return attMonthlyAllowed()&&!!EMP_ATT_ROWS.user&&!EMP_ATT_ROWS.final&&date<=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
 function openEmpAttEdit(date){
   const r=EMP_ATT_ROWS.rows.find(x=>x.date===date);if(!r||!empAttCanEdit(date))return;
   EMP_ATT_EDIT={user:EMP_ATT_ROWS.user,date,busy:false};

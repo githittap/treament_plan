@@ -1,4 +1,4 @@
--- 원장·실장·매니저가 직원의 하루 출퇴근을 직접 고침(직원별 출퇴근 기록 화면). 본인 기록과 확정된 달은 못 고침.
+-- 원장·실장·매니저가 직원의 하루 출퇴근을 직접 고침(직원별 출퇴근 기록 화면). 실장·매니저는 본인 기록도 고침. 확정된 달은 못 고침.
 -- 지문 원본은 그대로 두고 승인 보정(attendance_issue_resolutions)으로 덮음. 앞뒤 값은 attendance_edit_log에 남음.
 -- 되돌리기: db/att_direct_edit_20261207_rollback.sql
 begin;
@@ -10,7 +10,6 @@ declare rl text:=public.my_role(); nm text; why text:=coalesce(nullif(btrim(coal
   a public.attendance; old public.attendance_manual_entries; res public.attendance_issue_resolutions; w record; v_issue bigint; v_entry bigint; v_before jsonb;
 begin
   if rl is null or rl not in ('manager','chief','owner') then raise exception '원장·실장·매니저만 고칠 수 있습니다.'; end if;
-  if p_user is null or p_user=auth.uid() then raise exception '본인 출퇴근은 직접 고칠 수 없습니다.'; end if;
   if not exists(select 1 from public.profiles p where p.user_id=p_user and p.role in ('staff','manager','chief')) then raise exception '직원을 찾지 못했습니다.'; end if;
   if p_date is null or p_date>(now() at time zone 'Asia/Seoul')::date then raise exception '오늘까지의 날짜만 고칠 수 있습니다.'; end if;
   if p_in is null and p_out is null then raise exception '출근이나 퇴근 시각을 넣어 주세요.'; end if;

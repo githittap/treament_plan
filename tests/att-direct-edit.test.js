@@ -6,11 +6,11 @@ function make(role='manager',error=null){
   const nodes={},calls=[],c={nodes,calls,Intl,Date,ME:{id:'me',role},window:{scrollY:7,scrollTo(){}},$:s=>nodes[s]||(nodes[s]={value:'',hidden:true}),esc:s=>String(s??''),hubT:(k,d,v)=>String(d).replace(/\{msg\}/,v?.msg),attMonthlyAllowed:()=>['owner','chief','manager'].includes(role),show:id=>calls.push('show '+id),hide:id=>calls.push('hide '+id),setStatus(){},render:async()=>calls.push('render'),sb:{rpc:async(f,a)=>{calls.push([f,a]);return {error};}}};
   vm.createContext(c);vm.runInContext(src,c);vm.runInContext("EMP_ATT_ROWS={rows:[{date:'2026-11-03',in:'09:50',out:'18:40',late:10,early:0,ot:0}],user:'a',name:'가',final:false}",c);return c;
 }
-test('화면: 관리자만, 본인·확정 달·미래 날짜는 수정 단추 없음',()=>{
+test('화면: 관리자만(본인 기록 포함), 확정 달·미래 날짜는 수정 단추 없음',()=>{
   for(const r of ['owner','chief','manager'])assert.equal(make(r).empAttCanEdit('2026-11-03'),true);
   assert.equal(make('staff').empAttCanEdit('2026-11-03'),false);
   const c=make();assert.equal(c.empAttCanEdit('2999-01-01'),false);vm.runInContext('EMP_ATT_ROWS.final=true',c);assert.equal(c.empAttCanEdit('2026-11-03'),false);
-  vm.runInContext("EMP_ATT_ROWS.final=false;EMP_ATT_ROWS.user='me'",c);assert.equal(c.empAttCanEdit('2026-11-03'),false);
+  vm.runInContext("EMP_ATT_ROWS.final=false;EMP_ATT_ROWS.user='me'",c);assert.equal(c.empAttCanEdit('2026-11-03'),true);
 });
 test('화면: 지금 값이 채워지고 저장하면 DB를 부르고, 틀린 시각·실패는 알린다',async()=>{
   const c=make();c.openEmpAttEdit('2026-11-03');assert.match(c.nodes['#empAttEditBody'].innerHTML,/empAttEditIn" type="time" value="09:50"/);
@@ -48,7 +48,7 @@ test('DB: 지문 원본은 남고 보정·확정 수기·기록이 남으며 권
     await run(1,3,'2026-11-03','09:40');assert.equal((await q("select * from attendance_issue_resolutions where clock_in='09:40'")).length,1);assert.equal((await q('select * from attendance_issues')).length,1);
     await run(1,3,'2026-11-04');await run(1,3,'2026-11-04','09:00');assert.deepEqual(await q("select clock_in,source from attendance where work_date='2026-11-04'"),[{clock_in:'09:00:00',source:'manual'}]);
     const log=await q('select detail from attendance_edit_log');assert.equal(log.length,4);assert.equal(log[0].detail.before.attendance.clock_in,'09:50:00');
-    await assert.rejects(run(3,3,'2026-11-03'),/원장·실장·매니저만/);await assert.rejects(run(2,2,'2026-11-03'),/본인/);await assert.rejects(run(1,1,'2026-11-03'),/본인/);await assert.rejects(run(2,1,'2026-11-03'),/직원을 찾지/);
+    await assert.rejects(run(3,3,'2026-11-03'),/원장·실장·매니저만/);await run(2,2,'2026-11-05');assert.equal((await q("select * from attendance where work_date='2026-11-05'")).length,1);await assert.rejects(run(1,1,'2026-11-03'),/직원을 찾지/);await assert.rejects(run(2,1,'2026-11-03'),/직원을 찾지/);
     await assert.rejects(run(2,3,'2999-01-01'),/오늘까지/);await assert.rejects(run(2,3,'2026-11-03',null,null),/시각을 넣어/);await assert.rejects(run(2,3,'2026-11-03','18:00','09:00'),/늦어야/);await assert.rejects(run(2,3,'2026-11-03','09:00','18:00',-1),/1440/);
     await db.exec("insert into att_months values('2026-11','확정')");await assert.rejects(run(1,3,'2026-11-03'),/확정된 달/);
     await db.exec(read('db/att_direct_edit_20261207_rollback.sql'));await assert.rejects(run(1,3,'2026-12-01'),/does not exist/);
