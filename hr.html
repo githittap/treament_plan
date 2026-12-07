@@ -471,7 +471,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
 <script src="payroll-compare.js?v=2026101110"></script>
 <script src="hub-updates.js?v=2026120701"></script>
 <script src="hub-help.js?v=2026112701"></script>
-<script src="hub-texts.js?v=2026120709"></script>
+<script src="hub-texts.js?v=2026120710"></script>
 <script src="hub-activity.js?v=2026101110"></script>
 <script src="security-pledge.js?v=20261003p9d"></script>
 <script src="wage-hourly.js?v=2026101110"></script>
@@ -1738,6 +1738,8 @@ function attMonthlyModel({month,rows=[],manualRows=[],resolutions=[],employees=[
   }
   return {month,status:status||'미집계',employees:result};
 }
+/* 그 달에 출퇴근 기록(지문·확정 수기·승인 대기 수기)이 하나라도 있는 직원 — 월 요약 조회·엑셀에 이 직원만 나옴 */
+function attMonthlyRecorded(p){return (p.summary.recordedDays||0)>0||(p.summary.pendingManualDays||0)>0;}
 async function fetchAttMonthlyData(month,options=false){
   const includeCarry=typeof options==='boolean'?options:!!options.includeCarry,forReply=typeof options==='object'&&!!options.forReply;
   if(!attMonthlyAllowed())throw new Error('매니저·실장·원장만 월 근태 요약을 조회할 수 있습니다.');
@@ -1762,7 +1764,7 @@ function empAttPeople(){return (PROFILES||[]).filter(p=>p.role!=='owner'&&p.role
 function empAttCardHtml(){
   if(!attMonthlyAllowed())return '';
   EMP_ATT_REQUEST++;if(!EMP_ATT.month)EMP_ATT.month=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit'}).format(new Date());
-  return `<div class="card" id="empAttCard"><h2>${esc(hubT('empatt.title','👤 직원별 출퇴근 기록'))}</h2><div class="rowflex"><select id="empAttUser" aria-label="${esc(hubT('empatt.pick','직원을 고르세요'))}" onchange="EMP_ATT.user=this.value;loadEmpAtt()"><option value="">${esc(hubT('empatt.pick','직원을 고르세요'))}</option>${empAttPeople().map(p=>`<option value="${esc(p.id)}"${p.id===EMP_ATT.user?' selected':''}>${esc(p.name)}</option>`).join('')}</select><input type="month" id="empAttMonth" value="${esc(EMP_ATT.month)}" onchange="EMP_ATT.month=this.value;loadEmpAtt()"><button class="mini" onclick="moveEmpAtt(-1)">${esc(hubT('empatt.prev','‹ 앞 직원'))}</button><button class="mini" onclick="moveEmpAtt(1)">${esc(hubT('empatt.next','다음 직원 ›'))}</button></div><div id="empAttResult"></div></div>`;
+  return `<div class="card" id="empAttCard"><h2>${esc(hubT('empatt.title','👤 직원별 출퇴근 기록'))}</h2><div class="rowflex"><select id="empAttUser" aria-label="${esc(hubT('empatt.pick','직원을 고르세요'))}" onchange="EMP_ATT.user=this.value;loadEmpAtt()"><option value="">${esc(hubT('empatt.pick','직원을 고르세요'))}</option>${empAttPeople().map(p=>`<option value="${esc(p.id)}"${p.id===EMP_ATT.user?' selected':''}>${esc(p.name)}</option>`).join('')}</select><input type="month" id="empAttMonth" value="${esc(EMP_ATT.month)}" onchange="EMP_ATT.month=this.value;loadEmpAtt()"><button class="mini" onclick="moveEmpAtt(-1)">${esc(hubT('empatt.prev','‹ 앞 직원'))}</button><button class="mini" onclick="moveEmpAtt(1)">${esc(hubT('empatt.next','다음 직원 ›'))}</button><button class="mini" id="empAttXlOne" onclick="exportEmpAtt(false)">${esc(hubT('empatt.x_btn_one','📥 이 직원 엑셀'))}</button><button class="mini stamp" id="empAttXlAll" onclick="exportEmpAtt(true)">${esc(hubT('empatt.x_btn_all','📥 전직원 엑셀'))}</button></div><div id="empAttResult"></div></div>`;
 }
 function moveEmpAtt(step){const list=empAttPeople();if(!list.length)return;const i=list.findIndex(p=>p.id===EMP_ATT.user),n=i<0?(step>0?0:list.length-1):(i+step+list.length)%list.length;EMP_ATT.user=list[n].id;const s=$('#empAttUser');if(s)s.value=EMP_ATT.user;return loadEmpAtt();}
 function empAttRows({month,person,att=[],manual=[],leaves=[]}){
@@ -1776,6 +1778,48 @@ function empAttRows({month,person,att=[],manual=[],leaves=[]}){
     if(!off.length&&e&&e.half_day&&e.half_day!=='없음')off.push(e.half_day);
     return {date,day:new Date(y,m-1,i+1).getDay(),in:hm(d?d.clockIn:e?.clock_in),out:hm(d?d.clockOut:e?.clock_out),late:d?d.lateMinutes:num('late_min'),early:d?d.earlyMinutes:num('early_min'),ot:d?d.overtimeMinutes:num('overtime_min')+num('evening_overtime_min'),off,notes,basis:d?d.basis+(d.needsClockReview?' · '+hubT('empatt.review','시각 확인 필요'):''):'',manual:e?e.status:'',waiting:!d&&!!e};
   });
+}
+/* 월별 출퇴근 엑셀: 전체(전직원 요약 + 직원별 탭) · 직원 한 명. 숫자는 화면과 같은 계산(attMonthlyModel·empAttRows) */
+function empAttExportRows(rows,att,manual){
+  const hm=v=>String(v||'').slice(0,5),min=v=>/^\d\d:\d\d$/.test(v)?Number(v.slice(0,2))*60+Number(v.slice(3)):null,gap=(a,b)=>min(a)==null||min(b)==null?'':min(a)-min(b);
+  return rows.map(r=>{
+    const f=att.find(x=>x.work_date===r.date&&x.source==='fp'),e=manual.filter(x=>x.work_date===r.date&&!['대체','반려'].includes(x.status)).sort((a,b)=>Number(b.id)-Number(a.id))[0];
+    const mi=hm(e?.clock_in),mo=hm(e?.clock_out),fi=hm(f?.clock_in),fo=hm(f?.clock_out),check=e&&f?(mi===fi&&mo===fo?'same':'diff'):e?'nofp':f?'nomanual':'';
+    return {...r,mi,mo,fi,fo,din:gap(mi,fi),dout:gap(mo,fo),check,wait:!!e&&['대기','실장승인'].includes(e.status)};
+  });
+}
+function empAttExportModel({month,people,all}){
+  const label={same:hubT('empatt.c_same','같음'),diff:hubT('empatt.c_diff','다름'),nofp:hubT('empatt.c_nofp','지문 없음'),nomanual:hubT('empatt.c_nomanual','수기 없음')},count=(p,k)=>p.rows.filter(r=>r.check===k).length;
+  const head=[hubT('empatt.x_date','날짜'),hubT('empatt.x_day','요일'),hubT('empatt.x_in','최종 출근'),hubT('empatt.x_out','최종 퇴근'),hubT('empatt.x_min','수기 출근'),hubT('empatt.x_mout','수기 퇴근'),hubT('empatt.x_fin','지문 출근'),hubT('empatt.x_fout','지문 퇴근'),hubT('empatt.x_din','출근 차이(분, 수기−지문)'),hubT('empatt.x_dout','퇴근 차이(분, 수기−지문)'),hubT('empatt.x_check','확인 결과'),hubT('empatt.x_late','지각(분)'),hubT('empatt.x_early','조퇴(분)'),hubT('empatt.x_ot','연장(분)'),hubT('empatt.x_off','연차·반차'),hubT('empatt.x_manual','수기 상태'),hubT('empatt.x_note','사유·비고'),hubT('empatt.x_basis','적용 기준')];
+  const sheetRows=p=>[[p.name+' · '+month],head,...p.rows.map(r=>[r.date,'일월화수목금토'[r.day],r.in,r.out,r.mi,r.mo,r.fi,r.fo,r.din,r.dout,(label[r.check]||'')+(r.wait?' · '+hubT('empatt.c_wait','승인 대기'):''),r.late||0,r.early||0,r.ot||0,r.off.join(', '),r.manual,r.notes.join(' / '),r.basis]),[hubT('empatt.x_total','합계(승인 전 제외)'),'','','','','','','','','','',p.summary.lateMinutes,p.summary.earlyMinutes,p.summary.overtimeMinutes,'','','','']];
+  const sumName=hubT('empatt.x_sheet','전직원 요약'),names=attDiffSheetNames(people.map(p=>p.name),[sumName]),sheets=people.map((p,i)=>({name:names[i],rows:sheetRows(p),cols:[13,6,10,10,10,10,10,10,14,14,18,9,9,9,18,10,36,26]}));
+  if(all)sheets.unshift({name:attDiffSheetNames([sumName],[])[0],rows:[[hubT('empatt.x_name','직원'),hubT('empatt.x_dept','부서'),hubT('empatt.x_worked','출근(일)'),hubT('empatt.x_latec','지각(회)'),hubT('empatt.x_late','지각(분)'),hubT('empatt.x_earlyc','조퇴(회)'),hubT('empatt.x_early','조퇴(분)'),hubT('empatt.x_ot','연장(분)'),hubT('empatt.x_annual','연차(일)'),hubT('empatt.x_half','반차(회)'),hubT('empatt.x_mdays','수기 기재(일)'),hubT('empatt.x_same','지문과 같음(일)'),hubT('empatt.x_diff','지문과 다름(일)'),hubT('empatt.x_nofp','지문 없음(일)'),hubT('empatt.x_nomanual','수기 없음(일)'),hubT('empatt.x_wait','승인 대기(일)')],...people.map(p=>{const s=p.summary;return [p.name,p.dept,s.workedDays,s.lateCount,s.lateMinutes,s.earlyCount,s.earlyMinutes,s.overtimeMinutes,s.annualDays??0,s.halfDays??0,p.rows.filter(r=>['same','diff','nofp'].includes(r.check)).length,count(p,'same'),count(p,'diff'),count(p,'nofp'),count(p,'nomanual'),p.rows.filter(r=>r.wait).length];})],cols:[14,12,10,10,10,10,10,10,10,10,14,15,15,13,13,13]});
+  return {sheets,fileName:(hubT('empatt.x_file','출퇴근')+'_'+month+'_'+(all?hubT('empatt.x_all','전직원'):people[0].name)).replace(/[\\/?*\[\]:"<>|]/g,'')+'.xlsx'};
+}
+async function fetchEmpAttExport(month,user){
+  const {start,next}=attendanceMonthBounds(month),end=new Date(Date.parse(next+'T00:00:00Z')-86400000).toISOString().slice(0,10),own=q=>user?q.eq('user_id',user):q,q=table=>fetchAttendancePages(()=>own(sb.from(table).select('*')).gte('work_date',start).lt('work_date',next).order('work_date',{ascending:true}).order('id',{ascending:true}));
+  const [att,manual,res,leaves,state,rules]=await Promise.all([q('attendance'),q('attendance_manual_entries'),q('attendance_issue_resolutions'),fetchAttendancePages(()=>own(sb.from('leave_requests').select('id,user_id,type,type_note,status,date_from,date_to')).lte('date_from',end).gte('date_to',start).order('id',{ascending:true})),sb.from('att_months').select('status').eq('month',month).maybeSingle(),loadAttRuleData(start,end)]);
+  for(const r of [att,manual,res,leaves,state])if(r.error)throw new Error(r.error.message||String(r.error));
+  if([att,manual,res,leaves].some(r=>(r.data||[]).length>=10000))throw new Error(hubT('empatt.x_limit','자료가 너무 많아 다 읽지 못했습니다.'));
+  const of=(list,id)=>(list.data||[]).filter(r=>r.user_id===id),profiles=user?[(PROFILES||[]).find(p=>(p.user_id||p.id)===user)||{user_id:user}]:PROFILES||[];
+  const model=attMonthlyModel({month,rows:att.data||[],manualRows:manual.data||[],resolutions:res.data||[],employees:profiles,status:state.data?.status,rules}),roles=new Map((PROFILES||[]).map(p=>[p.user_id||p.id,p.role]));
+  /* 전체는 그 달 출퇴근 기록이 있는 직원만(퇴사자 포함 · 원장·부원장 제외) */
+  const people=model.employees.filter(p=>user?p.userId===user:!['owner','deputy'].includes(roles.get(p.userId))&&attMonthlyRecorded(p)).sort((a,b)=>a.name.localeCompare(b.name,'ko')).map(p=>{const a=of(att,p.userId),m=of(manual,p.userId);return {name:p.name,dept:p.dept,summary:p.summary,rows:empAttExportRows(empAttRows({month,person:p,att:a,manual:m,leaves:of(leaves,p.userId)}),a,m)};});
+  if(!people.length)throw new Error(hubT('empatt.none','이 직원의 자료를 찾지 못했습니다.'));
+  return people;
+}
+let EMP_ATT_EXPORTING=false;
+async function exportEmpAtt(all){
+  const {user,month}=EMP_ATT;if(EMP_ATT_EXPORTING||!attMonthlyAllowed())return false;
+  if(!all&&!user){alert(hubT('empatt.pick','직원을 고르세요'));return false;}
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(month||''))return false;
+  const btn=$(all?'#empAttXlAll':'#empAttXlOne'),text=btn?.textContent;EMP_ATT_EXPORTING=true;if(btn){btn.disabled=true;btn.textContent=hubT('empatt.x_busy','만드는 중…');}
+  try{
+    const x=empAttExportModel({month,people:await fetchEmpAttExport(month,all?'':user),all}),book=XLSX.utils.book_new();
+    for(const s of x.sheets){const ws=XLSX.utils.aoa_to_sheet(s.rows);ws['!cols']=s.cols.map(wch=>({wch}));XLSX.utils.book_append_sheet(book,ws,s.name);}
+    XLSX.writeFile(book,x.fileName);return true;
+  }catch(error){alert(hubT('empatt.x_fail','엑셀을 만들지 못했습니다: {msg}',{msg:error.message||String(error)}));return false;}
+  finally{EMP_ATT_EXPORTING=false;if(btn){btn.disabled=false;btn.textContent=text;}}
 }
 /* 하루 출퇴근 직접 수정(원장·실장·매니저, 본인 기록 포함 · 확정된 달 제외) — DB att_direct_edit가 다시 검사함 */
 let EMP_ATT_EDIT=null,EMP_ATT_ROWS={rows:[],user:'',final:false};
@@ -1838,7 +1882,7 @@ async function loadAttMonthly(){
   if(!attMonthlyAllowed())return null;
   const month=$('#attMonthlyMonth')?.value,box=$('#attMonthlyResult'),button=$('#attMonthlyExport');if(!box)return null;
   const request=++ATT_MONTHLY_REQUEST;ATT_MONTHLY_LAST=null;hide('attMonthlyMask');if(button)button.disabled=true;box.innerHTML='<div class="hint">월 자료를 읽는 중…</div>';
-  try{const model=await fetchAttMonthlyData(month);if(request!==ATT_MONTHLY_REQUEST||!attMonthlyAllowed()||$('#attMonthlyResult')!==box||$('#attMonthlyMonth')?.value!==month)return null;ATT_MONTHLY_LAST=model;box.innerHTML=attMonthlyRowsHtml(model);if(button)button.disabled=!model.employees.length;return model;}
+  try{const model=await fetchAttMonthlyData(month);model.employees=model.employees.filter(attMonthlyRecorded);if(request!==ATT_MONTHLY_REQUEST||!attMonthlyAllowed()||$('#attMonthlyResult')!==box||$('#attMonthlyMonth')?.value!==month)return null;ATT_MONTHLY_LAST=model;box.innerHTML=attMonthlyRowsHtml(model);if(button)button.disabled=!model.employees.length;return model;}
   catch(error){if(request!==ATT_MONTHLY_REQUEST||$('#attMonthlyResult')!==box)return null;box.innerHTML=`<div class="cal-error">월 요약을 불러오지 못했습니다: ${esc(error.message||String(error))}</div>`;return null;}
 }
 function attMonthlyPersonHtml(model,index,opts={}){
