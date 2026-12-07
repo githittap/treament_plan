@@ -14,10 +14,10 @@ test('승인된 본인 미래 연차만 취소·반차 변경 요청 단추가 �
   assert.doesNotMatch(c.leaveChangeButtons({...r,type:'반차'}),/'half'/);
   assert.doesNotMatch(c.leaveChangeButtons({...r,date_to:'2099-12-31'}),/'half'/,'여러 날 연차는 반차 변경 단추 없음');
 });
-test('변경 요청 결재는 실장만 승인하고 원장은 사전 반려한다',()=>{
+test('변경 요청은 실장과 원장이 승인·반려한다',()=>{
   const row={id:1,user_id:'me',action:'cancel',status:'대기',reason:'일정 변경'};
   assert.match(setup({ME:{role:'chief'}}).leaveChangeCards([row]),/processLeaveChange\(1,'approve'\)/);
-  assert.doesNotMatch(setup({ME:{role:'owner'}}).leaveChangeCards([row]),/'approve'/);
+  assert.match(setup({ME:{role:'owner'}}).leaveChangeCards([row]),/'approve'/);
   assert.match(setup({ME:{role:'owner'}}).leaveChangeCards([row]),/'reject'/);
   assert.doesNotMatch(setup().leaveChangeCards([row]),/processLeaveChange/);
 });

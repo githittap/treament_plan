@@ -470,7 +470,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
 <script src="payroll-compare.js?v=2026101110"></script>
 <script src="hub-updates.js?v=2026120701"></script>
 <script src="hub-help.js?v=2026112701"></script>
-<script src="hub-texts.js?v=2026120703"></script>
+<script src="hub-texts.js?v=2026120704"></script>
 <script src="hub-activity.js?v=2026101110"></script>
 <script src="security-pledge.js?v=20261003p9d"></script>
 <script src="wage-hourly.js?v=2026101110"></script>
@@ -2643,7 +2643,7 @@ function leaveChangeButtons(r){
   return `<button class="mini rej" onclick="requestLeaveChange(${r.id},'cancel')">${esc(hubT('leave.change.cancel','취소 요청'))}</button>`+(r.type==='연차'&&r.date_from===r.date_to?` <button class="mini" onclick="requestLeaveChange(${r.id},'half')">${esc(hubT('leave.change.half','반차로 바꾸기 요청'))}</button>`:'');
 }
 function leaveChangeCards(rows){
-  return `<div class="card"><h2>${esc(hubT('leave.change.title','연차 취소·변경 요청'))}</h2>${(rows||[]).map(r=>`<div class="hint"><b>${esc(r.action==='cancel'?hubT('leave.change.cancel','취소 요청'):hubT('leave.change.half','반차로 바꾸기 요청'))}</b> · #${r.request_id||''} · ${esc(r.status)} · ${typeof nameOf==='function'?esc(nameOf(r.user_id))+' · ':''}${esc(r.reason)}${r.type_note?' · '+esc(r.type_note):''}${r.status==='대기'&&canApproveLeave()&&!isManagerOwnLeave(r.user_id)?`${(ME.role==='chief'||ME.role==='manager')?` <button class="mini stamp" onclick="processLeaveChange(${r.id},'approve')">${esc(ME.role==='manager'?hubT('leave.pend.btn_ok_manager','\uB9E4\uB2C8\uC800 \uCD5C\uC885 \uC2B9\uC778'):hubT('leave.pend.btn_ok','실장 최종 승인'))}</button>`:''} <button class="mini rej" onclick="processLeaveChange(${r.id},'reject')">${esc(hubT('leave.btn.reject','반려'))}</button>`:''}</div>`).join('')||`<div class="empty">${esc(hubT('leave.pend.empty','대기 없음'))}</div>`}</div>`;
+  return `<div class="card"><h2>${esc(hubT('leave.change.title','연차 취소·변경 요청'))}</h2>${(rows||[]).map(r=>`<div class="hint"><b>${esc(r.action==='cancel'?hubT('leave.change.cancel','취소 요청'):hubT('leave.change.half','반차로 바꾸기 요청'))}</b> · #${r.request_id||''} · ${esc(r.status)} · ${typeof nameOf==='function'?esc(nameOf(r.user_id))+' · ':''}${esc(r.reason)}${r.type_note?' · '+esc(r.type_note):''}${r.status==='대기'&&canApproveLeave()&&!isManagerOwnLeave(r.user_id)?`${['owner','chief','manager'].includes(ME.role)?` <button class="mini stamp" onclick="processLeaveChange(${r.id},'approve')">${esc(ME.role==='owner'?hubT('leave.pend.btn_ok_owner','원장 승인'):ME.role==='manager'?hubT('leave.pend.btn_ok_manager','\uB9E4\uB2C8\uC800 \uCD5C\uC885 \uC2B9\uC778'):hubT('leave.pend.btn_ok','실장 최종 승인'))}</button>`:''} <button class="mini rej" onclick="processLeaveChange(${r.id},'reject')">${esc(hubT('leave.btn.reject','반려'))}</button>`:''}</div>`).join('')||`<div class="empty">${esc(hubT('leave.pend.empty','대기 없음'))}</div>`}</div>`;
 }
 const LEAVE_CHANGE_BUSY=new Set();
 async function requestLeaveChange(id,action){
@@ -2757,11 +2757,11 @@ async function renderLeave(m){
   if(canViewLeaveQueue()){
     const {data:pend}=await sb.from('leave_requests').select('*').in('status',['대기','1차승인']).order('date_from');
     const forme=(pend||[]).filter(r=>r.status==='대기'||r.status==='1차승인');
-    leadHtml=`<div class="card"><h2>${esc(hubT('leave.pend.title','✅ 승인 대기'))} <span class="sub">(${ME.role==='chief'?esc(hubT('leave.pend.sub_chief','실장 최종')):ME.role==='manager'?esc(hubT('p7.notify.col.manager','매니저')):esc(hubT('leave.pend.sub_owner','원장 사전 반려'))})</span></h2>
+    leadHtml=`<div class="card"><h2>${esc(hubT('leave.pend.title','✅ 승인 대기'))} <span class="sub">(${ME.role==='chief'?esc(hubT('leave.pend.sub_chief','실장 최종')):ME.role==='manager'?esc(hubT('p7.notify.col.manager','매니저')):esc(hubT('leave.pend.sub_owner','원장 승인·반려'))})</span></h2>
       ${forme.length?`<div class="tblwrap"><table><tr><th>${esc(hubT('leave.th.person','직원'))}</th><th>${esc(hubT('leave.th.type','유형'))}</th><th>${esc(hubT('leave.th.period','기간'))}</th><th>${esc(hubT('leave.th.days','일수'))}</th><th>${esc(hubT('leave.th.status','상태'))}</th><th>${esc(hubT('leave.pend.th_reason','사유'))}</th><th></th></tr>
       ${forme.map(r=>`<tr class="${r.special?'warn':''}"><td>${esc(nameOf(r.user_id))}</td><td>${esc(leaveTypeLabel(r.type))}${r.type_note?'('+esc(r.type_note)+')':''}</td>
         <td>${md(r.date_from)}~${md(r.date_to)}</td><td>${r.days}</td><td><span class="b ${r.status==='대기'?'wait':'ok'}">${esc(r.status)}</span></td><td>${esc(r.reason||'')}${r.special?' <span class="b no">'+esc(hubT('leave.pend.special','특별사정'))+'</span> '+esc(r.special_reason||''):''}</td>
-        <td><button class="mini" onclick="openLeaveForm(${r.id})">${esc(hubT('leave.btn.form','📄 신청서'))}</button> ${(ME.role==='chief'||(ME.role==='manager'&&canApproveLeave()&&!isManagerOwnLeave(r.user_id)))?`<button class="mini stamp" onclick="leaveAct(${r.id},'ok')">${esc(ME.role==='manager'?hubT('leave.pend.btn_ok_manager','\uB9E4\uB2C8\uC800 \uCD5C\uC885 \uC2B9\uC778'):hubT('leave.pend.btn_ok','실장 최종 승인'))}</button>`:''} ${canApproveLeave()&&!isManagerOwnLeave(r.user_id)?`<button class="mini rej" onclick="leaveAct(${r.id},'rej')">${esc(hubT('leave.btn.reject','반려'))}</button>`:''}</td></tr>`).join('')}</table></div>`:'<div class="empty">'+esc(hubT('leave.pend.empty','대기 없음'))+'</div>'}</div>`;
+        <td><button class="mini" onclick="openLeaveForm(${r.id})">${esc(hubT('leave.btn.form','📄 신청서'))}</button> ${(ME.role==='chief'||ME.role==='owner'||(ME.role==='manager'&&canApproveLeave()&&!isManagerOwnLeave(r.user_id)))?`<button class="mini stamp" onclick="leaveAct(${r.id},'ok')">${esc(ME.role==='owner'?hubT('leave.pend.btn_ok_owner','원장 승인'):ME.role==='manager'?hubT('leave.pend.btn_ok_manager','\uB9E4\uB2C8\uC800 \uCD5C\uC885 \uC2B9\uC778'):hubT('leave.pend.btn_ok','실장 최종 승인'))}</button>`:''} ${canApproveLeave()&&!isManagerOwnLeave(r.user_id)?`<button class="mini rej" onclick="leaveAct(${r.id},'rej')">${esc(hubT('leave.btn.reject','반려'))}</button>`:''}</td></tr>`).join('')}</table></div>`:'<div class="empty">'+esc(hubT('leave.pend.empty','대기 없음'))+'</div>'}</div>`;
     if(!LEAVE_ARCHIVE_MONTH)LEAVE_ARCHIVE_MONTH=today().slice(0,7);
     const archiveStart=LEAVE_ARCHIVE_MONTH+'-01',archiveEnd=addDays(archiveStart,32).slice(0,7)+'-01';
     const {data:archive}=await sb.from('leave_requests').select('*').in('status',['승인','취소']).gte('date_from',archiveStart).lt('date_from',archiveEnd).order('date_from',{ascending:false});
@@ -2857,7 +2857,7 @@ async function openLeaveForm(id){
 }
 async function leaveAct(id,act){
   if(!canApproveLeave())return;
-  if(act==='ok'&&!confirm(ME.role==='manager'?hubT('leave.m_ok_confirm_manager','매니저 최종 승인하시겠습니까?'):hubT('leave.m_ok_confirm','실장 최종 승인하시겠습니까?')))return;
+  if(act==='ok'&&!confirm(ME.role==='owner'?hubT('leave.m_ok_confirm_owner','이 연차 신청을 승인하시겠습니까?'):ME.role==='manager'?hubT('leave.m_ok_confirm_manager','매니저 최종 승인하시겠습니까?'):hubT('leave.m_ok_confirm','실장 최종 승인하시겠습니까?')))return;
   if(act==='rej'&&!confirm(hubT('leave.m_rej_confirm','이 연차 신청을 반려하시겠습니까?')))return;
   const result=await sb.rpc('process_leave_request',{p_id:id,p_action:act==='ok'?'approve':'reject'});
   if(result.error){alert(hubT('leave.m_act_fail','처리 실패: {msg}',{msg:result.error.message}));return;}
