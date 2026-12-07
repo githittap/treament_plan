@@ -19,7 +19,7 @@
 .bonus-panel .payroll-warning,tr.warn.payroll-unmapped td{background:var(--gold-bg);color:var(--ink)}
 .bonus-panel{min-width:0;max-width:100%;box-sizing:border-box}.bonus-toolbar{flex-wrap:wrap}.bonus-panel .tblwrap{max-width:100%;overflow:auto}.bonus-panel table{min-width:850px}.bonus-panel th,.bonus-panel td{white-space:nowrap}.bonus-panel th:first-child,.bonus-panel td:first-child{min-width:105px}.payroll-unmapped td:nth-child(2){min-width:140px;white-space:nowrap}.bonus-panel input.mini{width:110px}.bonus-choice{display:block;white-space:nowrap}.bonus-choice input[type=number]{width:60px}.bonus-diff{color:var(--red);font-weight:bold}.bonus-error{background:var(--red-bg)}.bonus-panel pre{max-width:300px;white-space:pre-wrap;word-break:break-word}
 
-.att-monthly-table{min-width:900px}.att-monthly-table th,.att-monthly-table td{white-space:nowrap}.att-monthly-sheet{background:#fff;color:#182d37;padding:18px;font-size:12px}.att-monthly-sheet table{width:100%;border-collapse:collapse;font-size:11px}.att-monthly-sheet th,.att-monthly-sheet td{border:1px solid #ccd6db;padding:5px}.att-monthly-sheet h2{font-size:19px}.att-monthly-sheet th{background:#eef3f5;color:#182d37}.att-monthly-sheet .hint{margin:10px 0;font-size:11px;color:#526b78}
+.emp-att-table{min-width:900px}.emp-att-table td{white-space:nowrap}.emp-att-table td.emp-att-note{white-space:normal;min-width:180px}.emp-att-wait td{opacity:.6}.att-monthly-table{min-width:900px}.att-monthly-table th,.att-monthly-table td{white-space:nowrap}.att-monthly-sheet{background:#fff;color:#182d37;padding:18px;font-size:12px}.att-monthly-sheet table{width:100%;border-collapse:collapse;font-size:11px}.att-monthly-sheet th,.att-monthly-sheet td{border:1px solid #ccd6db;padding:5px}.att-monthly-sheet h2{font-size:19px}.att-monthly-sheet th{background:#eef3f5;color:#182d37}.att-monthly-sheet .hint{margin:10px 0;font-size:11px;color:#526b78}
 @media print{body.att-monthly-printing{background:#fff!important;color:#182d37!important}body.att-monthly-printing>*{display:none!important}body.att-monthly-printing>#attMonthlyMask{display:block!important;position:static!important;background:white!important;padding:0!important}body.att-monthly-printing #attMonthlyMask .modal{margin:0!important;background:#fff!important;color:#182d37!important;width:100%!important;max-width:none!important;max-height:none!important;overflow:visible!important;border:0!important;box-shadow:none!important;padding:0!important}body.att-monthly-printing #attMonthlyMask .att-monthly-actions{display:none!important}body.att-monthly-printing .att-monthly-sheet{padding:0}body.att-monthly-printing .att-monthly-sheet th,body.att-monthly-printing .att-monthly-sheet td{padding:3px;font-size:11px;line-height:1.3}body.att-monthly-printing .att-monthly-sheet h2{margin:0 0 8px}body.att-monthly-printing .att-monthly-sheet p{margin:8px 0}body.att-monthly-printing .att-monthly-sheet tr{break-inside:avoid}}
 @media print{.att-mark-ctl{display:none!important}}
 .wage-hourly-days table{min-width:550px}.wage-hourly-days th,.wage-hourly-days td{white-space:nowrap}.wage-hourly-summary th,.wage-hourly-summary td{white-space:nowrap}.wage-hourly-summary table{min-width:490px}
@@ -470,7 +470,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
 <script src="payroll-compare.js?v=2026101110"></script>
 <script src="hub-updates.js?v=2026120701"></script>
 <script src="hub-help.js?v=2026112701"></script>
-<script src="hub-texts.js?v=2026120706"></script>
+<script src="hub-texts.js?v=2026120707"></script>
 <script src="hub-activity.js?v=2026101110"></script>
 <script src="security-pledge.js?v=20261003p9d"></script>
 <script src="wage-hourly.js?v=2026101110"></script>
@@ -1743,7 +1743,7 @@ async function fetchAttMonthlyData(month,options=false){
   const {start,next}=attendanceMonthBounds(month),previousDay=new Date(Date.parse(start+'T00:00:00Z')-86400000).toISOString().slice(0,10),query=(table,fields)=>sb.from(table).select(fields).gte('work_date',includeCarry?previousDay:start).lt('work_date',next);
   const [att,manual,resolutions,state,ruleResult]=await Promise.all([
     fetchAttendancePages(()=>query('attendance','user_id,work_date,source,clock_in,clock_out,late_min,early_min,overtime_min,evening,is_holiday').order('work_date',{ascending:true}).order('user_id',{ascending:true})),
-    fetchAttendancePages(()=>query('attendance_manual_entries','id,user_id,work_date,status,clock_in,clock_out,early_min,overtime_min,lunch_overtime_min,clockout_overtime_min,evening_overtime_min'+(forReply?',hourly_correction,created_at':'')).order('id',{ascending:true})),
+    fetchAttendancePages(()=>query('attendance_manual_entries','id,user_id,work_date,status,clock_in,clock_out,late_min,early_min,overtime_min,lunch_overtime_min,clockout_overtime_min,evening_overtime_min'+(forReply?',hourly_correction,created_at':'')).order('id',{ascending:true})),
     fetchAttendancePages(()=>query('attendance_issue_resolutions','id,user_id,work_date,clock_in,clock_out,late_min,early_min,overtime_min,source,approved_at').order('id',{ascending:true})),
     sb.from('att_months').select('status').eq('month',month).maybeSingle(),
     forReply||includeCarry?Promise.resolve(null):loadAttRuleData(start,new Date(Date.parse(next+'T00:00:00Z')-86400000).toISOString().slice(0,10)).then(data=>({data,error:null}),error=>({data:null,error}))
@@ -1753,6 +1753,45 @@ async function fetchAttMonthlyData(month,options=false){
   const input={rows:att.data||[],manualRows:manual.data||[],resolutions:resolutions.data||[],employees:PROFILES||[],status:state.data?.status,forReply},model=attMonthlyModel({month,...input,rules:ruleResult?ruleResult.data:null});
   if(includeCarry){const carry=attMonthlyModel({month:previousDay.slice(0,7),...input});for(const p of carry.employees){if(!p.days.length)continue;const current=model.employees.find(e=>e.userId===p.userId);if(current){current.carryDays=p.days;if(forReply)current.replyCarryDays=p.replyDays;}else model.employees.push({...p,days:[],summary:{},carryDays:p.days,...(forReply?{replyDays:[],replyCarryDays:p.replyDays}:{})});}}
   return model;
+}
+/* 직원 한 명의 한 달 출퇴근을 날짜별로 봄(원장·실장·매니저). 숫자는 월 근태 요약과 같은 계산(attMonthlyModel), 승인 전 수기는 「대기」로 따로 보임 */
+let EMP_ATT={user:'',month:''},EMP_ATT_REQUEST=0;
+function empAttPeople(){return (PROFILES||[]).filter(p=>p.role!=='owner'&&p.role!=='deputy'&&p.active!==false&&p.approved!==false).map(p=>({id:p.user_id||p.id,name:p.name||p.full_name||''})).filter(p=>p.id).sort((a,b)=>a.name.localeCompare(b.name,'ko'));}
+function empAttCardHtml(){
+  if(!attMonthlyAllowed())return '';
+  EMP_ATT_REQUEST++;if(!EMP_ATT.month)EMP_ATT.month=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit'}).format(new Date());
+  return `<div class="card" id="empAttCard"><h2>${esc(hubT('empatt.title','👤 직원별 출퇴근 기록'))}</h2><div class="rowflex"><select id="empAttUser" aria-label="${esc(hubT('empatt.pick','직원을 고르세요'))}" onchange="EMP_ATT.user=this.value;loadEmpAtt()"><option value="">${esc(hubT('empatt.pick','직원을 고르세요'))}</option>${empAttPeople().map(p=>`<option value="${esc(p.id)}"${p.id===EMP_ATT.user?' selected':''}>${esc(p.name)}</option>`).join('')}</select><input type="month" id="empAttMonth" value="${esc(EMP_ATT.month)}" onchange="EMP_ATT.month=this.value;loadEmpAtt()"><button class="mini" onclick="moveEmpAtt(-1)">${esc(hubT('empatt.prev','‹ 앞 직원'))}</button><button class="mini" onclick="moveEmpAtt(1)">${esc(hubT('empatt.next','다음 직원 ›'))}</button></div><div id="empAttResult"></div></div>`;
+}
+function moveEmpAtt(step){const list=empAttPeople();if(!list.length)return;const i=list.findIndex(p=>p.id===EMP_ATT.user),n=i<0?(step>0?0:list.length-1):(i+step+list.length)%list.length;EMP_ATT.user=list[n].id;const s=$('#empAttUser');if(s)s.value=EMP_ATT.user;return loadEmpAtt();}
+function empAttRows({month,person,att=[],manual=[],leaves=[]}){
+  const [y,m]=month.split('-').map(Number),hm=v=>String(v||'').slice(0,5);
+  return Array.from({length:new Date(y,m,0).getDate()},(_,i)=>{
+    const date=`${month}-${String(i+1).padStart(2,'0')}`,d=person.days.find(x=>x.date===date),raw=att.find(r=>r.work_date===date),e=manual.filter(r=>r.work_date===date&&!['대체','반려'].includes(r.status)).sort((a,b)=>Number(b.id)-Number(a.id))[0],num=k=>Number(e?.[k])||0,notes=[];
+    if(d&&raw&&raw.source==='fp'&&(hm(raw.clock_in)!==hm(d.clockIn)||hm(raw.clock_out)!==hm(d.clockOut)))notes.push(hubT('empatt.fp','지문 {in}~{out}',{in:hm(raw.clock_in)||'-',out:hm(raw.clock_out)||'-'}));
+    if(d&&e&&['대기','실장승인'].includes(e.status))notes.push(hubT('empatt.ask','수기 요청 {in}~{out}',{in:hm(e.clock_in)||'-',out:hm(e.clock_out)||'-'}));
+    if(e){if(e.reason)notes.push(e.reason);if(e.manual_note)notes.push(e.manual_note);if(e.overtime_plan_reason)notes.push(hubT('att.manual.ot_plan_prefix','연장 사유:')+' '+e.overtime_plan_reason);if(e.overtime_actual_work)notes.push(hubT('att.manual.ot_actual_prefix','실제 한 일:')+' '+e.overtime_actual_work);}
+    const off=leaves.filter(l=>['대기','1차승인','승인'].includes(l.status)&&l.date_from<=date&&(l.date_to||l.date_from)>=date).map(l=>leaveDisplayText(l.type,l.type_note)+(l.status==='승인'?'':' ('+hubT('sched.half.wait','승인 대기')+')'));
+    if(!off.length&&e&&e.half_day&&e.half_day!=='없음')off.push(e.half_day);
+    return {date,day:new Date(y,m-1,i+1).getDay(),in:hm(d?d.clockIn:e?.clock_in),out:hm(d?d.clockOut:e?.clock_out),late:d?d.lateMinutes:num('late_min'),early:d?d.earlyMinutes:num('early_min'),ot:d?d.overtimeMinutes:num('overtime_min')+num('evening_overtime_min'),off,notes,basis:d?d.basis+(d.needsClockReview?' · '+hubT('empatt.review','시각 확인 필요'):''):'',manual:e?e.status:'',waiting:!d&&!!e};
+  });
+}
+function empAttHtml(rows,s,name,month){
+  const heads=[['date','날짜'],['in','출근'],['out','퇴근'],['late','지각(분)'],['early','조퇴(분)'],['ot','연장(분)'],['off','연차·반차'],['note','사유·비고'],['basis','기준'],['manual','수기 상태']],wait=rows.filter(r=>['대기','실장승인'].includes(r.manual)).length;
+  return `<p><b>${esc(name)}</b> · ${esc(month)}<br>${esc(hubT('empatt.sum','출근 {days}일 · 지각 {late}회({latemin}분) · 조퇴 {early}회({earlymin}분) · 연장 {ot}분 · 수기 승인 대기 {wait}일',{days:s.workedDays,late:s.lateCount,latemin:s.lateMinutes,early:s.earlyCount,earlymin:s.earlyMinutes,ot:s.overtimeMinutes,wait}))}</p><div class="hint">${esc(hubT('empatt.hint','흐린 줄은 아직 승인 전인 수기 입력이라 위 합계에 들어가지 않습니다.'))}</div><div class="tblwrap"><table class="emp-att-table"><tr>${heads.map(([k,d])=>`<th>${esc(hubT('empatt.th_'+k,d))}</th>`).join('')}</tr>${rows.map(r=>`<tr class="${r.waiting?'emp-att-wait':''}${r.late>0&&!r.waiting?' warn':''}"><td>${esc(r.date.slice(5))} (${'일월화수목금토'[r.day]})</td><td>${esc(r.in||'-')}</td><td>${esc(r.out||'-')}</td>${[r.late,r.early,r.ot].map(n=>`<td>${n>0?n:'-'}</td>`).join('')}<td>${r.off.map(esc).join('<br>')||'-'}</td><td class="emp-att-note">${r.notes.map(esc).join('<br>')||'-'}</td><td>${esc(r.basis||'-')}</td><td>${esc(r.manual||'-')}</td></tr>`).join('')}</table></div>`;
+}
+async function loadEmpAtt(){
+  const box=$('#empAttResult'),{user,month}=EMP_ATT,request=++EMP_ATT_REQUEST;if(!attMonthlyAllowed()||!box)return;
+  if(!user||!/^\d{4}-(0[1-9]|1[0-2])$/.test(month||'')){box.innerHTML='';return;}
+  box.innerHTML='<div class="hint">'+esc(hubT('empatt.loading','불러오는 중…'))+'</div>';
+  try{
+    const {start,next}=attendanceMonthBounds(month),end=new Date(Date.parse(next+'T00:00:00Z')-86400000).toISOString().slice(0,10),q=table=>fetchAttendancePages(()=>sb.from(table).select('*').eq('user_id',user).gte('work_date',start).lt('work_date',next).order('work_date',{ascending:true}).order('id',{ascending:true}));
+    const [att,manual,res,leaves,state,rules]=await Promise.all([q('attendance'),q('attendance_manual_entries'),q('attendance_issue_resolutions'),sb.from('leave_requests').select('type,type_note,status,date_from,date_to').eq('user_id',user).lte('date_from',end).gte('date_to',start),sb.from('att_months').select('status').eq('month',month).maybeSingle(),loadAttRuleData(start,end)]);
+    for(const r of [att,manual,res,leaves,state])if(r.error)throw new Error(r.error.message||String(r.error));
+    if(request!==EMP_ATT_REQUEST||$('#empAttResult')!==box)return;
+    const profile=(PROFILES||[]).find(p=>(p.user_id||p.id)===user)||{user_id:user},person=attMonthlyModel({month,rows:att.data||[],manualRows:manual.data||[],resolutions:res.data||[],employees:[profile],status:state.data?.status,rules}).employees.find(p=>p.userId===user);
+    if(!person)throw new Error(hubT('empatt.none','이 직원의 자료를 찾지 못했습니다.'));
+    box.innerHTML=empAttHtml(empAttRows({month,person,att:att.data||[],manual:manual.data||[],leaves:leaves.data||[]}),person.summary,person.name,month);
+  }catch(error){if(request===EMP_ATT_REQUEST&&$('#empAttResult')===box)box.innerHTML='<div class="cal-error">'+esc(hubT('empatt.fail','불러오지 못했습니다: {msg}',{msg:error.message||String(error)}))+'</div>';}
 }
 function attMonthlyCardHtml(){
   if(!attMonthlyAllowed())return '';
@@ -1949,7 +1988,7 @@ async function renderAtt(m){
       <div class="sub">${esc(hubT('att.close.state','이번 달 상태:'))} <b class="${mrow&&mrow.status==='확정'?'':'b wait'}">${mrow?mrow.status:esc(hubT('att.close.state_none','미집계'))}</b>
         </div>
     </div>
-    ${attMonthlyCardHtml()}${attCloseCardHtml()}${attEditLogCardHtml()}
+    ${empAttCardHtml()}${attMonthlyCardHtml()}${attCloseCardHtml()}${attEditLogCardHtml()}
     ${manualAttendanceFormHtml(manualRows||[])}
     ${manualWeekCard()}
     <div class="card"><h2>${esc(hubT('att.resol.title','🧾 지문 오류 승인 인정 근태'))} <span class="sub">(${month})</span></h2>${(issueResolutions||[]).length?`<div class="tblwrap"><table><tr><th>${esc(hubT('att.th.person','직원'))}</th><th>${esc(hubT('att.th.date','날짜'))}</th><th>${esc(hubT('att.resol.th_time','인정 출퇴근'))}</th><th>${esc(hubT('att.th.status','상태'))}</th><th>${esc(hubT('att.resol.th_at','승인일'))}</th></tr>${issueResolutions.map(r=>`<tr><td>${esc(nameOf(r.user_id))}</td><td>${md(r.work_date)}</td><td>${esc(hubFmtTime(r.clock_in)||'-')} ~ ${esc(hubFmtTime(r.clock_out)||'-')}</td><td>${r.late_min||0}분 / ${r.early_min||0}분 / ${r.overtime_min||0}분</td><td>${r.approved_at?esc(hubFmtDate(r.approved_at)):'-'}</td></tr>`).join('')}</table></div>`:'<div class="empty">'+esc(hubT('att.resol.empty','별도 인정 근태 없음'))+'</div>'}</div>
@@ -1987,6 +2026,7 @@ async function renderAtt(m){
   }
   if(typeof wageHourlyCorrectionPanel==='function'&&['owner','chief'].includes(ME.role)){const hourlyCorrection=await wageHourlyCorrectionPanel();if(hourlyCorrection)m.insertAdjacentHTML('beforeend',hourlyCorrection);}
   if(ME.role!=='owner')await loadStaffAttendanceMonth(STAFF_ATT_MONTH||today().slice(0,7));
+  if(attMonthlyAllowed()&&EMP_ATT.user)await loadEmpAtt();
   await loadManualLeaves();
   await loadManualWeek(today());
   renderManualAttendanceCalendar();

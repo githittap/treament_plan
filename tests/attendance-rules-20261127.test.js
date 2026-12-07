@@ -306,5 +306,5 @@ test('조퇴는 직원 요청이 승인된 것만: 예전 자동 저장값·대�
     assert.equal(early([{...m(1,'원장확정',60),user_id:'b'}],r,reply),0,'다른 직원 요청은 안 셈');
   }
   assert.equal(early([m(1,'원장확정',60)],{...rules,marks:[{id:1,user_id:'a',work_date:'2026-11-03',mark:'early_ok'}]}),0,'조퇴 인정 표시면 0');
-  assert.match(html,/'id,user_id,work_date,status,clock_in,clock_out,early_min,/);
+  assert.match(html,/'id,user_id,work_date,status,clock_in,clock_out,late_min,early_min,/);
 });
