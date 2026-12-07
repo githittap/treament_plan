@@ -415,6 +415,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
   <div id="certificateBody"></div>
 </div></div>
 <div class="mask" id="hubUpdatesMask"><div class="modal"><h3><span id="hubUpdatesTitle">🆕 업데이트 내역</span><button class="x" onclick="hide('hubUpdatesMask')">✕</button></h3><div id="hubUpdatesBody"></div></div></div>
+<div class="mask" id="empAttEditMask"><div class="modal"><h3><span id="empAttEditTitle"></span><button class="x" onclick="hide('empAttEditMask')">✕</button></h3><div id="empAttEditBody"></div></div></div>
 <div class="mask" id="noticePreviewMask"><div class="modal wide"><h3><span data-hubk="notice.preview.title">📎 첨부 미리보기</span><button class="x" onclick="hide('noticePreviewMask')">✕</button></h3><div id="noticePreviewBody"></div></div></div>
 <div class="mask" id="attIssueMask"><div class="modal wide">
   <h3><span id="attIssueFormTitle">🙋 지문누락 소명</span><button class="x" id="attIssueCloseBtn" onclick="closeAttendanceIssueForm()">✕</button></h3>
@@ -470,7 +471,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
 <script src="payroll-compare.js?v=2026101110"></script>
 <script src="hub-updates.js?v=2026120701"></script>
 <script src="hub-help.js?v=2026112701"></script>
-<script src="hub-texts.js?v=2026120708"></script>
+<script src="hub-texts.js?v=2026120709"></script>
 <script src="hub-activity.js?v=2026101110"></script>
 <script src="security-pledge.js?v=20261003p9d"></script>
 <script src="wage-hourly.js?v=2026101110"></script>
@@ -1776,9 +1777,29 @@ function empAttRows({month,person,att=[],manual=[],leaves=[]}){
     return {date,day:new Date(y,m-1,i+1).getDay(),in:hm(d?d.clockIn:e?.clock_in),out:hm(d?d.clockOut:e?.clock_out),late:d?d.lateMinutes:num('late_min'),early:d?d.earlyMinutes:num('early_min'),ot:d?d.overtimeMinutes:num('overtime_min')+num('evening_overtime_min'),off,notes,basis:d?d.basis+(d.needsClockReview?' · '+hubT('empatt.review','시각 확인 필요'):''):'',manual:e?e.status:'',waiting:!d&&!!e};
   });
 }
+/* 하루 출퇴근 직접 수정(원장·실장·매니저, 본인 기록·확정된 달 제외) — DB att_direct_edit가 다시 검사함 */
+let EMP_ATT_EDIT=null,EMP_ATT_ROWS={rows:[],user:'',final:false};
+function empAttCanEdit(date){return attMonthlyAllowed()&&!!EMP_ATT_ROWS.user&&EMP_ATT_ROWS.user!==ME.id&&!EMP_ATT_ROWS.final&&date<=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());}
+function openEmpAttEdit(date){
+  const r=EMP_ATT_ROWS.rows.find(x=>x.date===date);if(!r||!empAttCanEdit(date))return;
+  EMP_ATT_EDIT={user:EMP_ATT_ROWS.user,date,busy:false};
+  $('#empAttEditTitle').textContent=EMP_ATT_ROWS.name+' · '+date;
+  $('#empAttEditBody').innerHTML=`<div class="rowflex">${[['In','time',r.in,hubT('empatt.edit_in','출근')],['Out','time',r.out,hubT('empatt.edit_out','퇴근')],['Late','number',r.late,hubT('empatt.edit_late','지각(분)')],['Early','number',r.early,hubT('empatt.edit_early','조퇴(분)')],['Ot','number',r.ot,hubT('empatt.edit_ot','연장(분)')]].map(([k,type,v,label])=>`<label>${esc(label)} <input id="empAttEdit${k}" type="${type}"${type==='number'?' min="0" max="1440" style="width:90px"':''} value="${esc(type==='number'?Number(v)||0:v||'')}"></label>`).join('')}</div><p><label>${esc(hubT('empatt.edit_reason','고친 이유(선택)'))} <input id="empAttEditReason" type="text" maxlength="500" style="width:100%"></label></p><div class="hint">${esc(hubT('empatt.edit_hint','저장하면 바로 확정되고, 이날 승인 전인 수기 요청은 이 값으로 바뀝니다. 지문 원본과 고친 사람은 기록에 남습니다.'))}</div><div id="empAttEditMsg" class="cal-error" hidden></div><div class="rowflex"><button class="mini stamp" id="empAttEditSave" onclick="saveEmpAttEdit()">${esc(hubT('empatt.edit_save','저장'))}</button><button class="mini" onclick="hide('empAttEditMask')">${esc(hubT('empatt.edit_cancel','취소'))}</button></div>`;
+  show('empAttEditMask');
+}
+async function saveEmpAttEdit(){
+  const e=EMP_ATT_EDIT;if(!e||e.busy||!attMonthlyAllowed())return false;
+  const val=k=>String($('#empAttEdit'+k)?.value||'').trim(),num=k=>val(k)===''?0:Number(val(k)),msg=$('#empAttEditMsg'),fail=t=>{msg.textContent=t;msg.hidden=false;return false;},tin=val('In'),tout=val('Out'),mins=['Late','Early','Ot'].map(num);
+  if((!tin&&!tout)||(tin&&tout&&tout<=tin)||mins.some(n=>!Number.isInteger(n)||n<0||n>1440))return fail(hubT('empatt.edit_bad','출근이나 퇴근 시각을 넣고, 퇴근은 출근보다 늦게 넣어 주세요.'));
+  e.busy=true;msg.hidden=true;$('#empAttEditSave').disabled=true;setStatus('saving');let error=null;
+  try{({error}=await sb.rpc('att_direct_edit',{p_user:e.user,p_date:e.date,p_in:tin||null,p_out:tout||null,p_late:mins[0],p_early:mins[1],p_ot:mins[2],p_reason:val('Reason')}));}catch(x){error=x;}
+  e.busy=false;$('#empAttEditSave').disabled=false;
+  if(error){setStatus('error');return fail(hubT('empatt.edit_fail','저장하지 못했습니다: {msg}',{msg:error.message||String(error)}));}
+  setStatus('saved');hide('empAttEditMask');const y=window.scrollY;await render();window.scrollTo(0,y);return true;
+}
 function empAttHtml(rows,s,name,month){
-  const heads=[['date','날짜'],['in','출근'],['out','퇴근'],['late','지각(분)'],['early','조퇴(분)'],['ot','연장(분)'],['off','연차·반차'],['note','사유·비고'],['basis','기준'],['manual','수기 상태']],wait=rows.filter(r=>['대기','실장승인'].includes(r.manual)).length;
-  return `<p><b>${esc(name)}</b> · ${esc(month)}<br>${esc(hubT('empatt.sum','출근 {days}일 · 지각 {late}회({latemin}분) · 조퇴 {early}회({earlymin}분) · 연장 {ot}분 · 수기 승인 대기 {wait}일',{days:s.workedDays,late:s.lateCount,latemin:s.lateMinutes,early:s.earlyCount,earlymin:s.earlyMinutes,ot:s.overtimeMinutes,wait}))}</p><div class="hint">${esc(hubT('empatt.hint','흐린 줄은 아직 승인 전인 수기 입력이라 위 합계에 들어가지 않습니다.'))}</div><div class="tblwrap"><table class="emp-att-table"><tr>${heads.map(([k,d])=>`<th>${esc(hubT('empatt.th_'+k,d))}</th>`).join('')}</tr>${rows.map(r=>`<tr class="${r.waiting?'emp-att-wait':''}${r.late>0&&!r.waiting?' warn':''}"><td>${esc(r.date.slice(5))} (${'일월화수목금토'[r.day]})</td><td>${esc(r.in||'-')}</td><td>${esc(r.out||'-')}</td>${[r.late,r.early,r.ot].map(n=>`<td>${n>0?n:'-'}</td>`).join('')}<td>${r.off.map(esc).join('<br>')||'-'}</td><td class="emp-att-note">${r.notes.map(esc).join('<br>')||'-'}</td><td>${esc(r.basis||'-')}</td><td>${esc(r.manual||'-')}</td></tr>`).join('')}</table></div>`;
+  const heads=[['date','날짜'],['in','출근'],['out','퇴근'],['late','지각(분)'],['early','조퇴(분)'],['ot','연장(분)'],['off','연차·반차'],['note','사유·비고'],['basis','기준'],['manual','수기 상태'],['edit','수정']],wait=rows.filter(r=>['대기','실장승인'].includes(r.manual)).length;
+  return `<p><b>${esc(name)}</b> · ${esc(month)}<br>${esc(hubT('empatt.sum','출근 {days}일 · 지각 {late}회({latemin}분) · 조퇴 {early}회({earlymin}분) · 연장 {ot}분 · 수기 승인 대기 {wait}일',{days:s.workedDays,late:s.lateCount,latemin:s.lateMinutes,early:s.earlyCount,earlymin:s.earlyMinutes,ot:s.overtimeMinutes,wait}))}</p><div class="hint">${esc(hubT('empatt.hint','흐린 줄은 아직 승인 전인 수기 입력이라 위 합계에 들어가지 않습니다.'))}</div><div class="tblwrap"><table class="emp-att-table"><tr>${heads.map(([k,d])=>`<th>${esc(hubT('empatt.th_'+k,d))}</th>`).join('')}</tr>${rows.map(r=>`<tr class="${r.waiting?'emp-att-wait':''}${r.late>0&&!r.waiting?' warn':''}"><td>${esc(r.date.slice(5))} (${'일월화수목금토'[r.day]})</td><td>${esc(r.in||'-')}</td><td>${esc(r.out||'-')}</td>${[r.late,r.early,r.ot].map(n=>`<td>${n>0?n:'-'}</td>`).join('')}<td>${r.off.map(esc).join('<br>')||'-'}</td><td class="emp-att-note">${r.notes.map(esc).join('<br>')||'-'}</td><td>${esc(r.basis||'-')}</td><td>${esc(r.manual||'-')}</td><td>${empAttCanEdit(r.date)?`<button class="mini" onclick="openEmpAttEdit('${r.date}')">${esc(hubT('empatt.btn','수정'))}</button>`:'-'}</td></tr>`).join('')}</table></div>`;
 }
 async function loadEmpAtt(){
   const box=$('#empAttResult'),{user,month}=EMP_ATT,request=++EMP_ATT_REQUEST;if(!attMonthlyAllowed()||!box)return;
@@ -1791,7 +1812,8 @@ async function loadEmpAtt(){
     if(request!==EMP_ATT_REQUEST||$('#empAttResult')!==box)return;
     const profile=(PROFILES||[]).find(p=>(p.user_id||p.id)===user)||{user_id:user},person=attMonthlyModel({month,rows:att.data||[],manualRows:manual.data||[],resolutions:res.data||[],employees:[profile],status:state.data?.status,rules}).employees.find(p=>p.userId===user);
     if(!person)throw new Error(hubT('empatt.none','이 직원의 자료를 찾지 못했습니다.'));
-    box.innerHTML=empAttHtml(empAttRows({month,person,att:att.data||[],manual:manual.data||[],leaves:leaves.data||[]}),person.summary,person.name,month);
+    EMP_ATT_ROWS={rows:empAttRows({month,person,att:att.data||[],manual:manual.data||[],leaves:leaves.data||[]}),user,name:person.name,final:state.data?.status==='확정'};
+    box.innerHTML=empAttHtml(EMP_ATT_ROWS.rows,person.summary,person.name,month);
   }catch(error){if(request===EMP_ATT_REQUEST&&$('#empAttResult')===box)box.innerHTML='<div class="cal-error">'+esc(hubT('empatt.fail','불러오지 못했습니다: {msg}',{msg:error.message||String(error)}))+'</div>';}
 }
 function attMonthlyCardHtml(){
@@ -1953,6 +1975,7 @@ function attEditLogRowText(r){
     case 'group_change':return hubT('attrule.log_group_change','{who} 근무조 변경 — {name} · {from} → {to}',{who:r.actor_name||'',name:person,from:d.from||'자동',to:d.to||'자동'});
     case 'recalc':return hubT('attrule.log_recalc','{who} 이 달 다시 계산 — {month} · {total}줄 중 {changed}줄 바뀜',{who:r.actor_name||'',month:r.month||'',total:d.total??'',changed:d.changed??''});
     case 'month_step':return hubT('attrule.log_month_step','{who} 월 마감 {action} — {month} · {from} → {to}',{who:r.actor_name||'',action:{manager_check:'매니저 확인',chief_check:'실장 확인',owner_confirm:'원장 확정',revert:'되돌리기'}[d.action]||d.action||'',month:r.month||'',from:d.from||'',to:d.to||''});
+    case 'direct_edit':return hubT('empatt.log_edit','{who} 출퇴근 직접 수정 — {date} {name} · {in}~{out} · 지각 {late} · 조퇴 {early} · 연장 {ot}분 · {reason}',{who:r.actor_name||'',date:r.work_date||'',name:person,in:String(d.in||'-').slice(0,5),out:String(d.out||'-').slice(0,5),late:d.late??0,early:d.early??0,ot:d.ot??0,reason:d.reason||''});
     default:return String(r.action||'');
   }
 }
