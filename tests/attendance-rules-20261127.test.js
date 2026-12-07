@@ -63,10 +63,10 @@ test('지각 기준 시각은 허브 설정을 읽고, 값이 틀리면 기본�
   c.SETTINGS['att.shift_group.A.late_cut']='10:00';assert.equal(at('a'),15,'A조 값이 있으면 그 값');
   assert.equal(c.attGroupLateCut('C'),'09:30');
 });
-test('연장·조퇴 계산은 그대로(종업 시각 기준) — 연장 10분 단위 버림, 일찍 가면 조퇴',()=>{
+test('연장은 종업 시각 기준 10분 단위 버림, 일찍 퇴근해도 자동 조퇴 없음',()=>{
   const c=ctx({PROFILES:[person('a')]}),r=(co,evening)=>c.calcRow({user_id:'a',ds:'2026-11-03',ci:T(9,0),co,evening});
   assert.deepEqual(plain(r(T(18,39))),{late:0,ot:0,early:0});assert.deepEqual(plain(r(T(18,40))),{late:0,ot:10,early:0});assert.deepEqual(plain(r(T(19,49))),{late:0,ot:70,early:0});
-  assert.deepEqual(plain(r(T(17,50))),{late:0,ot:0,early:40});assert.equal(r(T(19,30),true).early,30,'야간조는 종업 20:00');
+  assert.deepEqual(plain(r(T(17,50))),{late:0,ot:0,early:0});assert.equal(r(T(19,30),true).early,0,'야간조도 자동 조퇴 없음');
 });
 const dbForRules=({leaves=[],marks=[],hourly=[],holidays=[]}={})=>fakeDb({leave_requests:leaves,attendance_day_marks:marks,holidays},{rpc:{att_hourly_user_ids:{data:hourly,error:null}}});
 const L=(over)=>({user_id:'a',status:'승인',type:'연차',type_note:null,date_from:'2026-11-03',date_to:'2026-11-03',days:1,...over});
@@ -76,12 +76,12 @@ test('반차: 「10:00~13:00」→ 지각 0(조퇴는 그대로) · 「13:00~18:
   const c=ctx({sb,PROFILES:[person('a'),person('b')]});await c.loadAttRuleContext('2026-11-01','2026-11-30');
   const day=(ds,u='a')=>c.calcRow({user_id:u,ds,ci:T(10,30),co:T(15,0),evening:false});
   assert.deepEqual(plain(day('2026-11-03')),{late:0,ot:0,early:0},'연차 날');
-  assert.deepEqual(plain(day('2026-11-04')),{late:0,ot:0,early:210},'오전 반차(10:00~13:00): 지각 0, 조퇴는 그대로');
+  assert.deepEqual(plain(day('2026-11-04')),{late:0,ot:0,early:0},'오전 반차(10:00~13:00): 지각 0, 조퇴는 그대로');
   assert.deepEqual(plain(day('2026-11-05')),{late:50,ot:0,early:0},'오후 반차(13:00~18:00): 조퇴 0, 지각은 그대로');
   assert.equal(day('2026-11-09').early,0,'14:00~18:00 도 오후 반차');
   assert.deepEqual(plain(day('2026-11-06')),{late:0,ot:0,early:0},'시간대가 비면 둘 다 0');assert.deepEqual(plain(day('2026-11-10')),{late:0,ot:0,early:0},'type_note 없음도 둘 다 0');
-  assert.deepEqual(plain(day('2026-11-11')),{late:50,ot:0,early:210},'대기 중 휴가는 적용 안 함');
-  assert.deepEqual(plain(day('2026-11-12')),{late:50,ot:0,early:210},'다른 직원 휴가는 적용 안 함');assert.deepEqual(plain(day('2026-11-12','b')),{late:0,ot:0,early:0});
+  assert.deepEqual(plain(day('2026-11-11')),{late:50,ot:0,early:0},'대기 중 휴가는 적용 안 함');
+  assert.deepEqual(plain(day('2026-11-12')),{late:50,ot:0,early:0},'다른 직원 휴가는 적용 안 함');assert.deepEqual(plain(day('2026-11-12','b')),{late:0,ot:0,early:0});
 });
 test('연차 며칠에 걸친 신청은 날마다 펼쳐 적용(달 경계 넘어도)',async()=>{
   const sb=dbForRules({leaves:[L({date_from:'2026-11-30',date_to:'2026-12-02',days:3})]});const c=ctx({sb,PROFILES:[person('a')]});await c.loadAttRuleContext('2026-12-01','2026-12-31');
@@ -89,14 +89,14 @@ test('연차 며칠에 걸친 신청은 날마다 펼쳐 적용(달 경계 넘�
   assert.equal(c.calcRow({user_id:'a',ds:'2026-12-03',ci:T(10,30),co:T(15,0)}).late,50);
 });
 test('관리자 표시 6종이 각각 맞게 적용되고, 지운 표시는 적용 안 됨',async()=>{
-  const cases=[['annual',0,0],['official',0,0],['am_half',0,210],['late_ok',0,210],['pm_half',50,0],['early_ok',50,0]];
+  const cases=[['annual',0,0],['official',0,0],['am_half',0,0],['late_ok',0,0],['pm_half',50,0],['early_ok',50,0]];
   for(const [mark,late,early] of cases){
     const c=ctx({sb:dbForRules({marks:[M(mark,'2026-11-03')]}),PROFILES:[person('a')]});await c.loadAttRuleContext('2026-11-01','2026-11-30');
     assert.deepEqual([c.calcRow({user_id:'a',ds:'2026-11-03',ci:T(10,30),co:T(15,0)}).late,c.calcRow({user_id:'a',ds:'2026-11-03',ci:T(10,30),co:T(15,0)}).early],[late,early],mark);
-    assert.deepEqual([c.calcRow({user_id:'a',ds:'2026-11-04',ci:T(10,30),co:T(15,0)}).late,c.calcRow({user_id:'a',ds:'2026-11-04',ci:T(10,30),co:T(15,0)}).early],[50,210],mark+' 다른 날은 그대로');
+    assert.deepEqual([c.calcRow({user_id:'a',ds:'2026-11-04',ci:T(10,30),co:T(15,0)}).late,c.calcRow({user_id:'a',ds:'2026-11-04',ci:T(10,30),co:T(15,0)}).early],[50,0],mark+' 다른 날은 그대로');
   }
   const gone=ctx({sb:dbForRules({marks:[M('annual','2026-11-03',{removed_at:'2026-11-05T00:00:00Z'})]}),PROFILES:[person('a')]});await gone.loadAttRuleContext('2026-11-01','2026-11-30');
-  assert.deepEqual([gone.calcRow({user_id:'a',ds:'2026-11-03',ci:T(10,30),co:T(15,0)}).late,gone.calcRow({user_id:'a',ds:'2026-11-03',ci:T(10,30),co:T(15,0)}).early],[50,210],'지운 표시');
+  assert.deepEqual([gone.calcRow({user_id:'a',ds:'2026-11-03',ci:T(10,30),co:T(15,0)}).late,gone.calcRow({user_id:'a',ds:'2026-11-03',ci:T(10,30),co:T(15,0)}).early],[50,0],'지운 표시');
   const both=ctx({sb:dbForRules({marks:[M('late_ok','2026-11-03'),M('early_ok','2026-11-03')]}),PROFILES:[person('a')]});await both.loadAttRuleContext('2026-11-01','2026-11-30');
   assert.deepEqual(plain(both.calcRow({user_id:'a',ds:'2026-11-03',ci:T(10,30),co:T(15,0)})),{late:0,ot:0,early:0},'지각 인정 + 조퇴 인정 같이 켜면 둘 다 0');
 });
@@ -127,7 +127,7 @@ test('월 요약 모델: 조별 지각이 반영되고, 연차·반차 날은 �
   const m=c.attMonthlyModel({month:'2026-11',rows,manualRows:[],resolutions:[],employees,rules}),by=u=>m.employees.find(e=>e.userId===u);
   assert.equal(by('a').group,'A');assert.equal(by('b').group,'B');assert.equal(by('c').group,'C');assert.equal(by('a').lateCut,'09:40');assert.equal(by('b').lateCut,'10:00');
   assert.deepEqual([by('a').days[0].lateMinutes,by('b').days[0].lateMinutes,by('c').days[0].lateMinutes],[15,0,25],'같은 09:55: A 15 · B 0 · C 25');
-  assert.equal(by('a').days[1].lateMinutes,0,'오전 반차 날 지각 0');assert.equal(by('a').days[1].earlyMinutes,210,'오전 반차 날 조퇴는 그대로');
+  assert.equal(by('a').days[1].lateMinutes,0,'오전 반차 날 지각 0');assert.equal(by('a').days[1].earlyMinutes,0,'지문 날 자동 조퇴 없음');
   assert.equal(by('a').days[2].lateMinutes,0,'연차 날은 수기 줄도 지각 0');assert.equal(by('a').days[2].earlyMinutes,0);
   assert.match(by('a').days[1].basis,/오전 반차/);assert.match(by('a').days[2].basis,/연차/);
   assert.equal(by('a').summary.annualDays,1);assert.equal(by('a').summary.halfDays,1);
@@ -201,7 +201,7 @@ const recalcProfiles=[person('a'),person('b',{job_group:'lab',dept:'기공팀'})
 test('이 달 다시 계산: 지문 줄의 지각·조퇴·연장만 새 기준으로 저장, 지문 시각·수기 줄은 그대로, 바뀐 줄 수를 기록',async()=>{
   const sb=fakeDb(recalcTables(),{rpc:{att_hourly_user_ids:{data:[],error:null}}}),c=ctx({sb,PROFILES:recalcProfiles});
   const r=await c.attRecalcMonth('2026-11');
-  assert.equal(r.total,5,'지문 줄만(수기 제외)');assert.equal(r.changed,4);
+  assert.equal(r.total,5,'지문 줄만(수기 제외)');assert.equal(r.changed,3);
   const rows=sb.upserts.flatMap(u=>u.rows);assert.equal(sb.upserts[0].table,'attendance');assert.deepEqual(plain(sb.upserts[0].opts),{onConflict:'user_id,work_date'});
   const find=(u,d)=>rows.find(x=>x.user_id===u&&x.work_date===d);
   assert.equal(find('a','2026-11-03'),undefined,'A조 15분은 그대로라 저장하지 않음');
@@ -209,8 +209,8 @@ test('이 달 다시 계산: 지문 줄의 지각·조퇴·연장만 새 기준�
   assert.deepEqual([find('a','2026-11-04').late_min,find('a','2026-11-04').overtime_min,find('a','2026-11-04').early_min],[0,30,0],'연차 날 지각 0 · 연장은 새로 계산(19:00 − 18:30)');
   for(const x of rows){assert.equal(x.source,'fp');}assert.equal(find('b','2026-11-05'),undefined,'수기 줄은 건드리지 않음');
   assert.equal(find('b','2026-11-03').clock_in,'09:55','지문 시각은 그대로');assert.equal(find('b','2026-11-03').clock_out,'18:30');
-  assert.equal(find('a','2026-11-06').early_min,570,'출근=퇴근 09:00 줄은 조퇴(18:30까지 570분)로 다시 계산');
-  const log=sb.rpcs.find(x=>x[0]==='att_log_recalc');assert.equal(log[1].p_month,'2026-11');assert.equal(log[1].p_total,5);assert.equal(log[1].p_changed,4);assert.ok(log[1].p_detail.sample.length>0);
+  assert.equal(find('a','2026-11-06'),undefined,'일찍 퇴근한 줄도 조퇴로 바꾸지 않음');
+  const log=sb.rpcs.find(x=>x[0]==='att_log_recalc');assert.equal(log[1].p_month,'2026-11');assert.equal(log[1].p_total,5);assert.equal(log[1].p_changed,3);assert.ok(log[1].p_detail.sample.length>0);
 });
 test('이 달 다시 계산: 확정된 달·권한 없는 사람·잘못된 달은 거절하고 아무것도 저장 안 함',async()=>{
   const fin=fakeDb(recalcTables(),{monthRow:{status:'확정'},rpc:{att_hourly_user_ids:{data:[],error:null}}});await assert.rejects(()=>ctx({sb:fin,PROFILES:recalcProfiles}).attRecalcMonth('2026-11'),/확정된 달/);assert.equal(fin.upserts.length,0);
@@ -225,7 +225,7 @@ function sbRowsAfter(db){const changed=new Map(db.upserts.flatMap(u=>u.rows).map
 test('이 달 다시 계산 화면: 확인창 → 결과 글(몇 줄 중 몇 줄) · 취소하면 아무것도 안 함',async()=>{
   const sb=fakeDb(recalcTables(),{rpc:{att_hourly_user_ids:{data:[],error:null}}}),msg={textContent:''},nodes={'#attCloseMonth':{value:'2026-11'},'#attRecalcMsg':msg};
   const c=ctx({sb,PROFILES:recalcProfiles,$:s=>nodes[s]});c.__confirm=false;assert.equal(await c.runAttRecalc(),null);assert.equal(sb.upserts.length,0);
-  c.__confirm=true;const r=await c.runAttRecalc();assert.equal(r.changed,4);assert.match(msg.textContent,/5줄 중 4줄이 바뀌었습니다/);
+  c.__confirm=true;const r=await c.runAttRecalc();assert.equal(r.changed,3);assert.match(msg.textContent,/5줄 중 3줄이 바뀌었습니다/);
   nodes['#attCloseMonth'].value='2026-13';await c.runAttRecalc();assert.match(msg.textContent,/다시 계산하지 못했습니다/);
 });
 test('월 마감 달 기본값: 오늘이 10일 이하면 지난달, 아니면 이번 달(연초는 작년 12월)',()=>{
@@ -292,4 +292,19 @@ test('SQL 동작(PGlite): 결재 순서·역할·되돌리기·기록 · 표시 
   if(!process.env.PGLITE_PACKAGE_ROOT)return;
   const r=spawnSync(process.execPath,['tests/sql/pglite-att-rules-20261127.mjs'],{cwd:root,env:process.env,encoding:'utf8'});
   assert.equal(r.status,0,r.stderr+r.stdout);assert.match(r.stdout,/PGLITE_ATT_RULES_PASS/);
+});
+test('조퇴는 직원 요청이 승인된 것만: 예전 자동 저장값·대기·반려는 0, 실장승인·원장확정은 요청한 분, 급여 회신도 같음',()=>{
+  const c=ctx(),rows=[att('a','2026-11-03',{clock_out:'15:00',early_min:210})],rules={hourlyIds:new Set(),leaves:[],marks:[],holidays:new Set()};
+  const early=(manualRows,r=rules,forReply=false)=>c.attMonthlyModel({month:'2026-11',rows,manualRows,resolutions:[],employees:[person('a')],rules:r,forReply}).employees[0].days[0].earlyMinutes;
+  const m=(id,status,n)=>({id,user_id:'a',work_date:'2026-11-03',status,early_min:n,clock_in:'09:55',clock_out:'15:00',overtime_min:0});
+  for(const [r,reply] of [[rules,false],[null,false],[null,true]]){
+    assert.equal(early([],r,reply),0);
+    assert.equal(early([m(1,'대기',60)],r,reply),0);
+    assert.equal(early([m(1,'반려',60)],r,reply),0);
+    assert.equal(early([m(1,'실장승인',60)],r,reply),60);
+    assert.equal(early([m(1,'대체',30),m(2,'원장확정',90)],r,reply),90);
+    assert.equal(early([{...m(1,'원장확정',60),user_id:'b'}],r,reply),0,'다른 직원 요청은 안 셈');
+  }
+  assert.equal(early([m(1,'원장확정',60)],{...rules,marks:[{id:1,user_id:'a',work_date:'2026-11-03',mark:'early_ok'}]}),0,'조퇴 인정 표시면 0');
+  assert.match(html,/'id,user_id,work_date,status,clock_in,clock_out,early_min,/);
 });

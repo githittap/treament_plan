@@ -7,6 +7,8 @@ const js=read('hub-texts.js'),hrRaw=read('hr.html'),hr=hrRaw.replace(/\r\n/g,'\n
 const {renderAll,tablesFor}=require('./fixtures/hub3-harness.cjs');
 const golden={...JSON.parse(read('tests/fixtures/hub3-golden-84053a7.json')),...JSON.parse(read('tests/fixtures/p7-leave-golden.json')),...JSON.parse(read('tests/fixtures/schedule-halfday-golden.json'))};
 golden['static.modal.xlMask']=golden['static.modal.xlMask'].replace('공표된 근무표','근무표(초안 포함)'); // 2026-11-27 3차: 엑셀 올리기 창 안내 「공표된 근무표가 기준」→「근무표(초안 포함)가 기준」(실제 기준이 초안 포함이라 글만 바로잡음) // 승인된 반차만 보이는 근무표·P7 연차 원장 카드는 새 기준, 나머지는 옛 기준 유지
+golden['static.modal.xlMask']=golden['static.modal.xlMask'].replace('야간·조퇴는','야간은').replace('(조퇴 공제는 급여 단계에서)','(조퇴는 자동으로 잡지 않고, 직원이 요청해 승인된 것만 셉니다)');
+for(const k of Object.keys(golden))if(k.startsWith('att.')&&/미매핑/.test(golden[k]))golden[k]=golden[k].replace(/<span class=\\*"b wait\\*">\d+분<\/span>/g,'-').replace(/(early_min\\*":)\d+/g,(_m,a)=>a+'0'); // 일찍 퇴근해도 조퇴로 잡지 않음
 const clone=x=>JSON.parse(JSON.stringify(x));
 // 반차 전용 다섯 키는 schedule-halfday.test.js에서 실제 설정 엔진·세 화면으로 확인함.
 const CH3=/^(?!sched\.half\.)(?!(?:att\.(?:week|staff_month)\.|leave\.(?:edit\.|change\.|my\.(?:used|pending|unit)$)))(att|sched|leave)\./;
@@ -37,12 +39,13 @@ function attendanceLegacyLayout(value){return String(value)
   .replace(/ class="rowflex manual-clock-desktop"/g,' class="rowflex"')
   .replace(/ onchange="syncManualClock\('(In|Out)',false\)"/g,'')
   .replace(/<input type="time" class="manual-clock-mobile" id="manualClock(In|Out)Time"[^>]*>/g,'')
+  .replace(/<t([hd]) class="att-req-at">[^<]*<\/t\1>/g,'') // 수기 검토표의 요청 시각 칸
   .replace(/ id="manualAttendanceSubmit"/g,'')
   .replace(/<details class="hint"><summary>최근 연차 적립 실행 기록<\/summary>[\s\S]*?<\/details>/g,'')
   .replace(/<div id="schedPendingBar" class="schedule-pending-bar" hidden>[\s\S]*?<span id="schedPendingMsg" class="msg"><\/span><\/div>/g,'') // 2026-12-04 근무표 「저장하기」 줄(변경 없으면 숨김) — 근무표 일괄 저장 시험에서 확인
   .replace(/onchange="queueScheduleRoleMember\(/g,'onchange="toggleScheduleRoleMember(');}
 const OVERTIME_REASON_TEXT_KEYS=new Set(['att.manual.f_ot_req','att.manual.f_ot_opt','att.manual.m_ot_reason','att.manual.ot_plan_prefix','att.manual.ot_actual_prefix','att.review.ot_total','att.review.ot_none']); // 제출 오류·사유 있는 기록에서만 보임 — attendance-overtime-reason.test.js에서 확인
-const MANUAL_MATCH_TEXT_KEYS=new Set(['att.review.fp_match']); // 2026-11-27 2차 ③: 지문과 출퇴근이 같은 수기 줄에만 붙는 배지 — attendance-rules2-20261127 시험에서 실제 렌더로 확인
+const MANUAL_MATCH_TEXT_KEYS=new Set(['att.review.fp_match','att.review.early']); // 2026-11-27 2차 ③: 지문과 출퇴근이 같은 수기 줄에만 붙는 배지 — attendance-rules2-20261127 시험에서 실제 렌더로 확인
 const P7_DATE_TEXT_KEYS=new Set(['att.manual.confirm_discard','att.manual.m_loading','att.manual.m_load_fail']);
 // 12-04 「매니저 승인」 단추 글: 시험 화면의 매니저(u1)는 자기 건만 있어 단추가 안 나옴 → 아래 별도 확인(manualAttendanceReviewer 시험)으로 봄.
 const MANAGER_OK_KEYS=new Set(['att.btn.manual_ok','sched.pending.saving','sched.pending.fail']); // 12-04: 수기 「승인」 단추는 남의 대기 건이 있을 때만 · 근무표 저장 중·실패 글은 저장 단추를 눌러야 보임 — 아래 정규식 시험에서 확인
@@ -91,7 +94,7 @@ const dynRows=defs=>defs.map(d=>({key:d.key,value:'«'+d.key+'»'+(d.vars?' '+d.
 /* ───────────── 1. 기본 글 목록 ───────────── */
 test('차례 3 글 목록: 키 모양·중복 없음·{자리표시자} 일치·화면 묶음 14개(출퇴근·근태차이 8 · 근무표 2 · 연차 4)',()=>{
   const h=helpers(),defs=h.hubTextDefs().filter(d=>CH3.test(d.key));
-  assert.equal(defs.length,510,'차례 3 글 키 수(올해 생긴 연차 문구 14개 · 2026-11-23 연장 사유 문구 10개 · 11-26 사유 선택 안내 1개 · 11-27 근태 규칙 2·3차 문구 16개 포함)');
+  assert.equal(defs.length,512,'차례 3 글 키 수(올해 생긴 연차 문구 14개 · 2026-11-23 연장 사유 문구 10개 · 11-26 사유 선택 안내 1개 · 11-27 근태 규칙 2·3차 문구 16개 포함)');
   assert.equal(new Set(defs.map(d=>d.key)).size,defs.length);
   for(const d of defs){
     assert.match(d.key,/^[a-z][a-z0-9_.]{1,80}$/,d.key);
@@ -213,7 +216,7 @@ test('표에 값이 있으면 그 글: 고쳐 쓰는 글이 화면(제목·표 �
   const h=helpers(),defs=h.hubTextDefs().filter(d=>CH3.test(d.key));
   const stat=new Set([...hr.matchAll(/\bdata-hub(?:k|ph)="([a-z0-9_.]+)"/g)].map(m=>m[1]));
   const dyn=defs.filter(d=>!stat.has(d.key)&&!P7_DATE_TEXT_KEYS.has(d.key)&&!MANAGER_OK_KEYS.has(d.key)); // 날짜 전환 글 3개는 attendance-date-switch.test.js의 실제 호출로 확인함
-  assert.equal(dyn.length,485); // 12-04 근무표 저장 줄 글 +1(숨긴 줄 글자 대신 키로 셈) · 수기 승인·저장 중·실패 글은 MANAGER_OK_KEYS로 따로 // 2026-11-23 연장 사유·실제 한 일 문구 10개 추가 · 11-26 사유 선택 안내 1개 · 11-27 근태 규칙 2·3차 문구 16개
+  assert.equal(dyn.length,487); // 12-04 근무표 저장 줄 글 +1(숨긴 줄 글자 대신 키로 셈) · 수기 승인·저장 중·실패 글은 MANAGER_OK_KEYS로 따로 // 2026-11-23 연장 사유·실제 한 일 문구 10개 추가 · 11-26 사유 선택 안내 1개 · 11-27 근태 규칙 2·3차 문구 16개
   const out=await renderAll(hr,{engine:true,textRows:dynRows(dyn),settings:{}});
   const b2Defs=defs.filter(d=>/^att\.issue\.p_date$|^att\.issueform\.|^att\.myissue\.|^att\.issue\.(?:evidence_|admin_evidence|awaiting_staff|auto_clock_)/.test(d.key));
   const b2Observed=await require('./fixtures/hub3-harness.cjs').observeAttendanceIssueB2(hr,{textRows:dynRows(b2Defs)});

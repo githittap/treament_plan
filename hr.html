@@ -430,7 +430,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
   <div id="xlSummary" class="sub"></div>
   <div id="xlUnmapped"></div>
   <div class="tblwrap" style="margin-top:8px"><table id="xlTable"></table></div>
-  <div class="hint"><span data-hubk="att.xl.hint_a">야간·조퇴는</span> <b data-hubk="att.xl.hint_b">근무표(초안 포함)</b><span data-hubk="att.xl.hint_c">가 기준(야간=자동 체크). 지각 컷·연장 단위는 설정 표 값 적용. 저장하면 해당 월 attendance에 기록됩니다. (조퇴 공제는 급여 단계에서)</span></div>
+  <div class="hint"><span data-hubk="att.xl.hint_a">야간은</span> <b data-hubk="att.xl.hint_b">근무표(초안 포함)</b><span data-hubk="att.xl.hint_c">가 기준(야간=자동 체크). 지각 컷·연장 단위는 설정 표 값 적용. 저장하면 해당 월 attendance에 기록됩니다. (조퇴는 자동으로 잡지 않고, 직원이 요청해 승인된 것만 셉니다)</span></div>
   <button class="hbtn pri" style="margin-top:10px" id="xlSaveBtn" onclick="saveAttendance()" data-hubk="att.xl.btn_save">저장</button>
   <div class="msg" id="xlMsg"></div>
 </div></div>
@@ -466,7 +466,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
 <script src="payroll-reply.js?v=2026112301"></script>
 <script src="payroll-compare.js?v=2026101110"></script>
 <script src="hub-help.js?v=2026112701"></script>
-<script src="hub-texts.js?v=2026120501"></script>
+<script src="hub-texts.js?v=2026120701"></script>
 <script src="hub-activity.js?v=2026101110"></script>
 <script src="security-pledge.js?v=20261003p9d"></script>
 <script src="wage-hourly.js?v=2026101110"></script>
@@ -1578,11 +1578,17 @@ function attDayFlags(userId,date,leaveMap,markMap){
   for(const k of Object.keys(ATT_MARKS))if(m[k])labels.push(ATT_MARKS[k]);
   return {noLate:!!(l.annual||l.am||m.annual||m.official||m.am_half||m.late_ok),noEarly:!!(l.annual||l.pm||m.annual||m.official||m.pm_half||m.early_ok),labels};
 }
+/* 조퇴(분): 직원이 수기 입력으로 요청해 실장·매니저 승인 또는 원장 확정된 것만. 같은 날 여러 번이면 가장 나중 것(반려·대체 제외) */
+function attApprovedEarly(manualRows,userId,date){
+  let last=null;
+  for(const r of manualRows||[])if(r.user_id===userId&&r.work_date===date&&['대기','실장승인','원장확정'].includes(r.status)&&(!last||Number(r.id)>Number(last.id)))last=r;
+  return last&&last.status!=='대기'?Math.max(0,Number(last.early_min)||0):0;
+}
 /* 하루 계산 하나 — 엑셀 올리기 미리보기·저장(calcRow) · 이 달 다시 계산 · 월 요약이 모두 이 함수를 씀 */
 function attCalcDay({ci,co,ds,evening,group,flags}){
   const unit=parseInt(SETTINGS.ot_unit_min)||10;
   let late=ci!=null?Math.max(0,ci-toMin(attGroupLateCut(group||'A'))):0,ot=0,early=0;
-  if(co!=null){const je=toMin(jongeop(ds,evening));if(co>=je){ot=Math.floor((co-je)/unit)*unit;}else{early=je-co;}}
+  if(co!=null){const je=toMin(jongeop(ds,evening));if(co>=je)ot=Math.floor((co-je)/unit)*unit;} /* 일찍 퇴근해도 조퇴로 잡지 않음(환자가 없어 일찍 끝난 날). 조퇴는 직원 요청이 승인된 것만 — attApprovedEarly */
   if(flags&&flags.noLate)late=0;
   if(flags&&flags.noEarly)early=0;
   return {late,ot,early};
@@ -1668,10 +1674,11 @@ function attMonthlyModel({month,rows=[],manualRows=[],resolutions=[],employees=[
     if(ruleCtx){const c=ruleCtx.counts.get(userId)||{annual:0,half:0};summary.annualDays=c.annual;summary.halfDays=c.half;summary.staleDays=0;}
     const days=effective.map(r=>{
       const ci=timeToMin(r.clock_in),co=timeToMin(r.clock_out),valid=ci!=null&&co!=null&&co>ci;
-      let late=Number(r.late_min)||0,early=Number(r.early_min)||0,flags=null;
+      const fpEarly=r.source==='fp'&&!r.is_issue_adjustment; /* 지문 날: 예전에 자동 저장된 조퇴는 쓰지 않음(급여 회신 포함) */
+      let late=Number(r.late_min)||0,early=fpEarly?attApprovedEarly(manual,userId,r.work_date):Number(r.early_min)||0,flags=null;
       if(ruleCtx){
         flags=attDayFlags(userId,r.work_date,ruleCtx.leaveMap,ruleCtx.markMap);
-        if(r.source==='fp'&&!r.is_issue_adjustment&&ci!=null){const c=attCalcDay({ci,co,ds:r.work_date,evening:!!r.evening,group,flags});if(c.late!==late||c.early!==early)summary.staleDays++;late=c.late;early=c.early;}
+        if(r.source==='fp'&&!r.is_issue_adjustment&&ci!=null){const c=attCalcDay({ci,co,ds:r.work_date,evening:!!r.evening,group,flags});if(c.late!==late||c.early!==(Number(r.early_min)||0))summary.staleDays++;late=c.late;if(flags.noEarly)early=0;}
         else{if(flags.noLate)late=0;if(flags.noEarly)early=0;}
       }
       summary.lateCount+=late>0?1:0;summary.lateMinutes+=late;summary.earlyCount+=early>0?1:0;summary.earlyMinutes+=early;
@@ -1691,7 +1698,7 @@ async function fetchAttMonthlyData(month,options=false){
   const {start,next}=attendanceMonthBounds(month),previousDay=new Date(Date.parse(start+'T00:00:00Z')-86400000).toISOString().slice(0,10),query=(table,fields)=>sb.from(table).select(fields).gte('work_date',includeCarry?previousDay:start).lt('work_date',next);
   const [att,manual,resolutions,state,ruleResult]=await Promise.all([
     fetchAttendancePages(()=>query('attendance','user_id,work_date,source,clock_in,clock_out,late_min,early_min,overtime_min,evening,is_holiday').order('work_date',{ascending:true}).order('user_id',{ascending:true})),
-    fetchAttendancePages(()=>query('attendance_manual_entries','id,user_id,work_date,status,clock_in,clock_out,overtime_min,lunch_overtime_min,clockout_overtime_min,evening_overtime_min'+(forReply?',hourly_correction,created_at':'')).order('id',{ascending:true})),
+    fetchAttendancePages(()=>query('attendance_manual_entries','id,user_id,work_date,status,clock_in,clock_out,early_min,overtime_min,lunch_overtime_min,clockout_overtime_min,evening_overtime_min'+(forReply?',hourly_correction,created_at':'')).order('id',{ascending:true})),
     fetchAttendancePages(()=>query('attendance_issue_resolutions','id,user_id,work_date,clock_in,clock_out,late_min,early_min,overtime_min,source,approved_at').order('id',{ascending:true})),
     sb.from('att_months').select('status').eq('month',month).maybeSingle(),
     forReply||includeCarry?Promise.resolve(null):loadAttRuleData(start,new Date(Date.parse(next+'T00:00:00Z')-86400000).toISOString().slice(0,10)).then(data=>({data,error:null}),error=>({data:null,error}))
@@ -1901,7 +1908,7 @@ async function renderAtt(m){
     ${manualAttendanceFormHtml(manualRows||[])}
     ${manualWeekCard()}
     <div class="card"><h2>${esc(hubT('att.resol.title','🧾 지문 오류 승인 인정 근태'))} <span class="sub">(${month})</span></h2>${(issueResolutions||[]).length?`<div class="tblwrap"><table><tr><th>${esc(hubT('att.th.person','직원'))}</th><th>${esc(hubT('att.th.date','날짜'))}</th><th>${esc(hubT('att.resol.th_time','인정 출퇴근'))}</th><th>${esc(hubT('att.th.status','상태'))}</th><th>${esc(hubT('att.resol.th_at','승인일'))}</th></tr>${issueResolutions.map(r=>`<tr><td>${esc(nameOf(r.user_id))}</td><td>${md(r.work_date)}</td><td>${esc(hubFmtTime(r.clock_in)||'-')} ~ ${esc(hubFmtTime(r.clock_out)||'-')}</td><td>${r.late_min||0}분 / ${r.early_min||0}분 / ${r.overtime_min||0}분</td><td>${r.approved_at?esc(hubFmtDate(r.approved_at)):'-'}</td></tr>`).join('')}</table></div>`:'<div class="empty">'+esc(hubT('att.resol.empty','별도 인정 근태 없음'))+'</div>'}</div>
-    ${manualAttendanceReviewer()&&!manualError&&!fpError?`<div class="card"><h2>${esc(hubT('att.review.title','📝 수기 출퇴근 검토'))}</h2>${(manualRows||[]).length?`<div class="hint">${esc(hubT('att.review.ot_rule','수기 연장은 지문 출퇴근과 같으면 자동으로 인정되고, 다르면 실장 승인 뒤에 인정돼요(원장 확정까지 기다리지 않아요).'))}</div><div class="tblwrap"><table><tr><th>${esc(hubT('att.th.person','직원'))}</th><th>${esc(hubT('att.th.date','날짜'))}</th><th>${esc(hubT('att.review.th_manual','수기'))}</th><th>${esc(hubT('att.review.th_fp','지문'))}</th><th>${esc(hubT('att.th.status','상태'))}</th><th></th></tr>${manualRows.map(r=>{const fp=fpByKey.get(r.user_id+'|'+r.work_date);return `<tr><td>${esc(nameOf(r.user_id))}</td><td>${md(r.work_date)}</td><td>${esc(hubFmtTime(r.clock_in)||'-')} ~ ${esc(hubFmtTime(r.clock_out)||'-')}${(Number(r.overtime_min)||0)+(Number(r.evening_overtime_min)||0)>0?`<div class="sub">${esc(hubT('att.review.ot_total','추가근무 {n}분',{n:(Number(r.overtime_min)||0)+(Number(r.evening_overtime_min)||0)}))}<br>${esc(hubT('att.manual.ot_plan_prefix','연장 사유:'))} ${esc(r.overtime_plan_reason||hubT('att.review.ot_none','(기록 없음)'))}<br>${esc(hubT('att.manual.ot_actual_prefix','실제 한 일:'))} ${esc(r.overtime_actual_work||hubT('att.review.ot_none','(기록 없음)'))}</div>`:''}</td><td>${fp?`${esc(hubFmtTime(fp.clock_in)||'-')} ~ ${esc(hubFmtTime(fp.clock_out)||'-')}`:'-'}</td><td><span class="b ${r.status==='원장확정'?'ok':(r.status==='반려'?'no':'wait')}">${esc(r.status)}</span>${attManualFpMatch(r,fp,resByKey.get(r.user_id+'|'+r.work_date))?`<div class="sub"><span class="b ok">${esc(hubT('att.review.fp_match','지문 일치 — 연장 자동 인정'))}</span></div>`:''}</td><td>${r.user_id!==ME.id&&(r.status==='대기'||r.status==='실장승인')?`<button class="mini stamp" onclick="reviewManualAttendance(${r.id},'approve')">${esc(hubT('att.btn.manual_ok','승인'))}</button>`:''}${(r.status==='대기'||r.status==='실장승인')&&r.user_id!==ME.id?` <button class="mini rej" onclick="reviewManualAttendance(${r.id},'reject')">${esc(hubT('att.btn.reject','반려'))}</button>`:''}</td></tr>`;}).join('')}</table></div>`:'<div class="empty">'+esc(hubT('att.review.empty','수기 입력 없음'))+'</div>'}</div>`:manualAttendanceReviewer()?`<div class="card"><h2>${esc(hubT('att.review.title','📝 수기 출퇴근 검토'))}</h2><div class="cal-error">${esc(hubT('att.review.err','수기 근태 조회 실패:'))} ${esc(manualError?.message||fpError?.message||hubT('att.review.err_draft','DB 초안이 아직 적용되지 않았습니다.'))}</div></div>`:''}${ME.role==='chief'||ME.role==='owner'?attDiffCardHtml():''}
+    ${manualAttendanceReviewer()&&!manualError&&!fpError?`<div class="card"><h2>${esc(hubT('att.review.title','📝 수기 출퇴근 검토'))}</h2>${(manualRows||[]).length?`<div class="hint">${esc(hubT('att.review.ot_rule','수기 연장은 지문 출퇴근과 같으면 자동으로 인정되고, 다르면 실장 승인 뒤에 인정돼요(원장 확정까지 기다리지 않아요).'))}</div><div class="tblwrap"><table><tr><th>${esc(hubT('att.th.person','직원'))}</th><th>${esc(hubT('att.th.date','날짜'))}</th><th class="att-req-at">${esc(hubT('att.review.th_requested','요청한 날짜·시각'))}</th><th>${esc(hubT('att.review.th_manual','수기'))}</th><th>${esc(hubT('att.review.th_fp','지문'))}</th><th>${esc(hubT('att.th.status','상태'))}</th><th></th></tr>${manualRows.map(r=>{const fp=fpByKey.get(r.user_id+'|'+r.work_date);return `<tr><td>${esc(nameOf(r.user_id))}</td><td>${md(r.work_date)}</td><td class="att-req-at">${r.created_at?esc(hubFmtDateTime(r.created_at)):'-'}</td><td>${esc(hubFmtTime(r.clock_in)||'-')} ~ ${esc(hubFmtTime(r.clock_out)||'-')}${Number(r.early_min)>0?`<div class="sub">${esc(hubT('att.review.early','조퇴 요청 {n}분',{n:Number(r.early_min)}))}</div>`:''}${(Number(r.overtime_min)||0)+(Number(r.evening_overtime_min)||0)>0?`<div class="sub">${esc(hubT('att.review.ot_total','추가근무 {n}분',{n:(Number(r.overtime_min)||0)+(Number(r.evening_overtime_min)||0)}))}<br>${esc(hubT('att.manual.ot_plan_prefix','연장 사유:'))} ${esc(r.overtime_plan_reason||hubT('att.review.ot_none','(기록 없음)'))}<br>${esc(hubT('att.manual.ot_actual_prefix','실제 한 일:'))} ${esc(r.overtime_actual_work||hubT('att.review.ot_none','(기록 없음)'))}</div>`:''}</td><td>${fp?`${esc(hubFmtTime(fp.clock_in)||'-')} ~ ${esc(hubFmtTime(fp.clock_out)||'-')}`:'-'}</td><td><span class="b ${r.status==='원장확정'?'ok':(r.status==='반려'?'no':'wait')}">${esc(r.status)}</span>${attManualFpMatch(r,fp,resByKey.get(r.user_id+'|'+r.work_date))?`<div class="sub"><span class="b ok">${esc(hubT('att.review.fp_match','지문 일치 — 연장 자동 인정'))}</span></div>`:''}</td><td>${r.user_id!==ME.id&&(r.status==='대기'||r.status==='실장승인')?`<button class="mini stamp" onclick="reviewManualAttendance(${r.id},'approve')">${esc(hubT('att.btn.manual_ok','승인'))}</button>`:''}${(r.status==='대기'||r.status==='실장승인')&&r.user_id!==ME.id?` <button class="mini rej" onclick="reviewManualAttendance(${r.id},'reject')">${esc(hubT('att.btn.reject','반려'))}</button>`:''}</td></tr>`;}).join('')}</table></div>`:'<div class="empty">'+esc(hubT('att.review.empty','수기 입력 없음'))+'</div>'}</div>`:manualAttendanceReviewer()?`<div class="card"><h2>${esc(hubT('att.review.title','📝 수기 출퇴근 검토'))}</h2><div class="cal-error">${esc(hubT('att.review.err','수기 근태 조회 실패:'))} ${esc(manualError?.message||fpError?.message||hubT('att.review.err_draft','DB 초안이 아직 적용되지 않았습니다.'))}</div></div>`:''}${ME.role==='chief'||ME.role==='owner'?attDiffCardHtml():''}
     ${absenceSettingsHtml()}
     <div class="card"><h2>${esc(hubT('att.absent.title','🚫 결근/미기록 후보'))} <span class="sub">(${month})</span></h2>
       <button class="mini" onclick="checkAbsent('${month}')">${esc(hubT('att.absent.btn','확인하기'))}</button>
@@ -2690,7 +2697,7 @@ function staffAttendanceMonthModel(month,attendance,manual,leaves){
    const date=`${month}-${String(d).padStart(2,'0')}`,fingerprint=att.find(r=>r.work_date===date&&r.source==='fp'),entry=draft.find(r=>r.work_date===date),r=fingerprint||att.find(r=>r.work_date===date)||entry||{},detail=entry||r;
    const floor=n=>Math.max(0,Math.floor((Number(n)||0)/10)*10),extra=fingerprint?floor(r.overtime_min):entry?floor(entry.clockout_overtime_min??entry.overtime_min)+floor(entry.evening_overtime_min):floor(r.overtime_min),lunch=floor(detail.lunch_overtime_min);
    const worked=!!(r.clock_in||r.clock_out);days+=worked?1:0;overtime+=worked?extra+lunch:0;
-   rows.push({date,weekday:new Date(year,m-1,d).getDay(),clockIn:r.clock_in||'',clockOut:r.clock_out||'',overtime:worked?extra:0,lunch:worked?lunch:0,early:detail.early_min||r.early_min||0,half:detail.half_day&&detail.half_day!=='없음'?detail.half_day:'',leave:approved.filter(l=>l.date_from<=date&&l.date_to>=date).map(l=>l.type).join(' · '),reason:detail.reason||detail.manual_note||'',status:entry?.status||'',fingerprint:!!fingerprint});
+   rows.push({date,weekday:new Date(year,m-1,d).getDay(),clockIn:r.clock_in||'',clockOut:r.clock_out||'',overtime:worked?extra:0,lunch:worked?lunch:0,early:fingerprint?(entry?.early_min||0):(detail.early_min||r.early_min||0),half:detail.half_day&&detail.half_day!=='없음'?detail.half_day:'',leave:approved.filter(l=>l.date_from<=date&&l.date_to>=date).map(l=>l.type).join(' · '),reason:detail.reason||detail.manual_note||'',status:entry?.status||'',fingerprint:!!fingerprint});
  }
  return {month,rows,days,overtime};
 }
