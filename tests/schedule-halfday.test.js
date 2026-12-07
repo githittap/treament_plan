@@ -71,3 +71,30 @@ test('실제 허브 설정 엔진의 다섯 키가 주간·월간·직원 상세
   assert.match(c.schedulePartialNameHtml('직원 <A>',leaves[0]),/직원 &lt;A&gt;/);
   assert.doesNotMatch(c.schedulePartialNameHtml('직원',leaves[0]),/display:none/);
 });
+test('승인 전 연차·반차도 근무표 연차·반차 줄에 「승인 대기」로 적히고 반려는 안 적힌다',async()=>{
+  const c=harness();
+  for(const mode of ['week','month']){c.SCHED_VIEW=mode;const m={};await c.renderSched(m);
+    assert.match(m.innerHTML,/대기 직원 · 반차 · 09:00~13:00 \(승인 대기\)/);assert.match(m.innerHTML,/연차 직원 · 연차/);assert.doesNotMatch(m.innerHTML,/연차 직원 · 연차 \(승인 대기\)|반려 직원 · 반차/);
+    const labels=[...m.innerHTML.matchAll(/<label class="schedule-check[^>]*>(.*?)<\/label>/gs)].map(x=>x[1]).filter(x=>x.includes(date));
+    assert.doesNotMatch(labels.find(x=>x.includes('대기 직원')),/disabled/);}
+});
+test('승인 전 하루 연차도 체크를 잠그지 않는다',async()=>{
+  const c=harness(),old=leaves[5].type;leaves[5].type='연차';
+  try{const m={};await c.renderSched(m);assert.match(m.innerHTML,/대기 직원 · 연차[^<]*\(승인 대기\)/);
+    const labels=[...m.innerHTML.matchAll(/<label class="schedule-check[^>]*>(.*?)<\/label>/gs)].map(x=>x[1]).filter(x=>x.includes(date)&&x.includes('대기 직원'));assert.ok(labels.length);for(const l of labels)assert.doesNotMatch(l,/disabled/);
+  }finally{leaves[5].type=old;}
+});
+test('수기 출퇴근 달력·한 주 표에 본인 연차·반차가 적히고 조회 실패해도 멈추지 않는다',async()=>{
+  const nodes={manualWorkDate:{value:date},manualAttendanceCalendar:{innerHTML:''}};
+  const c={$:id=>nodes[id.slice(1)],today:()=>date,ME:{id:'me'},esc:s=>String(s??'').replace(/</g,'&lt;'),hubT:(k,d)=>d};vm.createContext(c);
+  const cut=(a,b)=>{const i=html.indexOf(a);vm.runInContext(html.slice(i,html.indexOf(b,i)),c);};
+  vm.runInContext(html.match(/^function leaveDisplayText.*$/m)[0],c);cut('let MANUAL_LEAVES=[]','function overtimeDraftMinutes');cut('function manualWeekTable(','async function loadManualWeek(');
+  const mk=(o)=>({user_id:'me',type:'연차',type_note:null,status:'승인',date_from:date,date_to:date,...o});
+  const list=[mk({date_from:'2026-10-06',date_to:'2026-10-07'}),mk({type:'반차',type_note:'09:00~13:00',status:'대기'}),mk({user_id:'other',type:'조퇴'}),mk({type:'기타',status:'반려'})];
+  const q={select:()=>q,eq:()=>q,in:()=>q,order:()=>q,limit:()=>Promise.resolve({data:list,error:null})};c.sb={from:()=>q};
+  await c.loadManualLeaves();c.renderManualAttendanceCalendar();const out=nodes.manualAttendanceCalendar.innerHTML;
+  const cell=d=>out.match(new RegExp('<button[^>]*aria-label="'+d+'".*?</button>'))[0];
+  assert.match(cell('2026-10-06'),/연차/);assert.match(cell('2026-10-07'),/연차/);assert.doesNotMatch(cell('2026-10-06'),/승인 대기/);assert.match(cell(date),/반차 <i>승인 대기/);assert.doesNotMatch(cell('2026-10-09'),/manual-leave-tag/);assert.doesNotMatch(out,/조퇴|기타/);assert.match(out,/manual-leave-day.*09:00~13:00/);
+  const week=c.manualWeekTable(['2026-10-06',date],[],[]);assert.match(week,/2026-10-06<br>화<span class="manual-leave-tag">연차/);assert.match(week,/반차 · 09:00~13:00 <i>승인 대기/);
+  c.sb={from(){throw new Error('x');}};await c.loadManualLeaves();c.renderManualAttendanceCalendar();assert.doesNotMatch(nodes.manualAttendanceCalendar.innerHTML,/manual-leave-tag/);
+});

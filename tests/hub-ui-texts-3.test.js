@@ -42,6 +42,8 @@ function attendanceLegacyLayout(value){return String(value)
   .replace(/<t([hd]) class="att-req-at">[^<]*<\/t\1>/g,'') // 수기 검토표의 요청 시각 칸
   .replace(/<div class="rowflex manual-bulk">[\s\S]*?<\/div>/g,'').replace(/<t([hd]) class="manual-bulk">[\s\S]*?<\/t\1>/g,'') // 수기 검토표의 한 번에 승인 칸(manual-bulk-approve 시험)
   .replace(/<button class="mini stamp" onclick="leaveAct\(\d+,'ok'\)">원장 승인<\/button>/g,'').replace('(원장 승인·반려)','(원장 사전 반려)') // 원장도 연차 승인(leave-owner-approve 시험)
+  .replace(/<div class="schedule-leave-list">(.*?)<\/div>/g,(m,x)=>{const keep=x.split('<br>').filter(s=>!s.endsWith('(승인 대기)'));return keep.length?'<div class="schedule-leave-list">'+keep.join('<br>')+'</div>':'-';}) /* 12-07 근무표의 승인 전 연차·반차 */
+  .replace(/<div class="manual-leave-day">.*?<\/div>/g,'').replace(/<span class="manual-leave-tag">.*?<\/span>/g,'') /* 12-07 수기 입력의 연차·반차 꼬리표 */
   .replace(/ id="manualAttendanceSubmit"/g,'')
   .replace(/<details class="hint"><summary>최근 연차 적립 실행 기록<\/summary>[\s\S]*?<\/details>/g,'')
   .replace(/<div id="schedPendingBar" class="schedule-pending-bar" hidden>[\s\S]*?<span id="schedPendingMsg" class="msg"><\/span><\/div>/g,'') // 2026-12-04 근무표 「저장하기」 줄(변경 없으면 숨김) — 근무표 일괄 저장 시험에서 확인

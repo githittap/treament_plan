@@ -461,7 +461,7 @@ function scheduleRenderHarness({ weekError = null, scheduleError = { message: 's
             ? { data: scheduleError ? null : [], error: scheduleError }
             : { data: leaveError ? null : [], error: leaveError };
         const builder = {
-          select() { return builder; }, eq() { return builder; }, lte() { return builder; }, gte() { return builder; },
+          select() { return builder; }, eq() { return builder; }, in() { return builder; }, lte() { return builder; }, gte() { return builder; },
           maybeSingle: async () => result,
           then(resolve) { return Promise.resolve(resolve(result)); }
         };
