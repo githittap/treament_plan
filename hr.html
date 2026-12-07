@@ -39,7 +39,7 @@ button{font-family:inherit;cursor:pointer}
 input,select,textarea{font-family:inherit;font-size:13.5px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 9px;outline:none}
 input:focus,select:focus,textarea:focus{border-color:rgba(47,217,196,.55)}
 textarea{resize:vertical;min-height:60px}
-input[type=date]{color-scheme:dark}
+input[type=date],input[type=time],input[type=month]{color-scheme:dark}
 a{color:var(--blue);text-decoration:none}
 
 /* 로그인 */
@@ -268,7 +268,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
   #aiBillingMonthly td{border:0;padding:4px 0}
   #aiBillingMonthly input{max-width:100%;min-width:0!important;box-sizing:border-box}
 }
-.manual-week-table{min-width:1280px}.manual-week-table td:nth-child(2),.manual-week-table th:nth-child(2){min-width:112px;white-space:nowrap}.manual-week-table input:not([type=checkbox]),.manual-week-table select{width:105px;max-width:105px}.manual-week-table tr.week-error{background:rgba(220,70,60,.18);outline:1px solid var(--red)}
+.manual-week-table{min-width:1390px}.manual-week-table td:nth-child(2),.manual-week-table th:nth-child(2){min-width:112px;white-space:nowrap}.manual-week-table input:not([type=checkbox]),.manual-week-table select{width:105px;max-width:105px}.manual-week-table input[type=time]:not([type=checkbox]){width:160px;max-width:160px;min-height:40px;font-size:15px}.manual-week-table tr.week-error{background:rgba(220,70,60,.18);outline:1px solid var(--red)}
 #pendingGate{overflow-y:auto;align-items:flex-start!important}#pendingGate>div{margin:auto}#pendingGate .card{min-width:0}#pendingGate input{max-width:100%}
 .staff-month-table{min-width:900px}.staff-month-table td{white-space:nowrap}.staff-month-table td:nth-child(10){white-space:normal;min-width:100px}
 @media print{body.staff-att-printing,body.staff-att-printing #app,body.staff-att-printing .card{background:white!important;color:#111!important}body.staff-att-printing .staff-month-table th,body.staff-att-printing .staff-month-table td{color:#111!important;border-color:#ccc!important;break-inside:avoid}body.staff-att-printing> *{display:none!important}body.staff-att-printing>#app,body.staff-att-printing #app main{display:block!important}body.staff-att-printing header,body.staff-att-printing footer,body.staff-att-printing #main> *:not(#staffAttMonthContainer),body.staff-att-printing .staff-month-actions{display:none!important}body.staff-att-printing #staffAttMonthCard{border:0;padding:0}body.staff-att-printing .tblwrap{overflow:visible!important;max-height:none!important;height:auto!important}body.staff-att-printing .staff-month-table{min-width:0;width:100%;font-size:10px}body.staff-att-printing .staff-month-table td{white-space:normal;min-width:0!important}body.staff-att-printing main{max-width:none!important;padding:0}}
