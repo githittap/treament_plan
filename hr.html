@@ -219,6 +219,7 @@ tr.new td{background:var(--mint-dk)}
 .mask.show{display:flex}
 .modal{background:var(--card);border:1px solid var(--line);border-radius:16px;width:min(560px,96vw);padding:18px 20px;margin-bottom:6vh}
 .modal.wide{width:min(920px,97vw)}
+.hu-day{margin:16px 0 8px;font-size:13px;color:var(--gray)}.hu-item{border-left:3px solid var(--mint);padding:2px 0 8px 12px;margin:0 0 10px}.hu-item.hu-hidden{opacity:.5}.hu-head{margin-bottom:3px}.hu-body{white-space:pre-line;font-size:13px;line-height:1.6;margin:3px 0 5px;overflow-wrap:anywhere}.hu-new{color:var(--red);font-size:11px;font-weight:700}.hbtn.hu-dot::after{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--red);margin-left:5px}
 .modal h3{font-size:16px;margin-bottom:12px;display:flex;align-items:center;gap:8px}
 .modal .x{margin-left:auto;background:none;border:none;color:var(--gray);font-size:20px}
 .mask.hgbp-alert{background:rgba(12,22,32,.94)} /* 휴진 안내·월말 입력 창: 닫아야 허브가 보임(원장 11-28) */
@@ -347,6 +348,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
     <a class="hbtn" href="ortho.html">🦷 교정보드</a>
     <button type="button" class="hbtn" id="treatBtn" data-hubk="tools.header_treat" onclick="openToolFromHeader('treatment_plan')" hidden>🦷 치료계획</button>
     <button class="hbtn" id="introBtn" title="첫 화면 다시 보기">🌌</button>
+    <button type="button" class="hbtn" id="hubUpdatesBtn" onclick="HubUpdates.open()" hidden>🆕 업데이트</button>
     <button class="hbtn" id="logoutBtn">로그아웃</button>
   </span>
   <nav class="nav nav2" id="nav2"></nav>
@@ -412,6 +414,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
   <h3><span data-hubk="appr.cert.title">📄 재직증명서</span> <button class="hbtn mini" onclick="downloadEmploymentCertificate()" data-hubk="appr.cert.btn_download">⬇️ 발급본 다운로드</button><button class="hbtn mini" onclick="printEmploymentCertificate()" data-hubk="appr.cert.btn_print">🖨️ 인쇄·PDF 저장</button><button class="x" onclick="hide('certificateMask')">✕</button></h3>
   <div id="certificateBody"></div>
 </div></div>
+<div class="mask" id="hubUpdatesMask"><div class="modal"><h3><span id="hubUpdatesTitle">🆕 업데이트 내역</span><button class="x" onclick="hide('hubUpdatesMask')">✕</button></h3><div id="hubUpdatesBody"></div></div></div>
 <div class="mask" id="noticePreviewMask"><div class="modal wide"><h3><span data-hubk="notice.preview.title">📎 첨부 미리보기</span><button class="x" onclick="hide('noticePreviewMask')">✕</button></h3><div id="noticePreviewBody"></div></div></div>
 <div class="mask" id="attIssueMask"><div class="modal wide">
   <h3><span id="attIssueFormTitle">🙋 지문누락 소명</span><button class="x" id="attIssueCloseBtn" onclick="closeAttendanceIssueForm()">✕</button></h3>
@@ -465,8 +468,9 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
 <script src="payroll-ledger-extra.js?v=2026101004"></script>
 <script src="payroll-reply.js?v=2026112301"></script>
 <script src="payroll-compare.js?v=2026101110"></script>
+<script src="hub-updates.js?v=2026120701"></script>
 <script src="hub-help.js?v=2026112701"></script>
-<script src="hub-texts.js?v=2026120702"></script>
+<script src="hub-texts.js?v=2026120703"></script>
 <script src="hub-activity.js?v=2026101110"></script>
 <script src="security-pledge.js?v=20261003p9d"></script>
 <script src="wage-hourly.js?v=2026101110"></script>
@@ -6873,6 +6877,7 @@ async function onAuthed(session){
       if(typeof maybeShowHolidayGbpReminder==='function')maybeShowHolidayGbpReminder(); /* 월말 휴진·단축 입력 알림(안내 창 뒤 · 기다리지 않음) */
       if(typeof holidayGbpOpenFromUrl==='function')holidayGbpOpenFromUrl(); /* ?open=hgbp → 휴진·단축 창의 구글 반영 기록 바로 열기 */
       if(typeof maybeShowHolidayGbpProposal==='function')maybeShowHolidayGbpProposal(); /* 구글 반영 제안(원장·실장·매니저 · 안내·월말 창 뒤 · 원장 12-05) */
+      if(typeof HubUpdates!=='undefined')HubUpdates.start({sb,me:ME}); /* 업데이트 내역 단추(원장·매니저) */
       // 결재선 표시(비동기)
       if(!_stepsClickBound){document.addEventListener('click',()=>setTimeout(loadSteps,300));_stepsClickBound=true;}
       _inited=rosterLoaded;
