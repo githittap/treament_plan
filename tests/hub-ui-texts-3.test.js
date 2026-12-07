@@ -14,6 +14,7 @@ const clone=x=>JSON.parse(JSON.stringify(x));
 const CH3=/^(?!sched\.half\.)(?!(?:att\.(?:week|staff_month)\.|leave\.(?:edit\.|change\.|my\.(?:used|pending|unit)$)))(att|sched|leave)\./;
 // P7에서 허용된 시간 입력 연결 속성과 숨긴 모바일 입력만 제외해 PC의 기존 글·배치를 계속 대조한다.
 function attendanceLegacyLayout(value){return String(value)
+  .replace(/<span class="sub att-review-count">[^<]*<\/span>/g,'')
   .replace(/<div class="card" id="empAttCard">[\s\S]*?(?=<div class="card"><h2>📊)/g,'') // 직원별 출퇴근 기록 카드(emp-attendance 시험)
   .replace('["leave_protected_ledger_ids",{}],','')
   .replace(/<button class="mini(?: rej)?" onclick="requestLeaveChange\(\d+,'(?:cancel|half)'\)">[^<]*<\/button>\s?/g,'')

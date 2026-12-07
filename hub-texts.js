@@ -2926,6 +2926,7 @@ function hubTextDefs(){
   hubTextDefsChapter7(add);
   hubTextDefsHolidayGbp(add);
   const EA='🕘 출퇴근 › 월 마감·인정 근태·수기 검토(실장·원장)';
+  add('empatt.review_count',EA,'수기 출퇴근 검토 제목 옆 — 승인 안 한 건수({n})','승인 안 한 것 {n}건',['n']);
   add('empatt.title',EA,'직원별 출퇴근 기록 — 👤 직원별 출퇴근 기록','👤 직원별 출퇴근 기록');
   add('empatt.pick',EA,'직원별 출퇴근 기록 — 직원을 고르세요','직원을 고르세요');
   add('empatt.prev',EA,'직원별 출퇴근 기록 — ‹ 앞 직원','‹ 앞 직원');

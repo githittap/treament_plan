@@ -31,3 +31,9 @@ test('취소·권한 없음·체크 없음이면 아무것도 안 하고, 두 �
 test('체크 칸은 승인할 수 있는 남의 건에만 있다',()=>{
   assert.match(hr,/<td class="manual-bulk">\$\{r\.user_id!==ME\.id&&\(r\.status==='대기'\|\|r\.status==='실장승인'\)\?`<input type="checkbox" class="manual-bulk-check"/);
 });
+test('검토표는 승인 안 한 것을 개수 제한 없이 모두 먼저 보이고 처리된 최근 것을 뒤에 붙인다',()=>{
+  const assert=require('node:assert/strict'),vm=require('node:vm'),src=require('node:fs').readFileSync(require('node:path').join(__dirname,'..','hr.html'),'utf8'),c={};vm.createContext(c);vm.runInContext(src.match(/^function manualReviewRows.*$/m)[0],c);
+  const wait=Array.from({length:268},(_,i)=>({id:i+1,status:'대기'})),out=c.manualReviewRows(wait,[{id:268,status:'대기'},{id:300,status:'원장확정'},{id:301,status:'실장승인'}]);
+  assert.equal(out.length,269);assert.equal(out[0].id,1);assert.equal(out.at(-1).id,300);
+  assert.match(src,/fetchAttendancePages\(\(\)=>sb\.from\('attendance_manual_entries'\)\.select\('\*'\)\.in\('status',\['대기','실장승인'\]\)/);
+});
