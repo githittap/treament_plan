@@ -144,13 +144,12 @@ test('홈 출퇴근은 기존 한 주 저장을 재사용하고 실패 뒤에도
     ME: { id: 'demo', approved: true }, visibleTabKeys: () => new Set(['att']),
     document: { createElement: () => card },
     sb: { from: name => {
-      const query = { maybeSingle: async () => ({
-        data: name === 'attendance' ? null : { clock_in: '08:52:00', clock_out: '18:30:00', manual_note: '기존 비고' },
-        error: null
-      }) };
+      const query = { maybeSingle: async () => ({ data: null, error: null }),
+        then: done => done({ data: [{ status: '대기', clock_in: '08:52:00', clock_out: '18:30:00', manual_note: '기존 비고' }], error: null }) };
       for (const key of ['select', 'eq', 'order', 'limit']) query[key] = () => query;
       return query;
     } },
+    overtimeDraftMinutes: raw => Number(raw || 0),
     today: () => '2026-12-08', esc: String, icon: () => '', hubT: (_key, fallback) => fallback,
     text: (key, vars) => vars?.msg ? key + ': ' + vars.msg : key,
     manualWeekPayload: row => row, manualWeekValidate: () => '',
@@ -179,3 +178,113 @@ test('홈 출퇴근은 기존 한 주 저장을 재사용하고 실패 뒤에도
   assert.equal(calls[1].clockOut, '18:40');
   assert.equal(calls[1].note, '기존 비고');
 });
+
+/* 첫 화면 출퇴근 카드를 가짜 화면에 올리고, 저장 호출 수를 센다 */
+async function attendance(rows) {
+  const clockIn = {}, clockOut = {}, submit = {}, status = { classList: { toggle() {} } };
+  const form = {
+    querySelector: () => submit,
+    elements: { namedItem: name => name === 'clockIn' ? clockIn : clockOut },
+    addEventListener: (_type, listener) => { form.submit = listener; }
+  };
+  const card = { remove() {}, querySelector: selector => ({
+    form, '[role="status"]': status, '[data-other-date]': { addEventListener() {} }
+  })[selector] };
+  const calls = [];
+  const state = { rows };
+  const ctx = {
+    ME: { id: 'demo', approved: true }, visibleTabKeys: () => new Set(['att']),
+    document: { createElement: () => card },
+    sb: { from: () => {
+      const query = { maybeSingle: async () => ({ data: null, error: null }),
+        then: done => done({ data: state.rows, error: null }) };
+      for (const key of ['select', 'eq', 'order', 'limit']) query[key] = () => query;
+      return query;
+    } },
+    today: () => '2026-12-08', esc: String, icon: () => '', hubT: (_key, fallback) => fallback,
+    text: key => key, setStatus() {}, main: { prepend() {} },
+    overtimeDraftMinutes: raw => Number(raw || 0),
+    manualWeekPayload: row => row, manualWeekValidate: () => '',
+    saveManualWeekRows: async ([{ args }]) => { calls.push(args); return [{ status: 'saved' }]; }
+  };
+  vm.runInNewContext(shell.slice(shell.indexOf('  async function attendanceFor('), shell.indexOf('  function home(')) +
+    'attendanceCard(main);', ctx);
+  await new Promise(resolve => setImmediate(resolve));
+  return { clockIn, clockOut, submit, status, calls, state, send: () => form.submit({ preventDefault() {} }) };
+}
+const entry = extra => ({ status: '대기', clock_in: '08:52:00', clock_out: '18:30:00', ...extra });
+
+for (const approved of ['실장승인', '원장확정']) {
+  test(approved + ' 기록이 있는 날은 홈에서 보기만 하고 다시 내지 않는다', async () => {
+    const card = await attendance([entry(), entry({ status: approved })]);
+    assert.equal(card.submit.hidden, true);
+    assert.equal(card.clockIn.disabled, true);
+    assert.equal(card.status.textContent, 'view_approved');
+    card.clockOut.value = '19:00';
+    await card.send();
+    assert.equal(card.calls.length, 0);
+  });
+}
+
+test('화면을 연 뒤 승인된 기록은 저장 순간 다시 확인해 막는다', async () => {
+  const card = await attendance([entry()]);
+  card.state.rows = [entry({ status: '실장승인' })];
+  card.clockOut.value = '19:00';
+  await card.send();
+  assert.equal(card.calls.length, 0);
+  assert.equal(card.status.textContent, 'view_approved');
+  assert.equal(card.clockOut.disabled, true);
+});
+
+test('연장 분을 원래 글에서 되살릴 수 없는 옛 기록은 홈에서 다시 내지 않는다', async () => {
+  for (const extra of [{ overtime_min: 40 }, { evening_overtime_min: 30 }]) {
+    const card = await attendance([entry(extra)]);
+    assert.equal(card.status.textContent, 'view_old');
+    await card.send();
+    assert.equal(card.calls.length, 0);
+  }
+});
+
+test('빈칸·지운 시각·바뀐 것 없는 저장은 내지 않는다', async () => {
+  const blank = await attendance([]);
+  await blank.send();
+  assert.equal(blank.status.textContent, 'need_time');
+  assert.equal(blank.calls.length, 0);
+  const card = await attendance([entry()]);
+  card.clockOut.value = '';
+  await card.send();
+  assert.equal(card.status.textContent, 'cannot_clear');
+  card.clockOut.value = '18:30';
+  await card.send();
+  assert.equal(card.status.textContent, 'unchanged');
+  assert.equal(card.calls.length, 0);
+});
+
+test('근무표를 저장하는 동안에는 칸을 바꿀 수도 공표할 수도 없다', async () => {
+  let release, written = [], published = 0;
+  const context = {
+    esc: String, setStatus() {}, render() {}, alert() {}, hubT: (_k, d) => d,
+    ME: { name: 'demo' }, SCHEDULE_STATUS_OVERRIDES: {},
+    scheduleDayForDate: () => 1, scheduleWeekForDate: () => '2026-12-07',
+    setShift: (...args) => { written.push(args[4]); return new Promise(done => { release = done; }); },
+    sb: { from: () => ({ upsert: async () => { published++; return {}; } }) }
+  };
+  const api = vm.runInNewContext(between('let SCHEDULE_PENDING=', 'function scheduleMobileRoleDays') +
+    between('async function publishSched(', 'async function copyPrevWeek(') +
+    `;({queueScheduleRoleMember, saveSchedulePending, cancelSchedulePending, publishSched, left: () => Object.keys(SCHEDULE_PENDING).length})`, context);
+  api.queueScheduleRoleMember('데스크', 'p1', 'u1', '2026-12-08', true);
+  const saving = api.saveSchedulePending();
+  const box = { checked: true };
+  assert.equal(api.queueScheduleRoleMember('야간', 'p1', 'u1', '2026-12-08', true, box), false);
+  assert.equal(box.checked, false);
+  api.cancelSchedulePending();
+  await api.publishSched('2026-12-07');
+  assert.equal(published, 0);
+  release(true);
+  await saving;
+  assert.deepEqual(written, ['work']);
+  assert.equal(api.left(), 0);
+  await api.publishSched('2026-12-07');
+  assert.equal(published, 1);
+});
+

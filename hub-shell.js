@@ -7,7 +7,12 @@ const HubShell = (() => {
     attendance: '오늘 출퇴근', other_date: '다른 날짜', save: '저장',
     retry: '다시 시도', saving: '저장 중…', saved: '제출했습니다. 승인 대기 중입니다.',
     load_error: '오늘 출퇴근을 불러오지 못했습니다. {msg}',
-    save_error: '저장하지 못했습니다. {msg}', date_changed: '날짜가 바뀌었습니다. 오늘 기록을 다시 불러오세요.'
+    save_error: '저장하지 못했습니다. {msg}', date_changed: '날짜가 바뀌었습니다. 오늘 기록을 다시 불러오세요.',
+    view_approved: '승인된 기록이라 여기서는 보기만 됩니다. 고치려면 「다른 날짜」를 눌러 출퇴근 탭에서 해 주세요.',
+    view_old: '예전 방식으로 저장한 연장 시간이 있어 여기서는 보기만 됩니다. 「다른 날짜」를 눌러 출퇴근 탭에서 해 주세요.',
+    need_time: '출근이나 퇴근 시각을 넣어 주세요.',
+    cannot_clear: '저장된 시각은 여기서 지울 수 없습니다. 「다른 날짜」를 눌러 출퇴근 탭에서 고쳐 주세요.',
+    unchanged: '바뀐 시각이 없어 다시 내지 않았습니다.'
   };
   const text = (key, vars) => hubT('shell.' + key, words[key], vars);
   const label = value => String(value).trimStart().replace(/^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\uFE0F|\u200D|\p{Emoji_Modifier}|\s)+/u, '');
@@ -151,12 +156,21 @@ const HubShell = (() => {
   async function attendanceFor(date) {
     const [manual, fingerprint] = await Promise.all([
       sb.from('attendance_manual_entries').select('*').eq('user_id', ME.id).eq('work_date', date)
-        .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle(),
+        .order('created_at', { ascending: false }).order('id', { ascending: false }),
       sb.from('attendance').select('work_date').eq('user_id', ME.id).eq('work_date', date).eq('source', 'fp').limit(1).maybeSingle()
     ]);
     if (manual.error || fingerprint.error) throw manual.error || fingerprint.error;
-    return { row: manual.data || {}, locked: !!fingerprint.data };
+    const rows = manual.data || [];
+    const row = rows[0] || {};
+    // 다시 내면 앞 기록이 「대체」되므로, 승인분이 있거나 연장 분을 원래 글에서 되살릴 수 없는 날은 보기만 한다.
+    const approved = rows.some(entry => entry.status === '실장승인' || entry.status === '원장확정');
+    const old = rows.length > 0 && (
+      overtimeDraftMinutes(row.lunch_overtime_raw_text) + overtimeDraftMinutes(row.clockout_overtime_raw_text) !== Number(row.overtime_min || 0) ||
+      overtimeDraftMinutes(row.evening_overtime_raw_text) !== Number(row.evening_overtime_min || 0));
+    return { row, locked: !!fingerprint.data, viewOnly: approved ? 'view_approved' : old ? 'view_old' : '' };
   }
+
+  const hhmm = value => String(value || '').slice(0, 5);
 
   function attendanceCard(main) {
     if (!ME.approved || !visibleTabKeys().has('att')) return;
@@ -176,6 +190,15 @@ const HubShell = (() => {
     const clockOut = form.elements.namedItem('clockOut');
     let date, ready = false;
 
+    function show(row, viewOnly) {
+      clockIn.value = hhmm(row.clock_in);
+      clockOut.value = hhmm(row.clock_out);
+      clockIn.disabled = clockOut.disabled = !!viewOnly;
+      submit.hidden = !!viewOnly;
+      ready = !viewOnly;
+      state('save', viewOnly ? text(viewOnly) : '');
+    }
+
     function state(key, message = '', error = false) {
       status.textContent = message;
       status.classList.toggle('hub2-att-error', error);
@@ -187,13 +210,9 @@ const HubShell = (() => {
       submit.disabled = clockIn.disabled = clockOut.disabled = true;
       date = today();
       try {
-        const { row, locked } = await attendanceFor(date);
+        const { row, locked, viewOnly } = await attendanceFor(date);
         if (locked) { card.remove(); return; }
-        clockIn.value = String(row.clock_in || '').slice(0, 5);
-        clockOut.value = String(row.clock_out || '').slice(0, 5);
-        ready = true;
-        clockIn.disabled = clockOut.disabled = false;
-        state('save');
+        show(row, viewOnly);
       } catch (error) {
         state('retry', text('load_error', { msg: error.message || String(error) }), true);
       } finally {
@@ -213,9 +232,16 @@ const HubShell = (() => {
       }
       submit.disabled = clockIn.disabled = clockOut.disabled = true;
       state('saving');
+      let viewOnly = '';
       try {
-        const { row, locked } = await attendanceFor(date);
+        const found = await attendanceFor(date);
+        const { row, locked } = found;
         if (locked) { card.remove(); return; }
+        if (found.viewOnly) { viewOnly = found.viewOnly; show(row, viewOnly); return; }
+        const savedIn = hhmm(row.clock_in), savedOut = hhmm(row.clock_out);
+        if (!clockIn.value && !clockOut.value) { state('save', text('need_time'), true); return; }
+        if ((savedIn && !clockIn.value) || (savedOut && !clockOut.value)) { state('save', text('cannot_clear'), true); return; }
+        if (clockIn.value === savedIn && clockOut.value === savedOut) { state('save', text('unchanged')); return; }
         const args = manualWeekPayload({
           date, clockIn: clockIn.value, clockOut: clockOut.value,
           late: row.late_min, early: row.early_min, lunch: row.lunch_overtime_raw_text,
@@ -234,7 +260,8 @@ const HubShell = (() => {
         setStatus('error');
         state('retry', text('save_error', { msg: error.message || String(error) }), true);
       } finally {
-        submit.disabled = clockIn.disabled = clockOut.disabled = false;
+        submit.disabled = false;
+        clockIn.disabled = clockOut.disabled = !!viewOnly;
       }
     });
     void load();
