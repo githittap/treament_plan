@@ -7,6 +7,7 @@
 <meta name="robots" content="noindex">
 <title>직원 허브 · 아산정플란트치과</title>
 <link rel="manifest" href="manifest-hr.json">
+<link rel="stylesheet" href="hub-shell.css">
 <meta name="theme-color" content="#156f72">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -473,6 +474,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
 <script src="payroll-compare.js?v=2026101110"></script>
 <script src="hub-updates.js?v=2026120701"></script>
 <script src="hub-help.js?v=2026112701"></script>
+<script src="hub-shell.js"></script>
 <script src="hub-texts.js?v=2026120711"></script>
 <script src="hub-activity.js?v=2026101110"></script>
 <script src="security-pledge.js?v=20261003p9d"></script>
@@ -943,8 +945,8 @@ function leaveTypeLabel(code){const it=leaveTypeItems().find(i=>i.code===code);r
 /* schedule-roster:test-end */
 function mondayStr(ds){const d=new Date(ds+'T00:00:00');const g=d.getDay();d.setDate(d.getDate()+(g===0?-6:1-g));return dstr(d);}
 const SHIFTS={work:{l:'근무'},off:{l:'off'},evening:{l:'야간'},etc:{l:'기타'}};
-function setStatus(k){const el=$('#saveTag');if(!el)return;el.classList.remove('err');
-  if(k==='saving')el.textContent=hubT('save.saving','저장 중…');else if(k==='saved'){el.textContent=hubT('save.saved','✓ 저장됨');setTimeout(()=>el.textContent=hubT('save.auto','✓ 자동 저장'),1200);}
+function setStatus(k){const el=$('#saveTag');if(!el)return;el.classList.remove('err');if(el.saveStatusTimer)clearTimeout(el.saveStatusTimer);
+  if(k==='saving')el.textContent=hubT('save.saving','저장 중…');else if(k==='saved'){el.textContent=hubT('save.saved','✓ 저장됨');el.saveStatusTimer=setTimeout(()=>{el.saveStatusTimer=null;el.textContent=hubT('save.auto','✓ 자동 저장');},1200);}
   else if(k==='error'){el.textContent=hubT('save.error','⚠ 저장 안됨 · 인터넷 확인');el.classList.add('err');}else el.textContent=hubT('save.auto','✓ 자동 저장');}
 function show(id){$('#'+id).classList.add('show');}function hide(id){$('#'+id).classList.remove('show');}
 
@@ -1035,6 +1037,7 @@ function renderNav(){
   $('#nav').innerHTML=menuTopRow(vis,cur).map(b=>navButton(b.key,b.label,b.on,b.badge)).join('');
   const sub=$('#nav2');if(!sub)return;
   sub.innerHTML=menuSubRow(vis,cur).map(b=>navButton(b.key,b.label,b.on,b.badge)).join('');
+  if(typeof HubShell!=='undefined')HubShell.renderNav(vis);
 }
 /* menu-restructure:test-end */
 function go(k){if(TAB==='pay'&&PAY_VIEW==='bonus'&&typeof bonusCanLeave==='function'&&!bonusCanLeave())return;if(k==='leavestatus'){k='calendar';CAL_VIEW='leave';}TAB=k;renderNav();render();}
@@ -1123,6 +1126,7 @@ async function render(){
   const old=$('#main'),m=old.cloneNode(false);
   if(typeof HubHelp!=='undefined')HubHelp.unwatch(old);
   old.replaceWith(m);
+  if(typeof HubShell!=='undefined')HubShell.syncView(m);
   if(typeof HubHelp!=='undefined')HubHelp.watch(m,()=>mountHubTabHelp(m));
   m.innerHTML='<div class="empty">불러오는 중…</div>';hubStaticFill();apprKindSelectFill();
   try{
@@ -1224,6 +1228,7 @@ async function renderHome(m){
   ${MY_PAYSLIPS.length?`<div class="card"><h2>${esc(hubT('home.slip_title','💰 내 명세서'))}</h2>${MY_PAYSLIPS.map(s=>`<div class="rowflex" style="justify-content:space-between;padding:6px 0;border-bottom:1px dashed var(--line)"><span>${esc(s.month)}</span><button class="mini" onclick="openMyPayslip(${s.id})">${esc(hubT('home.slip_btn','보기'))}</button></div>`).join('')}</div>`:''}
   ${typeof wageHourlyHome==='function'?await wageHourlyHome():''}${homeInboxCard}
   ${canManageConsultation()?'<div class="card" style="padding:12px 14px"><div class="rowflex" style="justify-content:space-between;align-items:center;gap:10px"><div><h2 style="margin-bottom:3px">'+esc(hubT('home.consult_title','🗂 상담일지'))+'</h2><div class="hint">매니저·실장·원장만 상담 기록을 입력·조회·수정합니다.</div></div><button class="mini" onclick="go(\'consult\')">상담일지 열기</button></div></div>':''}`);
+  if(typeof HubShell!=='undefined')HubShell.home(m);
   if(ME.role==='owner'){const slot=m.isConnected?m.querySelector('#homeOwnerBoards'):null;if(slot)await renderOwnerBoards(slot);}
   refreshBadges();
 }
@@ -2355,7 +2360,29 @@ let SCHEDULE_PENDING={},SCHEDULE_MONTH_ROWS=[];
 function schedulePendingShift(role,checked){return checked?(role==='야간'?'evening':role==='OFF'?'off':'work'):role==='야간'?'work':null;}
 function scheduleOverlayPending(rows){const pend=Object.values(SCHEDULE_PENDING);if(!pend.length)return rows;const keyOf=(pid,ws,day)=>pid+'|'+ws+'|'+day,drop=new Set(pend.map(x=>keyOf(x.personId,x.ws,x.day)));return rows.filter(r=>!drop.has(keyOf(r.person_id,r.week_start,r.day))).concat(pend.filter(x=>x.shift).map(x=>({person_id:x.personId,user_id:x.profileUserId||null,week_start:x.ws,day:x.day,shift:x.shift,note:null})));}
 function schedulePendingBarHtml(){const T=typeof hubT==='function'?hubT:function(k,d,v){return v?String(d).replace(/\{([a-z_]+)\}/g,function(x,n){return Object.prototype.hasOwnProperty.call(v,n)?String(v[n]):x;}):String(d);};const n=Object.keys(SCHEDULE_PENDING).length;return '<div id="schedPendingBar" class="schedule-pending-bar"'+(n?'':' hidden')+'><span id="schedPendingCount">'+esc(T('sched.pending.count','저장 안 한 변경 {n}건',{n:n}))+'</span> <button class="mini stamp" onclick="saveSchedulePending()">'+esc(T('sched.pending.save','💾 저장하기'))+'</button> <button class="mini" onclick="cancelSchedulePending()">'+esc(T('sched.pending.cancel','되돌리기'))+'</button> <span id="schedPendingMsg" class="msg"></span></div>';}
-function updateSchedulePendingBar(){const T=typeof hubT==='function'?hubT:function(k,d,v){return v?String(d).replace(/\{([a-z_]+)\}/g,function(x,n){return Object.prototype.hasOwnProperty.call(v,n)?String(v[n]):x;}):String(d);};const bar=typeof document!=='undefined'&&document.getElementById?document.getElementById('schedPendingBar'):null;if(!bar)return;const n=Object.keys(SCHEDULE_PENDING).length;bar.hidden=!n;const label=document.getElementById('schedPendingCount');if(label)label.textContent=T('sched.pending.count','저장 안 한 변경 {n}건',{n:n});}
+function updateSchedulePendingBar(){const T=typeof hubT==='function'?hubT:function(k,d,v){return v?String(d).replace(/\{([a-z_]+)\}/g,function(x,n){return Object.prototype.hasOwnProperty.call(v,n)?String(v[n]):x;}):String(d);};const bar=typeof document!=='undefined'&&document.getElementById?document.getElementById('schedPendingBar'):null;if(typeof document!=='undefined')syncSchedulePublish();if(!bar)return;const n=Object.keys(SCHEDULE_PENDING).length;bar.hidden=!n;const label=document.getElementById('schedPendingCount');if(label)label.textContent=T('sched.pending.count','저장 안 한 변경 {n}건',{n:n});}
+function syncSchedulePublish(root=document){
+  const pending=Object.keys(SCHEDULE_PENDING).length>0;
+  const buttons=root.querySelectorAll?.('button[onclick^="publishSched("]');
+  if(!buttons?.length)return;
+  let reason=root.getElementById?.('schedPublishReason')||root.querySelector?.('#schedPublishReason');
+  if(pending&&!reason){
+    reason=document.createElement('span');
+    reason.id='schedPublishReason';
+    reason.className='hint';
+    reason.setAttribute('role','status');
+    buttons[0].insertAdjacentElement('afterend',reason);
+  }
+  if(reason){
+    reason.hidden=!pending;
+    reason.textContent=pending?hubT('sched.pending.count','저장 안 한 변경 {n}건',{n:Object.keys(SCHEDULE_PENDING).length}):'';
+  }
+  for(const button of buttons){
+    button.disabled=pending;
+    if(pending)button.setAttribute?.('aria-describedby','schedPublishReason');
+    else button.removeAttribute?.('aria-describedby');
+  }
+}
 function queueScheduleRoleMember(role,personId,profileUserId,ds,checked,input){
   const day=scheduleDayForDate(ds),ws=scheduleWeekForDate(ds),key=personId+'|'+ds,shift=schedulePendingShift(role,checked);
   const original=(SCHEDULE_MONTH_ROWS||[]).find(r=>r.person_id===personId&&r.week_start===ws&&r.day===day)?.shift||null;
@@ -2365,7 +2392,7 @@ function queueScheduleRoleMember(role,personId,profileUserId,ds,checked,input){
 }
 async function saveSchedulePending(){const T=typeof hubT==='function'?hubT:function(k,d,v){return v?String(d).replace(/\{([a-z_]+)\}/g,function(x,n){return Object.prototype.hasOwnProperty.call(v,n)?String(v[n]):x;}):String(d);};const entries=Object.entries(SCHEDULE_PENDING);if(!entries.length)return;const msg=typeof document!=='undefined'&&document.getElementById?document.getElementById('schedPendingMsg'):null;if(msg)msg.textContent=T('sched.pending.saving','저장 중…');let failed=0;
   for(const [key,x] of entries){const ok=await setShift(x.personId,x.profileUserId,x.day,x.ws,x.shift).catch(()=>false);if(ok)delete SCHEDULE_PENDING[key];else failed++;}
-  if(failed){setStatus('error');alert(T('sched.pending.fail','{n}건을 저장하지 못했습니다. 다시 「저장하기」를 눌러 주세요.',{n:failed}));}else setStatus('saved');render();}
+  if(failed){setStatus('error');alert(T('sched.pending.fail','{n}건을 저장하지 못했습니다. 다시 「저장하기」를 눌러 주세요.',{n:failed}));}else setStatus('saved');if(typeof document!=='undefined')syncSchedulePublish();render();}
 function cancelSchedulePending(){SCHEDULE_PENDING={};render();}
 if(typeof window!=='undefined'&&window.addEventListener)window.addEventListener('beforeunload',e=>{if(Object.keys(SCHEDULE_PENDING).length){e.preventDefault();e.returnValue='';}});
 function scheduleMobileRoleDays(weekStart,dates,roles,people,rows,leaveByUser,canEdit){
@@ -2397,7 +2424,7 @@ async function applyScheduleShift(el,personId,profileUserId,day,ws,shift){const 
 function setShiftByDate(personId,profileUserId,ds,shift){return applyScheduleShift(null,personId,profileUserId,scheduleDayForDate(ds),scheduleWeekForDate(ds),shift);}
 async function renderSched(m){
   const T=typeof hubT==='function'?hubT:function(k,d,v){return v?String(d).replace(/\{([a-z_]+)\}/g,function(x,n){return Object.prototype.hasOwnProperty.call(v,n)?String(v[n]):x;}):String(d);};
-  if(SCHED_VIEW==='month'){await renderScheduleMonth(m);return;}
+  if(SCHED_VIEW==='month'){await renderScheduleMonth(m);if(typeof syncSchedulePublish==='function')syncSchedulePublish(m);return;}
   if(!SCHED_WEEK)SCHED_WEEK=mondayStr(today());
   const ws=SCHED_WEEK;
   const {data:wk,error:weekError}=await sb.from('schedule_weeks').select('*').eq('week_start',ws).maybeSingle();
@@ -2429,6 +2456,7 @@ async function renderSched(m){
     <div class="hint">${esc(T('sched.hint','직무·상태 셀을 열어 여러 명을 선택합니다. 승인 연차자는 근무·야간 선택이 잠깁니다. 모든 승인 직원은 초안을 편집할 수 있고, 공표는 실장·원장만 가능합니다.'))}</div>
   </div>${isMgr()?scheduleRosterAdminCard():''}`;
   if(scheduleNamesVisible())m.innerHTML=m.innerHTML.replace('<div class="card">','<div class="card schedule-names-visible">');
+  if(typeof syncSchedulePublish==='function')syncSchedulePublish(m);
 }
 /* schedule-roster-admin:test-start */
 function hubT(k,d,v){return typeof hubText==='function'?hubText(k,d,v):(v?String(d).replace(/\{([a-z_]+)\}/g,function(m,n){return Object.prototype.hasOwnProperty.call(v,n)?String(v[n]):m;}):String(d));}
@@ -2501,7 +2529,7 @@ async function setShift(personId,profileUserId,day,ws,shift){
   if(result?.error){setStatus('error');return false;}
   SCHEDULE_STATUS_OVERRIDES[ws]='초안';setStatus('saved');return true;
 }
-async function publishSched(ws){const {error}=await sb.from('schedule_weeks').upsert({week_start:ws,status:'공표',confirmed_by:ME.name,confirmed_at:new Date().toISOString()},{onConflict:'week_start'});if(error){setStatus('error');return;}delete SCHEDULE_STATUS_OVERRIDES[ws];setStatus('saved');render();}
+async function publishSched(ws){if(typeof SCHEDULE_PENDING!=='undefined'&&Object.keys(SCHEDULE_PENDING).length)return;const {error}=await sb.from('schedule_weeks').upsert({week_start:ws,status:'공표',confirmed_by:ME.name,confirmed_at:new Date().toISOString()},{onConflict:'week_start'});if(error){setStatus('error');return;}delete SCHEDULE_STATUS_OVERRIDES[ws];setStatus('saved');render();}
 async function copyPrevWeek(ws){const T=typeof hubT==='function'?hubT:function(k,d,v){return v?String(d).replace(/\{([a-z_]+)\}/g,function(x,n){return Object.prototype.hasOwnProperty.call(v,n)?String(v[n]):x;}):String(d);}; const prev=addDays(ws,-7);const {data,error:readError}=await sb.from('schedules').select('person_id,user_id,day,shift,note').eq('week_start',prev);
   if(readError){setStatus('error');return;}
   if(!data||!data.length){alert(T('sched.m_no_prev','지난주 근무표가 없습니다.'));return;}

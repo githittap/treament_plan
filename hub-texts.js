@@ -3110,6 +3110,7 @@ function hubTextDefs(){
   ((typeof globalThis!=='undefined'&&globalThis.HUB_INTRO_TEXT_DEFS)||[]).forEach(function(d){add(d[0],'🌌 첫 화면',d[1],d[2]);}); // hub-intro.js의 첫 화면 글
   hubTextDefsP7(add);
   hubTextDefsP9(add);
+  if(typeof HubShell!=='undefined')HubShell.textDefinitions.forEach(([key, fallback])=>add(key,'직원허브 화면',fallback,fallback,Array.from(fallback.matchAll(/\{([a-z_]+)\}/g),m=>m[1])));
   HUB_TEXT_DEFS_CACHE=defs;
   return defs;
 }

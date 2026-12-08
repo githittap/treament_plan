@@ -1,0 +1,291 @@
+@media screen {
+  body.hub2 {
+    --hub2-bg: #0d1715;
+    --hub2-nav-bg: #111c19;
+    --hub2-card: #14201d;
+    --hub2-panel: #182823;
+    --hub2-ink: #e6f2ef;
+    --hub2-muted: #9bb1ac;
+    --hub2-line: #24332f;
+    --hub2-line-strong: #324943;
+    --hub2-accent: #25c4b0;
+    --hub2-dock-height: 62px;
+    background: var(--hub2-bg);
+  }
+
+  body.hub2 #app > header {
+    grid-column: 1 / -1;
+    background: var(--hub2-nav-bg);
+  }
+
+  body.hub2 > footer { color: var(--hub2-muted); }
+
+  body.hub2 #app > header #nav,
+  body.hub2 #app > header #nav2,
+  body.hub2 .hub2-sidebar,
+  body.hub2 .hub2-bottom-tabs,
+  body.hub2 .hub2-tool-menu,
+  body.hub2 .hub2-header-actions {
+    display: none;
+  }
+
+  body.hub2 #main:not([data-hub2-treatment]) {
+    width: 100%;
+    min-width: 0;
+    --card: var(--hub2-card);
+    --panel: var(--hub2-panel);
+    --ink: var(--hub2-ink);
+    --gray: var(--hub2-muted);
+    --mint: var(--hub2-accent);
+    font-size: 15px;
+    line-height: 1.6;
+    font-variant-numeric: tabular-nums;
+    word-break: keep-all;
+    overflow-wrap: anywhere;
+  }
+
+  body.hub2 #main:not([data-hub2-treatment]) :is(input, select, textarea, .mini, .hbtn):not([type="checkbox"], [type="radio"], .pri, .stamp, .rej) {
+    border-color: var(--hub2-line-strong);
+  }
+
+  body.hub2 #main:not([data-hub2-treatment]) :is(a, button, input, select, textarea, summary):focus-visible,
+  body.hub2 :is(.hub2-sidebar, .hub2-bottom-tabs) button:focus-visible,
+  body.hub2 :is(.hub2-header-actions, .hub2-tool-menu):focus-visible {
+    outline: 2px solid var(--hub2-accent);
+    outline-offset: 2px;
+  }
+
+  body.hub2 :is(.hub2-sidebar, .hub2-bottom-tabs) button {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    min-height: 44px;
+    min-width: 0;
+    border: 1px solid transparent;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--hub2-ink);
+    font-size: 14px;
+    text-align: start;
+    overflow-wrap: anywhere;
+    word-break: keep-all;
+  }
+
+  body.hub2 :is(.hub2-sidebar, .hub2-bottom-tabs) button:is(:hover, :focus-visible) {
+    background: var(--hub2-panel);
+  }
+
+  body.hub2 :is(.hub2-sidebar, .hub2-bottom-tabs) button:is([aria-current="page"], [aria-expanded="true"]) {
+    background: #12332c;
+    border-color: #28584c;
+    color: var(--hub2-accent);
+  }
+
+  body.hub2 :is(.hub2-sidebar, .hub2-bottom-tabs, .hub2-attendance) svg {
+    width: 19px;
+    height: 19px;
+    flex: 0 0 auto;
+  }
+
+  body.hub2 .hub2-sidebar {
+    padding: 12px 10px 40px;
+    background: var(--hub2-nav-bg);
+    border-inline-end: 1px solid var(--hub2-line);
+    overflow-y: auto;
+  }
+
+  body.hub2 .hub2-sidebar button {
+    width: 100%;
+    padding: 6px 9px;
+  }
+
+  body.hub2 .hub2-group {
+    margin-top: 8px;
+    padding-top: 8px;
+    border-top: 1px solid var(--hub2-line);
+  }
+
+  body.hub2 .hub2-group > p {
+    margin: 0 9px 2px;
+    color: var(--hub2-muted);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  body.hub2 .hub2-count {
+    margin-inline-start: auto;
+    border-radius: 24px;
+    padding: 0 6px;
+    background: var(--hub2-panel);
+    color: var(--hub2-ink);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  body.hub2 .hub2-home-columns {
+    display: grid;
+    gap: 14px;
+    align-items: start;
+  }
+
+  body.hub2 .hub2-home-tasks,
+  body.hub2 .hub2-home-summary {
+    min-width: 0;
+  }
+
+  body.hub2 .hub2-home-summary .rowflex {
+    display: grid;
+    gap: 8px;
+  }
+
+  body.hub2 .hub2-home-summary .stat {
+    min-width: 0;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+
+  body.hub2 .hub2-home-summary .big { font-size: 23px; }
+  body.hub2 .hub2-home-inbox { border-inline-start: 3px solid var(--hub2-accent); }
+  body.hub2 .hub2-attendance { border-color: var(--hub2-line-strong); }
+
+  body.hub2 .hub2-att-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  body.hub2 .hub2-att-heading h2 { margin: 0; font-size: 19px; }
+  body.hub2 .hub2-att-heading svg { color: var(--hub2-accent); }
+  body.hub2 .hub2-att-heading button { min-height: 44px; }
+
+  body.hub2 .hub2-attendance > form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(94px, auto);
+    align-items: end;
+    gap: 10px;
+    max-width: 620px;
+  }
+
+  body.hub2 .hub2-attendance label {
+    display: grid;
+    gap: 4px;
+    min-width: 0;
+    color: var(--hub2-muted);
+  }
+
+  body.hub2 .hub2-attendance :is(input, button[type="submit"]) { min-height: 44px; }
+  body.hub2 .hub2-attendance input { min-width: 0; width: 100%; font-size: 16px; }
+  body.hub2 .hub2-att-status { margin-top: 8px; color: var(--hub2-muted); }
+  body.hub2 .hub2-att-status:empty { display: none; }
+  body.hub2 .hub2-att-error { color: var(--red); }
+}
+
+@media screen and (min-width: 900px) {
+  body.hub2 #app:not(:has(> #main[data-hub2-treatment])) {
+    display: grid;
+    grid-template-columns: 224px minmax(0, 1fr);
+    align-items: start;
+  }
+
+  body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > .hub2-sidebar {
+    display: block;
+    position: sticky;
+    top: 54px;
+    max-height: calc(100dvh - 54px);
+    min-height: min(520px, calc(100dvh - 54px));
+  }
+
+  body.hub2 #app:has(> #main[data-hub2-treatment]) .hub2-tool-menu { display: inline-flex; }
+
+  body.hub2 #app.hub2-menu-open:has(> #main[data-hub2-treatment]) > .hub2-sidebar {
+    display: block;
+    position: fixed;
+    inset: 54px auto 0 0;
+    width: 224px;
+    z-index: 31;
+  }
+
+  body.hub2 .hub2-home-columns { grid-template-columns: minmax(0, 1fr) minmax(220px, .45fr); }
+}
+
+@media screen and (width < 900px) {
+  body.hub2 #app { padding-bottom: calc(var(--hub2-dock-height) + env(safe-area-inset-bottom)); }
+
+  body.hub2 #app > header {
+    flex-wrap: nowrap;
+    gap: 6px;
+    min-height: 44px;
+    padding: 4px 10px;
+  }
+
+  body.hub2 #app > header .ttl { font-size: 13px; white-space: nowrap; }
+  body.hub2 #app > header .me { min-width: 0; gap: 5px; flex-wrap: nowrap; }
+  body.hub2 #app > header #meName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body.hub2 #app > header #meRole { flex-shrink: 0; }
+  body.hub2 #app > header #saveTag { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body.hub2 #app > header .me > :is(a, button) { display: none; }
+  body.hub2 #app > header .hub2-header-actions { display: inline-flex; flex-shrink: 0; align-items: center; white-space: nowrap; }
+  body.hub2 #app.hub2-actions-open > header { flex-wrap: wrap; }
+  body.hub2 #app.hub2-actions-open > header .me { flex-wrap: wrap; }
+  body.hub2 #app.hub2-actions-open > header .me > :is(a, button):not([hidden]) { display: inline-flex; }
+
+  body.hub2 .hub2-bottom-tabs {
+    position: fixed;
+    z-index: 29;
+    inset: auto 0 0;
+    min-height: var(--hub2-dock-height);
+    padding: 4px 8px calc(4px + env(safe-area-inset-bottom));
+    display: flex;
+    gap: 4px;
+    border-top: 1px solid var(--hub2-line-strong);
+    background: var(--hub2-nav-bg);
+  }
+
+  body.hub2 .hub2-bottom-tabs button {
+    position: relative;
+    flex: 1;
+    justify-content: center;
+    flex-direction: column;
+    gap: 2px;
+    padding: 3px;
+    font-size: 12px;
+    text-align: center;
+  }
+
+  body.hub2 .hub2-bottom-tabs .hub2-count { position: absolute; inset: 2px 12% auto auto; }
+
+  body.hub2 #app.hub2-menu-open .hub2-sidebar {
+    display: block;
+    position: fixed;
+    z-index: 28;
+    inset: auto 0 calc(var(--hub2-dock-height) + env(safe-area-inset-bottom));
+    max-height: min(68dvh, 560px);
+    border-top: 1px solid var(--hub2-line-strong);
+  }
+
+  body.hub2 .hub2-home-summary { grid-row: 1; }
+  body.hub2 .hub2-home-summary .rowflex { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  body.hub2 .hub2-home-summary .stat { flex-direction: column; gap: 2px; }
+  body.hub2 .hub2-home-columns:has(.hub2-home-inbox) .hub2-home-summary { grid-row: auto; }
+  body.hub2 .hub2-attendance > form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  body.hub2 .hub2-attendance button[type="submit"] { grid-column: 1 / -1; }
+}
+
+@media screen and (prefers-reduced-motion: reduce) {
+  body.hub2 :is(.hub2-sidebar, .hub2-bottom-tabs, .hub2-attendance) * {
+    animation: none;
+    transition: none;
+    scroll-behavior: auto;
+  }
+}
+
+@media print {
+  body.hub2 :is(.hub2-sidebar, .hub2-bottom-tabs, .hub2-tool-menu, .hub2-header-actions, .hub2-attendance) {
+    display: none !important;
+  }
+}
