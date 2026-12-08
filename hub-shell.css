@@ -278,6 +278,42 @@
   body.hub2 .hub2-attendance button[type="submit"] { grid-column: 1 / -1; }
 }
 
+@media screen {
+  body.hub2 .hub2-sidebar,
+  body.hub2 #main:not([data-hub2-treatment]) {
+    scrollbar-color: var(--hub2-line-strong) transparent;
+  }
+}
+
+/* 좁은 PC 창: 왼쪽 메뉴 때문에 본문이 좁아지는 구간만 */
+@media screen and (min-width: 900px) and (max-width: 1199px) {
+  body.hub2 #main .fld:has(> [data-work-schedule-key]) { grid-column: 1 / -1; }
+
+  body.hub2 #main [data-contract-schedule-row] {
+    grid-template-columns: 80px repeat(2, minmax(92px, 112px)) minmax(0, 1fr) minmax(0, 1fr) 30px !important;
+  }
+
+  body.hub2 #main [data-contract-schedule-row] > [data-schedule-day-picks] {
+    display: flex !important;
+    flex-wrap: wrap;
+    gap: 6px;
+    grid-column: 1 / -1;
+  }
+
+  body.hub2 #main [data-contract-schedule-row] > :is(input, select) {
+    min-width: 0;
+    width: 100%;
+  }
+
+  body.hub2 #main .schedule-role-table,
+  body.hub2 #main .schedule-role-table th:not(:first-child) {
+    min-width: 0;
+  }
+
+  body.hub2 #main .schedule-role-table { width: 100%; }
+  body.hub2 #main .schedule-role-table th:first-child { width: 76px; }
+}
+
 @media screen and (prefers-reduced-motion: reduce) {
   body.hub2 :is(.hub2-sidebar, .hub2-bottom-tabs, .hub2-attendance) * {
     animation: none;
