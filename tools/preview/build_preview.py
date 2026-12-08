@@ -63,7 +63,7 @@ def audit(text, name, employee):
             raise ValueError(f"{name}: {label} found in preview")
 
 
-def build(out, shell_off=False):
+def build(out, shell_off=False, hosted=False):
     employee = employee_pattern()
     html = sanitize((ROOT / 'hr.html').read_text(encoding='utf-8'))
     html = re.sub(r'<script src="hub-activity\.js[^"]*"></script>', '', html)
@@ -103,6 +103,10 @@ def build(out, shell_off=False):
         output['hub-shell.js'] = output['hub-shell.js'].replace(
             'const HUB_SHELL_ON=true;', 'const HUB_SHELL_ON=false;', 1
         )
+    if hosted:
+        # 게시 서버가 자체 보안 규칙을 걸므로 넣어 둔 CSP 를 빼고, 첫 화면(index.html)을 허브로 둔다.
+        output = {name: content.replace(CSP, '') for name, content in output.items()}
+        output['index.html'] = output['hr.html']
     # Audit before writing and audit the actual files on disk after the build.
     for name, content in output.items():
         audit(content, name, employee)
@@ -123,8 +127,9 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', required=True, type=Path)
     parser.add_argument('--shell-off', action='store_true', help='use the original layout')
+    parser.add_argument('--hosted', action='store_true', help='build for a hosted private preview page')
     args = parser.parse_args()
     out = args.out.resolve()
     if out == ROOT or ROOT in out.parents or out in ROOT.parents:
         parser.error('--out must be a separate directory outside the source tree')
-    print(f'{build(out, args.shell_off)} preview files written to {out}')
+    print(f'{build(out, args.shell_off, args.hosted)} preview files written to {out}')

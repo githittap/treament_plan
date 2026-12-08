@@ -2,7 +2,8 @@
   'use strict';
   const roles = { staff: '직원', desk: '데스크', chief: '실장', owner: '원장' };
   const url = new URL(location.href);
-  const requestedRole = url.searchParams.get('role');
+  // 주소에 ?role= 을 못 붙이는 곳(게시한 시험판)에서는 window.name 으로 역할을 기억
+  const requestedRole = url.searchParams.get('role') || String(window.name).replace(/^hubrole:/, '');
   const role = Object.hasOwn(roles, requestedRole) ? requestedRole : 'staff';
   const { user, tables } = window.hubPreviewSample?.(role) || { user: { user_id: 'demo', name: '시험 사용자' }, tables: {} };
   const session = { user: { id: user.user_id, email: user.user_id + '@example.invalid', user_metadata: {} } };
@@ -22,11 +23,14 @@
     } });
   }
 
-  if (url.pathname.endsWith('/hr.html')) {
+  try { // 첫 화면 연출(3D)은 시험판에서 끔
     url.searchParams.set('intro', '0');
     if (!url.searchParams.has('tab')) url.searchParams.set('tab', 'home');
     history.replaceState(null, '', url);
+  } catch {}
+  {
     document.addEventListener('DOMContentLoaded', () => {
+      if (!document.getElementById('pendingGate')) return; // 허브 본문에만 띠를 붙임
       const bar = document.createElement('div');
       bar.id = 'preview-banner';
       bar.style.cssText = 'background:#4e3819;color:#fff;padding:6px 12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px';
@@ -36,6 +40,8 @@
       for (const [key, label] of Object.entries(roles)) select.add(new Option(label, key));
       select.value = role;
       select.addEventListener('change', () => {
+        window.name = 'hubrole:' + select.value;
+        if (!url.searchParams.has('role')) { location.reload(); return; }
         const next = new URL(location.href);
         next.searchParams.set('role', select.value);
         next.searchParams.set('tab', 'home');
