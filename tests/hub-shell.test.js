@@ -312,6 +312,20 @@ test('늦게 온 근무표 응답은 지금 화면의 비교 기준을 덮지 �
     assert.ok(source.indexOf('if(m.isConnected===false)return;') > -1);
     assert.ok(source.indexOf('if(m.isConnected===false)return;') < source.indexOf('SCHEDULE_MONTH_ROWS='));
   }
-  assert.match(hr, /@media print\{\.schedule-pending-bar\{display:none!important\}\}/);
+  assert.match(hr, /@media print\{\.schedule-pending-bar button,\.schedule-pending-bar \.msg\{display:none!important\}\}/);
+});
+
+test('저장 안 한 근무 변경이 있으면 인쇄하지 않는다', () => {
+  let printed = 0;
+  const alerts = [];
+  const context = { SCHEDULE_PENDING: { demo: {} }, hubT: (_k, d) => d, alert: m => alerts.push(m), printWithClass: () => { printed++; } };
+  const line = hr.split('\n').find(text => text.startsWith('function printSchedule('));
+  const print = vm.runInNewContext(line + ';printSchedule', context);
+  print('pdf');
+  assert.equal(printed, 0);
+  assert.match(alerts[0], /저장 안 한 근무 변경/);
+  context.SCHEDULE_PENDING = {};
+  print('print');
+  assert.equal(printed, 1);
 });
 

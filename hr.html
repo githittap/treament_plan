@@ -103,7 +103,7 @@ th{background:var(--panel);color:var(--gray);font-size:12px;position:sticky;top:
 .schedule-role-table td{height:58px;padding:4px;vertical-align:top}
 .schedule-role-label{color:var(--ink)!important;font-weight:800;white-space:nowrap}
 .schedule-role-cell{font-size:11px}
-.schedule-pending-bar{position:sticky;bottom:8px;z-index:20;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0;padding:8px 10px;border:2px solid var(--gold,#c90);border-radius:8px;background:var(--gold-bg,#fff7e0);font-weight:bold}.schedule-pending-bar[hidden]{display:none}@media print{.schedule-pending-bar{display:none!important}}
+.schedule-pending-bar{position:sticky;bottom:8px;z-index:20;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0;padding:8px 10px;border:2px solid var(--gold,#c90);border-radius:8px;background:var(--gold-bg,#fff7e0);font-weight:bold}.schedule-pending-bar[hidden]{display:none}@media print{.schedule-pending-bar button,.schedule-pending-bar .msg{display:none!important}}
 .schedule-role-empty{padding:7px 3px;color:var(--gray);font-size:11px;text-align:center}
 .schedule-role-cell summary{cursor:pointer;list-style:none;border:1px solid var(--line);border-radius:6px;padding:5px 4px;color:var(--mint);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .schedule-role-cell summary::-webkit-details-marker{display:none}
@@ -3730,7 +3730,7 @@ function printWithClass(className){
 }
 function emptyCalendarRoster(){return {departments:Object.fromEntries([['Dr.',[]],...EMPLOYEE_JOB_GROUPS.map(group=>[group.label,[]]),['미지정',[]]]),evening:[],off:[],etc:[]};}
 function printCalendar(){printWithClass('calendar-printing');}
-function printSchedule(){printWithClass('schedule-printing');}
+function printSchedule(){if(typeof SCHEDULE_PENDING!=='undefined'&&Object.keys(SCHEDULE_PENDING).length){alert(typeof hubT==='function'?hubT('sched.pending.print','저장 안 한 근무 변경이 있어 인쇄하지 않았습니다. 「저장하기」나 「되돌리기」를 누른 뒤 인쇄해 주세요.'):'저장 안 한 근무 변경이 있습니다.');return;}printWithClass('schedule-printing');}
 /* schedule-print:test-end */
 function toggleCalendarDay(cell,event){
   if(event&&event.target&&event.target.closest&&event.target.closest('a,button,input,select'))return;
