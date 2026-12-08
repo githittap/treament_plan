@@ -2430,11 +2430,12 @@ async function renderSched(m){
   const ws=SCHED_WEEK;
   const {data:wk,error:weekError}=await sb.from('schedule_weeks').select('*').eq('week_start',ws).maybeSingle();
   if(weekError){m.innerHTML=`<div class="card"><h2>${esc(T('sched.title','🗓 근무표'))}</h2><div class="cal-error">${esc(T('sched.err_week','근무표 주차 정보를 불러오지 못했습니다:'))} ${esc(weekError.message||T('sched.err_unknown','알 수 없는 오류'))}</div></div>`;return;}
-  const {data:rows,error:scheduleError}=await sb.from('schedules').select('person_id,user_id,week_start,day,shift,note').eq('week_start',ws);
+  const {data:savedRows,error:scheduleError}=await sb.from('schedules').select('person_id,user_id,week_start,day,shift,note').eq('week_start',ws);
   if(scheduleError){m.innerHTML=`<div class="card"><h2>${esc(T('sched.title','🗓 근무표'))}</h2><div class="cal-error">${esc(T('sched.err_rows','근무표를 불러오지 못했습니다:'))} ${esc(scheduleError.message||T('sched.err_unknown','알 수 없는 오류'))}</div></div>`;return;}
   const {data:lv,error:leaveError}=await sb.from('leave_requests').select('user_id,type,type_note,status,date_from,date_to').in('status',['대기','1차승인','승인']).lte('date_from',addDays(ws,6)).gte('date_to',ws);
   if(leaveError){m.innerHTML=`<div class="card"><h2>${esc(T('sched.title','🗓 근무표'))}</h2><div class="cal-error">${esc(T('sched.err_leave','연차 정보를 불러오지 못했습니다:'))} ${esc(leaveError.message||T('sched.err_unknown','알 수 없는 오류'))}</div></div>`;return;}
   SCHEDULE_WEEK_ROWS=new Set(wk?[ws]:[]);
+  SCHEDULE_MONTH_ROWS=savedRows||[];const rows=typeof scheduleOverlayPending==='function'?scheduleOverlayPending(SCHEDULE_MONTH_ROWS):SCHEDULE_MONTH_ROWS; /* 주간 편집도 저장 안 한 체크를 겹쳐 보이고, 원래값은 이 주 기록으로 비교 */
   const staff=schedulePeopleForWeek(SCHEDULE_PEOPLE,rows);
   const published=wk&&(SCHEDULE_STATUS_OVERRIDES[ws]||wk.status)==='공표';
   const canEdit=!published||isLead();
@@ -2442,7 +2443,7 @@ async function renderSched(m){
   const roles=['Dr.',...EMPLOYEE_JOB_GROUPS.map(group=>group.label),...(scheduleHasUnassignedRole(SCHEDULE_PEOPLE,rows)?['미지정']:[]),'야간','OFF','연차·반차'],dates=Array.from({length:7},(_,i)=>addDays(ws,i));
   let grid='<div class="tblwrap"><table class="schedule-role-table"><tr><th>'+esc(T('sched.th_role','직무·상태'))+'</th>'+dates.map(ds=>'<th>'+['월','화','수','목','금','토','일'][scheduleDayForDate(ds)-1<0?6:scheduleDayForDate(ds)-1]+'<br><span class="sub">'+md(ds)+'</span></th>').join('')+'</tr>';
   for(const role of roles){grid+='<tr><th class="schedule-role-label">'+role+'</th>'+dates.map(ds=>'<td>'+scheduleRoleCell(role,ws,ds,SCHEDULE_PEOPLE,rows||[],leaveByUser,canEdit)+'</td>').join('')+'</tr>';}
-  grid+='</table></div>'+scheduleMobileRoleDays(ws,dates,roles,SCHEDULE_PEOPLE,rows||[],leaveByUser,canEdit);
+  grid+='</table></div>'+scheduleMobileRoleDays(ws,dates,roles,SCHEDULE_PEOPLE,rows||[],leaveByUser,canEdit)+(typeof schedulePendingBarHtml==='function'?schedulePendingBarHtml():'');
   m.innerHTML=`<div class="card"><h2>${esc(T('sched.title','🗓 근무표'))} <span class="b ${published?'ok':'wait'}">${published?esc(T('sched.wk_published','공표됨')):esc(T('sched.wk_draft','초안'))}</span></h2>
     <div class="rowflex schedule-actions" style="align-items:center;margin-bottom:8px;gap:8px">
       <button class="mini ${SCHED_VIEW==='week'?'stamp':''}" onclick="SCHED_VIEW='week';render()">${esc(T('sched.btn_week','주간 편집'))}</button><button class="mini ${SCHED_VIEW==='month'?'stamp':''}" onclick="SCHED_VIEW='month';SCHED_MONTH='${ws.slice(0,7)}';render()">${esc(T('sched.btn_month_edit','월간 편집'))}</button><button class="mini" onclick="navWeek(-7)">${esc(T('sched.btn_prev','◀ 지난주'))}</button>

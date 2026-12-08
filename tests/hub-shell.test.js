@@ -288,3 +288,20 @@ test('근무표를 저장하는 동안에는 칸을 바꿀 수도 공표할 수�
   assert.equal(published, 1);
 });
 
+test('화면을 연 뒤 다른 곳에서 고친 시각은 되돌리지 않고 다시 불러온다', async () => {
+  const card = await attendance([entry()]);
+  card.state.rows = [entry({ clock_in: '09:05:00' })];
+  card.clockOut.value = '18:40';
+  await card.send();
+  assert.equal(card.calls.length, 0);
+  assert.equal(card.status.textContent, 'changed_elsewhere');
+  assert.equal(card.clockIn.value, '09:05');
+  assert.equal(card.clockOut.value, '18:30');
+});
+
+test('주간 편집 화면에도 저장·되돌리기 줄이 있고 저장 안 한 체크를 겹쳐 보인다', () => {
+  const week = between('async function renderSched(m){', '/* schedule-roster-admin:test-end */');
+  assert.match(week, /schedulePendingBarHtml\(\)/);
+  assert.match(week, /SCHEDULE_MONTH_ROWS=savedRows\|\|\[\];const rows=.*scheduleOverlayPending\(SCHEDULE_MONTH_ROWS\)/);
+});
+

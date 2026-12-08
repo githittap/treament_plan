@@ -12,7 +12,8 @@ const HubShell = (() => {
     view_old: '예전 방식으로 저장한 연장 시간이 있어 여기서는 보기만 됩니다. 「다른 날짜」를 눌러 출퇴근 탭에서 해 주세요.',
     need_time: '출근이나 퇴근 시각을 넣어 주세요.',
     cannot_clear: '저장된 시각은 여기서 지울 수 없습니다. 「다른 날짜」를 눌러 출퇴근 탭에서 고쳐 주세요.',
-    unchanged: '바뀐 시각이 없어 다시 내지 않았습니다.'
+    unchanged: '바뀐 시각이 없어 다시 내지 않았습니다.',
+    changed_elsewhere: '다른 곳에서 시각이 바뀌어 다시 불러왔습니다. 확인하고 다시 저장해 주세요.'
   };
   const text = (key, vars) => hubT('shell.' + key, words[key], vars);
   const label = value => String(value).trimStart().replace(/^(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|\uFE0F|\u200D|\p{Emoji_Modifier}|\s)+/u, '');
@@ -188,11 +189,11 @@ const HubShell = (() => {
     const status = card.querySelector('[role="status"]');
     const clockIn = form.elements.namedItem('clockIn');
     const clockOut = form.elements.namedItem('clockOut');
-    let date, ready = false;
+    let date, ready = false, shown = ['', ''];
 
     function show(row, viewOnly) {
-      clockIn.value = hhmm(row.clock_in);
-      clockOut.value = hhmm(row.clock_out);
+      shown = [hhmm(row.clock_in), hhmm(row.clock_out)];
+      [clockIn.value, clockOut.value] = shown;
       clockIn.disabled = clockOut.disabled = !!viewOnly;
       submit.hidden = !!viewOnly;
       ready = !viewOnly;
@@ -239,6 +240,8 @@ const HubShell = (() => {
         if (locked) { card.remove(); return; }
         if (found.viewOnly) { viewOnly = found.viewOnly; show(row, viewOnly); return; }
         const savedIn = hhmm(row.clock_in), savedOut = hhmm(row.clock_out);
+        // 화면을 연 뒤 다른 곳에서 고친 시각을 옛 화면 값으로 되돌리지 않는다.
+        if (savedIn !== shown[0] || savedOut !== shown[1]) { show(row, ''); state('save', text('changed_elsewhere'), true); return; }
         if (!clockIn.value && !clockOut.value) { state('save', text('need_time'), true); return; }
         if ((savedIn && !clockIn.value) || (savedOut && !clockOut.value)) { state('save', text('cannot_clear'), true); return; }
         if (clockIn.value === savedIn && clockOut.value === savedOut) { state('save', text('unchanged')); return; }
@@ -254,6 +257,7 @@ const HubShell = (() => {
         setStatus('saving');
         const [result] = await saveManualWeekRows([{ args, fingerprint: false }]);
         if (result.status !== 'saved') throw new Error(result.error);
+        shown = [clockIn.value, clockOut.value];
         setStatus('saved');
         state('save', text('saved'));
       } catch (error) {
