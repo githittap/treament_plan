@@ -317,13 +317,14 @@ test('늦게 온 근무표 응답은 지금 화면의 비교 기준을 덮지 �
 
 test('저장 안 한 근무 변경이 있으면 인쇄하지 않는다', () => {
   let printed = 0;
-  const alerts = [];
-  const context = { SCHEDULE_PENDING: { demo: {} }, hubT: (_k, d) => d, alert: m => alerts.push(m), printWithClass: () => { printed++; } };
+  let blocked = 0;
+  const context = { SCHEDULE_PENDING: { demo: {} }, HubShell: { printBlocked: () => { blocked++; } }, printWithClass: () => { printed++; } };
   const line = hr.split('\n').find(text => text.startsWith('function printSchedule('));
   const print = vm.runInNewContext(line + ';printSchedule', context);
   print('pdf');
   assert.equal(printed, 0);
-  assert.match(alerts[0], /저장 안 한 근무 변경/);
+  assert.equal(blocked, 1);
+  assert.match(shell, /print_blocked: '저장 안 한 근무 변경이 있어 인쇄하지 않았습니다/);
   context.SCHEDULE_PENDING = {};
   print('print');
   assert.equal(printed, 1);

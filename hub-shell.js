@@ -13,6 +13,7 @@ const HubShell = (() => {
     need_time: '출근이나 퇴근 시각을 넣어 주세요.',
     cannot_clear: '저장된 시각은 여기서 지울 수 없습니다. 「다른 날짜」를 눌러 출퇴근 탭에서 고쳐 주세요.',
     unchanged: '바뀐 시각이 없어 다시 내지 않았습니다.',
+    print_blocked: '저장 안 한 근무 변경이 있어 인쇄하지 않았습니다. 「저장하기」나 「되돌리기」를 누른 뒤 인쇄해 주세요.',
     changed_elsewhere: '다른 곳에서 시각이 바뀌어 다시 불러왔습니다. 확인하고 다시 저장해 주세요.'
   };
   const text = (key, vars) => hubT('shell.' + key, words[key], vars);
@@ -291,6 +292,8 @@ const HubShell = (() => {
     attendanceCard(main);
   }
 
-  return { renderNav, syncView, home, textDefinitions: Object.entries(HUB_SHELL_ON ? words : {}).map(([key, fallback]) =>
+  const printBlocked = () => alert(text('print_blocked'));
+
+  return { renderNav, syncView, home, printBlocked, textDefinitions: Object.entries(HUB_SHELL_ON ? words : {}).map(([key, fallback]) =>
     ['shell.' + key, fallback]) };
 })();
