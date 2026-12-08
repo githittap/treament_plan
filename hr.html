@@ -103,7 +103,7 @@ th{background:var(--panel);color:var(--gray);font-size:12px;position:sticky;top:
 .schedule-role-table td{height:58px;padding:4px;vertical-align:top}
 .schedule-role-label{color:var(--ink)!important;font-weight:800;white-space:nowrap}
 .schedule-role-cell{font-size:11px}
-.schedule-pending-bar{position:sticky;bottom:8px;z-index:20;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0;padding:8px 10px;border:2px solid var(--gold,#c90);border-radius:8px;background:var(--gold-bg,#fff7e0);font-weight:bold}.schedule-pending-bar[hidden]{display:none}
+.schedule-pending-bar{position:sticky;bottom:8px;z-index:20;display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0;padding:8px 10px;border:2px solid var(--gold,#c90);border-radius:8px;background:var(--gold-bg,#fff7e0);font-weight:bold}.schedule-pending-bar[hidden]{display:none}@media print{.schedule-pending-bar{display:none!important}}
 .schedule-role-empty{padding:7px 3px;color:var(--gray);font-size:11px;text-align:center}
 .schedule-role-cell summary{cursor:pointer;list-style:none;border:1px solid var(--line);border-radius:6px;padding:5px 4px;color:var(--mint);text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .schedule-role-cell summary::-webkit-details-marker{display:none}
@@ -2409,6 +2409,7 @@ async function renderScheduleMonth(m){
     sb.from('schedule_weeks').select('week_start,status').in('week_start',weeks),
     sb.from('leave_requests').select('user_id,type,type_note,status,date_from,date_to').in('status',['대기','1차승인','승인']).lte('date_from',last).gte('date_to',first)
   ]);
+  if(m.isConnected===false)return; /* 이미 다른 화면으로 바뀐 뒤 온 늦은 응답 */
   SCHEDULE_WEEK_ROWS=new Set((weekRows||[]).map(w=>w.week_start));
   const loadError=scheduleError||weekError||leaveError;if(loadError){m.innerHTML='<div class="card"><h2>'+esc(T('sched.title','🗓 근무표'))+'</h2><div class="cal-error">'+esc(T('sched.err_month','월간 근무표를 불러오지 못했습니다:'))+' '+esc(loadError.message||T('sched.err_unknown','알 수 없는 오류'))+'</div></div>';return;}
   SCHEDULE_MONTH_ROWS=rows||[];const viewRows=typeof scheduleOverlayPending==='function'?scheduleOverlayPending(SCHEDULE_MONTH_ROWS):SCHEDULE_MONTH_ROWS; /* 저장 안 한 체크를 화면에 겹쳐 보임 */
@@ -2434,6 +2435,7 @@ async function renderSched(m){
   if(scheduleError){m.innerHTML=`<div class="card"><h2>${esc(T('sched.title','🗓 근무표'))}</h2><div class="cal-error">${esc(T('sched.err_rows','근무표를 불러오지 못했습니다:'))} ${esc(scheduleError.message||T('sched.err_unknown','알 수 없는 오류'))}</div></div>`;return;}
   const {data:lv,error:leaveError}=await sb.from('leave_requests').select('user_id,type,type_note,status,date_from,date_to').in('status',['대기','1차승인','승인']).lte('date_from',addDays(ws,6)).gte('date_to',ws);
   if(leaveError){m.innerHTML=`<div class="card"><h2>${esc(T('sched.title','🗓 근무표'))}</h2><div class="cal-error">${esc(T('sched.err_leave','연차 정보를 불러오지 못했습니다:'))} ${esc(leaveError.message||T('sched.err_unknown','알 수 없는 오류'))}</div></div>`;return;}
+  if(m.isConnected===false)return; /* 이미 다른 화면으로 바뀐 뒤 온 늦은 응답 */
   SCHEDULE_WEEK_ROWS=new Set(wk?[ws]:[]);
   SCHEDULE_MONTH_ROWS=savedRows||[];const rows=typeof scheduleOverlayPending==='function'?scheduleOverlayPending(SCHEDULE_MONTH_ROWS):SCHEDULE_MONTH_ROWS; /* 주간 편집도 저장 안 한 체크를 겹쳐 보이고, 원래값은 이 주 기록으로 비교 */
   const staff=schedulePeopleForWeek(SCHEDULE_PEOPLE,rows);

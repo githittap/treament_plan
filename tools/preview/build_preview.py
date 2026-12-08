@@ -116,6 +116,9 @@ def build(out, shell_off=False, hosted=False):
             raise ValueError(f"linked output entry: {entry.name}")
         if entry.name not in output and not (entry.name == 'shots' and entry.is_dir()):
             raise ValueError(f"unexpected existing output: {entry.name}")
+    for extra in (out / 'shots').rglob('*'):
+        if extra.is_symlink() or (extra.is_file() and extra.suffix.lower() not in ('.png', '.jpg')):
+            raise ValueError(f"unexpected file in shots: {extra.name}")
     for name, content in output.items():
         (out / name).write_text(content, encoding='utf-8')
     for name in output:

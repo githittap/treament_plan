@@ -133,6 +133,7 @@
           person_id: args.p_person_id, user_id: args.p_user_id, week_start: args.p_week_start,
           day: args.p_day, shift: args.p_shift
         });
+        await new Query('schedule_weeks').eq('week_start', args.p_week_start).update({ status: '초안' });
         return { data: true, error: null };
       }
       return { data: [], error: null };

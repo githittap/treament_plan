@@ -228,6 +228,8 @@
   body.hub2 #app > header #meName { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body.hub2 #app > header #meRole { flex-shrink: 0; }
   body.hub2 #app > header #saveTag { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body.hub2 #app > header:has(#saveTag.err), body.hub2 #app > header:has(#saveTag.err) .me { flex-wrap: wrap; }
+  body.hub2 #app > header #saveTag.err { flex-shrink: 0; overflow: visible; }
   body.hub2 #app > header .me > :is(a, button) { display: none; }
   body.hub2 #app > header .hub2-header-actions { display: inline-flex; flex-shrink: 0; align-items: center; white-space: nowrap; }
   body.hub2 #app.hub2-actions-open > header { flex-wrap: wrap; }

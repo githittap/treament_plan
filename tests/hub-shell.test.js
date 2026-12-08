@@ -305,3 +305,13 @@ test('주간 편집 화면에도 저장·되돌리기 줄이 있고 저장 안 �
   assert.match(week, /SCHEDULE_MONTH_ROWS=savedRows\|\|\[\];const rows=.*scheduleOverlayPending\(SCHEDULE_MONTH_ROWS\)/);
 });
 
+test('늦게 온 근무표 응답은 지금 화면의 비교 기준을 덮지 않고, 저장 줄은 인쇄에서 숨긴다', () => {
+  const month = between('async function renderScheduleMonth(m){', 'async function applyScheduleShift(');
+  const week = between('async function renderSched(m){', '/* schedule-roster-admin:test-end */');
+  for (const source of [month, week]) {
+    assert.ok(source.indexOf('if(m.isConnected===false)return;') > -1);
+    assert.ok(source.indexOf('if(m.isConnected===false)return;') < source.indexOf('SCHEDULE_MONTH_ROWS='));
+  }
+  assert.match(hr, /@media print\{\.schedule-pending-bar\{display:none!important\}\}/);
+});
+
