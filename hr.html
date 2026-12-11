@@ -665,7 +665,7 @@ function canApproveLeave(){return ME.role==='chief'||ME.role==='owner'||(ME.role
 function canViewLeaveQueue(){return ['chief','owner'].includes(ME.role)||(ME.role==='manager'&&leaveManagerAccessEnabled());}
 function isManagerOwnLeave(userId){return ME.role==='manager'&&Boolean(ME.id)&&ME.id===userId;}
 /* leave-manager-access-ui:test-end */
-const canViewDeposit=me=>me?.role==='owner'||me?.role==='chief'||me?.role==='manager'||me?.department==='데스크';
+const canViewDeposit=me=>me?.role==='owner'||me?.role==='chief'||me?.department==='데스크';
 const NOTICE_ATTACHMENT_ALLOWED_TYPES=new Set(['application/pdf','image/jpeg','image/png','image/gif','application/msword','application/vnd.openxmlformats-officedocument.wordprocessingml.document','application/x-hwp','application/haansofthwp','application/vnd.hancom.hwpx','application/vnd.openxmlformats-officedocument.spreadsheetml.sheet','application/vnd.ms-excel','application/vnd.openxmlformats-officedocument.presentationml.presentation','application/vnd.ms-powerpoint','text/plain','application/vnd.oasis.opendocument.text']);
 const NOTICE_ATTACHMENT_MAX_BYTES=10*1024*1024;
 const NOTICE_BLOCKED_EXT=/\.(exe|msi|bat|cmd|com|scr|js|vbs|ps1|sh|jar|dll|dmg|iso|apk|ipa|wasm|zip|rar|7z|tar|gz|bz2|xz)$/i;
@@ -992,9 +992,8 @@ const MENU=[
 ];
 let PAY_VIEW='ledger',PAY_MONTH='',PAY_ROWS=[],PAY_COLUMNS=[],PAY_MESSAGE='',PAY_WAGE_LATEST={},PAY_SOURCE_FILE=null,PAY_BUSY='',PAY_READ_ID=0;
 let PAY_SLIP_USER='',PAY_SLIP_HTML='',MY_PAYSLIPS=[];
-let DEP_RANGE='month',DEP_Q='',DEP_FROM='',DEP_TO='',DEP_MORE=0,DEP_SUBTAB='bank',CASH_ROWS=[],CASH_PATIENT=null,CASH_EDIT_ID=null,CASH_QUERY='';
+let DEP_RANGE='month',DEP_Q='',DEP_FROM='',DEP_TO='',DEP_MORE=0;
 function setDepRange(r){DEP_RANGE=r;DEP_Q='';DEP_FROM='';DEP_TO='';DEP_MORE=0;render();}
-function setDepSubtab(t){DEP_SUBTAB=t;CASH_EDIT_ID=null;if(t!=='cash')CASH_PATIENT=null;render();}
 let BADGE={};
 let CONTRACT_ALERTS=[];
 let EMPLOYMENT_TERMS=[];
@@ -1267,158 +1266,8 @@ function depApply(e){
 }
 function depMore(){const y=window.scrollY,t=document.querySelector('#main .tblwrap'),ts=t?t.scrollTop:0;DEP_MORE++;Promise.resolve(render()).then(()=>{if(typeof window.scrollTo==='function')window.scrollTo(0,y);const n=document.querySelector('#main .tblwrap');if(n)n.scrollTop=ts;});}
 function depReset(){DEP_Q='';DEP_FROM='';DEP_TO='';DEP_RANGE='month';DEP_MORE=0;render();}
-function depSubtabHtml(){
-  return `<div class="chips" style="margin-bottom:12px">
-    <button class="mini ${DEP_SUBTAB==='bank'?'stamp':''}" onclick="setDepSubtab('bank')">🏦 계좌 입금</button>
-    <button class="mini ${DEP_SUBTAB==='cash'?'stamp':''}" onclick="setDepSubtab('cash')">💵 현찰 수납(환자별)</button>
-  </div>`;
-}
-function cashPatientKey(name,chart){return `${String(name||'').trim()}||${String(chart||'').trim()}`;}
-function groupCashPatients(rows){
-  const map=new Map();
-  for(const r of rows||[]){
-    const name=String(r.patient_name||'').trim(),chart=String(r.chart_no||'').trim();
-    const key=cashPatientKey(name,chart);
-    let g=map.get(key);
-    if(!g){g={key,patient_name:name,chart_no:chart,total:0,count:0,latest_paid_on:r.paid_on||'',items:[]};map.set(key,g);}
-    g.total+=Number(r.amount||0);
-    g.count+=1;
-    if(String(r.paid_on||'')>g.latest_paid_on)g.latest_paid_on=r.paid_on||'';
-    g.items.push(r);
-  }
-  return Array.from(map.values()).sort((a,b)=>String(b.latest_paid_on).localeCompare(String(a.latest_paid_on))||a.patient_name.localeCompare(b.patient_name,'ko'));
-}
-function openCashPatient(key){
-  if(!key){CASH_PATIENT=null;CASH_EDIT_ID=null;render();return;}
-  const g=groupCashPatients(CASH_ROWS).find(x=>x.key===key);
-  CASH_PATIENT=g?{patient_name:g.patient_name,chart_no:g.chart_no}:null;
-  CASH_EDIT_ID=null;
-  render();
-}
-function filterCashPatients(){
-  const q=String($('#cashSearch')?.value||'').trim().toLowerCase();
-  CASH_QUERY=$('#cashSearch')?.value||'';
-  document.querySelectorAll('#cashPatientBody tr[data-cash-search]').forEach(tr=>{
-    tr.style.display=!q||tr.dataset.cashSearch.includes(q)?'':'none';
-  });
-}
-function beginEditCashPayment(id){CASH_EDIT_ID=id;render();}
-function cancelEditCashPayment(){CASH_EDIT_ID=null;render();}
-async function saveCashPayment(fromPatientView){
-  const msg=$(fromPatientView?'#cashPatMsg':'#cashNewMsg');
-  const patient_name=(fromPatientView?CASH_PATIENT?.patient_name:$('#cashNewName')?.value||'').trim();
-  const chart_no=(fromPatientView?CASH_PATIENT?.chart_no:$('#cashNewChart')?.value||'').trim()||null;
-  const paid_on=$(fromPatientView?'#cashPatDate':'#cashNewDate')?.value||'';
-  const amountRaw=Number($(fromPatientView?'#cashPatAmount':'#cashNewAmount')?.value||0);
-  const memo=($(fromPatientView?'#cashPatMemo':'#cashNewMemo')?.value||'').trim()||null;
-  if(!patient_name){if(msg)msg.textContent='환자명을 입력하세요.';return;}
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(paid_on)){if(msg)msg.textContent='날짜(YYYY-MM-DD)를 확인하세요.';return;}
-  if(!Number.isFinite(amountRaw)||amountRaw<=0){if(msg)msg.textContent='금액은 1원 이상 숫자로 입력하세요.';return;}
-  setStatus('saving');if(msg)msg.textContent='저장 중…';
-  const {error}=await sb.from('cash_payments').insert({patient_name,chart_no,paid_on,amount:Math.round(amountRaw),memo});
-  if(error){setStatus('error');if(msg)msg.textContent='저장 실패: '+error.message;return;}
-  setStatus('saved');
-  if(!fromPatientView){CASH_PATIENT={patient_name,chart_no:chart_no||''};}
-  await render();
-}
-async function updateCashPayment(id){
-  const paid_on=$('#cashEditDate-'+id)?.value||'';
-  const amountRaw=Number($('#cashEditAmount-'+id)?.value||0);
-  const memo=($('#cashEditMemo-'+id)?.value||'').trim()||null;
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(paid_on)||!Number.isFinite(amountRaw)||amountRaw<=0){alert('날짜와 금액(1원 이상)을 확인하세요.');return;}
-  setStatus('saving');
-  const {error}=await sb.from('cash_payments').update({paid_on,amount:Math.round(amountRaw),memo}).eq('id',id);
-  if(error){setStatus('error');alert('수정 실패: '+error.message);return;}
-  CASH_EDIT_ID=null;setStatus('saved');await render();
-}
-async function deleteCashPayment(id){
-  if(!confirm('이 현찰 수납 내역을 삭제할까요?'))return;
-  setStatus('saving');
-  const {error}=await sb.from('cash_payments').delete().eq('id',id);
-  if(error){setStatus('error');alert('삭제 실패: '+error.message);return;}
-  CASH_EDIT_ID=null;setStatus('saved');await render();
-}
-async function renderCashPayments(m){
-  const tabAtEntry=TAB;
-  const {data:rows,error}=await sb.from('cash_payments').select('id,patient_name,chart_no,paid_on,amount,memo,created_by,created_at').order('paid_on',{ascending:false}).order('id',{ascending:false}).limit(1000);
-  if(TAB!==tabAtEntry||TAB!=='deposit'||DEP_SUBTAB!=='cash')return;
-  if(error){m.innerHTML=`<div class="card"><h2>💵 현찰 수납(환자별)</h2>${depSubtabHtml()}<div class="cal-error">현찰 수납 내역을 불러오지 못했습니다: ${esc(error.message||'알 수 없는 오류')}</div></div>`;return;}
-  CASH_ROWS=rows||[];
-  const groups=groupCashPatients(CASH_ROWS);
-  if(CASH_PATIENT){
-    const key=cashPatientKey(CASH_PATIENT.patient_name,CASH_PATIENT.chart_no);
-    const g=groups.find(x=>x.key===key)||{key,patient_name:CASH_PATIENT.patient_name,chart_no:CASH_PATIENT.chart_no||'',total:0,count:0,items:[]};
-    m.innerHTML=`
-    <div class="card">
-      <div class="rowflex" style="justify-content:space-between;align-items:center">
-        <h2>💵 ${esc(g.patient_name)}${g.chart_no?` <span class="sub">(${esc(g.chart_no)})</span>`:''}</h2>
-        <button class="mini" onclick="openCashPatient(null)">← 환자 목록으로</button>
-      </div>
-      ${depSubtabHtml()}
-      <div class="hint" style="font-size:15px;margin-bottom:12px">누적 현찰 합계: <b style="color:var(--ok)">₩${Number(g.total).toLocaleString('ko-KR')}</b> <span class="sub">(${g.count}건)</span></div>
-      <div class="card" style="background:var(--bg2);margin-bottom:14px">
-        <h3 style="margin-top:0">➕ 이 환자에게 현찰 수납 추가 <span class="sub">(과거 날짜도 직접 입력 가능)</span></h3>
-        <div class="grid">
-          <div class="fld"><label>납부일 *</label><input id="cashPatDate" type="date" value="${today()}"></div>
-          <div class="fld"><label>금액(원) *</label><input id="cashPatAmount" type="number" min="1" step="1000" placeholder="예: 10000"></div>
-          <div class="fld w4"><label>메모</label><input id="cashPatMemo" maxlength="500" placeholder="선택 입력"></div>
-        </div>
-        <button class="hbtn pri" style="margin-top:8px" onclick="saveCashPayment(true)">납부 추가</button>
-        <div class="msg" id="cashPatMsg"></div>
-      </div>
-      ${g.items.length?`<div class="tblwrap"><table><tr><th>납부일</th><th style="text-align:right">금액</th><th>메모</th><th>입력자</th><th>관리</th></tr>
-      ${g.items.map(r=>CASH_EDIT_ID===r.id
-        ?`<tr><td><input id="cashEditDate-${r.id}" type="date" value="${esc(r.paid_on||'')}"></td>
-          <td><input id="cashEditAmount-${r.id}" type="number" min="1" value="${Number(r.amount||0)}" style="width:110px"></td>
-          <td><input id="cashEditMemo-${r.id}" maxlength="500" value="${esc(r.memo||'')}"></td>
-          <td>${esc(nameOf(r.created_by))}</td>
-          <td><button class="mini stamp" onclick="updateCashPayment(${r.id})">저장</button> <button class="mini" onclick="cancelEditCashPayment()">취소</button></td></tr>`
-        :`<tr><td>${esc(r.paid_on||'')}</td><td style="text-align:right">₩${Number(r.amount).toLocaleString('ko-KR')}</td><td>${esc(r.memo||'-')}</td><td>${esc(nameOf(r.created_by))}</td>
-          <td><button class="mini" onclick="beginEditCashPayment(${r.id})">수정</button> <button class="mini" onclick="deleteCashPayment(${r.id})">삭제</button></td></tr>`).join('')}
-      </table></div>`:'<div class="empty">아직 등록된 현찰 내역이 없습니다. 위에서 날짜와 금액을 넣어 추가하세요.</div>'}
-    </div>`;
-    return;
-  }
-  const q=CASH_QUERY.trim().toLowerCase();
-  m.innerHTML=`
-  <div class="card">
-    <h2>💵 현찰 수납(환자별)</h2>
-    ${depSubtabHtml()}
-    <div class="hint" style="margin-bottom:12px">환자 이름을 클릭하면 그 환자의 날짜별 현찰 내역과 누적 합계를 한눈에 보고, 원하는 날짜를 직접 입력해 추가할 수 있습니다.</div>
-    <div class="card" style="background:var(--bg2);margin-bottom:14px">
-      <h3 style="margin-top:0">➕ 새 현찰 수납 입력</h3>
-      <div class="grid">
-        <div class="fld"><label>환자명 *</label><input id="cashNewName" maxlength="80" placeholder="예: 정용태"></div>
-        <div class="fld"><label>차트번호(선택)</label><input id="cashNewChart" maxlength="40" placeholder="동명이인 구분용"></div>
-        <div class="fld"><label>납부일 *</label><input id="cashNewDate" type="date" value="${today()}"></div>
-        <div class="fld"><label>금액(원) *</label><input id="cashNewAmount" type="number" min="1" step="1000" placeholder="예: 10000"></div>
-        <div class="fld w4"><label>메모</label><input id="cashNewMemo" maxlength="500" placeholder="선택 입력"></div>
-      </div>
-      <button class="hbtn pri" style="margin-top:8px" onclick="saveCashPayment(false)">저장 후 환자 화면 열기</button>
-      <div class="msg" id="cashNewMsg"></div>
-    </div>
-    <div class="rowflex" style="margin-bottom:10px">
-      <input id="cashSearch" value="${esc(CASH_QUERY)}" placeholder="환자명·차트번호 검색" oninput="filterCashPatients()" style="flex:1;min-width:200px">
-    </div>
-    ${groups.length?`<div class="tblwrap"><table><thead><tr><th>환자명</th><th>차트번호</th><th style="text-align:right">건수</th><th style="text-align:right">누적 합계</th><th>최근 납부일</th><th></th></tr></thead><tbody id="cashPatientBody">
-    ${groups.map(g=>{
-      const searchText=(g.patient_name+' '+g.chart_no).toLowerCase();
-      const hidden=q&&!searchText.includes(q)?' style="display:none"':'';
-      return `<tr data-cash-search="${esc(searchText)}"${hidden}>
-        <td><button class="mini" style="font-weight:700" onclick="openCashPatient('${esc(g.key)}')">${esc(g.patient_name)}</button></td>
-        <td>${esc(g.chart_no||'-')}</td>
-        <td style="text-align:right">${g.count}건</td>
-        <td style="text-align:right"><b>₩${Number(g.total).toLocaleString('ko-KR')}</b></td>
-        <td>${esc(g.latest_paid_on||'-')}</td>
-        <td><button class="mini stamp" onclick="openCashPatient('${esc(g.key)}')">내역·추가</button></td>
-      </tr>`;
-    }).join('')}
-    </tbody></table></div>`:'<div class="empty">등록된 현찰 수납 내역이 없습니다.</div>'}
-  </div>`;
-}
 async function renderDeposit(m){
   if(!canViewDeposit(ME)){m.innerHTML='<div class="card"><div class="empty">'+esc(hubT('dep.no_access','예치금은 데스크·실장·원장만 조회할 수 있습니다.'))+'</div></div>';return;}
-  if(DEP_SUBTAB==='cash'){await renderCashPayments(m);return;}
   const tabAtEntry=TAB,stateKey=depStateKey();
   const nowMs=Date.now();
   let view=depResolveView({range:DEP_RANGE,q:DEP_Q,from:DEP_FROM,to:DEP_TO},nowMs);
@@ -1452,7 +1301,6 @@ async function renderDeposit(m){
     :'<div class="empty">'+esc(view.mode==='range'?hubT('dep.empty','입금 내역이 없습니다 (자동 수집 대기)'):hubT('dep.empty_filtered','조건에 맞는 입금 내역이 없습니다'))+'</div>';
   m.innerHTML=`
   <div class="card"><h2>${esc(hubT('dep.title','💰 입금'))}</h2>
-    ${depSubtabHtml()}
     <div class="hint" style="color:var(--gold)">${esc(hubT('dep.warn','⚠ 미검증 자동 알림 · 회계 원장이 아니며 수기 대조용'))}</div>
     <div class="chips" style="margin:10px 0">
       <button class="mini ${view.mode==='range'&&DEP_RANGE==='today'?'stamp':''}" onclick="setDepRange('today')">${esc(hubT('dep.btn_today','오늘'))}</button>
@@ -4859,38 +4707,161 @@ async function confirmOnbo(itemId){const {data,error}=await sb.from('onboarding_
 async function addOnboItem(){const l=$('#oiNew').value.trim();if(!l)return;await sb.from('onboarding_items').insert({label:l});setStatus('saved');render();}
 
 /* ── 진료기록(구 케이스노트) ── */
+let CF_VIEW='patient',CF_PATIENT_KEY='',CF_QUERY='';
 function confFill(h){return String(h).replace('<h2>🔒 진료기록</h2>',()=>'<h2>'+esc(hubT('cf.title','🔒 진료기록'))+'</h2>');} /* 진료기록 제목: 기존 시험이 이 줄 모양을 찾으므로 원문은 그대로 두고, 고쳤을 때만 바꿔 넣음 */
+function confidRowDate(r){
+  if(r?.record_date)return String(r.record_date).slice(0,10);
+  if(r?.created_at)return new Date(new Date(r.created_at).getTime()+9*60*60*1000).toISOString().slice(0,10);
+  return '';
+}
+function confidPatientKey(r){
+  const chart=String(r?.chart_no||'').trim();
+  if(chart)return 'c:'+chart;
+  return 'n:'+String(r?.patient_name||'').trim().toLowerCase();
+}
+function groupConfidPatients(rows){
+  const map=new Map();
+  for(const r of rows||[]){
+    const key=confidPatientKey(r);
+    const name=String(r.patient_name||'').trim();
+    const chart=String(r.chart_no||'').trim();
+    const dt=confidRowDate(r);
+    const amt=Number(r.amount||0);
+    let g=map.get(key);
+    if(!g){g={key,patient_name:name,chart_no:chart,names:[],totalAmount:0,amountCount:0,count:0,latestDate:dt,items:[]};map.set(key,g);}
+    if(name&&!g.names.includes(name))g.names.push(name);
+    if(amt>0){g.totalAmount+=amt;g.amountCount+=1;}
+    g.count+=1;
+    if(dt>g.latestDate)g.latestDate=dt;
+    g.items.push(r);
+  }
+  for(const g of map.values()){
+    g.items.sort((a,b)=>confidRowDate(b).localeCompare(confidRowDate(a))||String(b.created_at||'').localeCompare(String(a.created_at||'')));
+  }
+  return Array.from(map.values()).sort((a,b)=>b.latestDate.localeCompare(a.latestDate)||a.patient_name.localeCompare(b.patient_name,'ko'));
+}
+function setConfidView(v){CF_VIEW=v;CF_PATIENT_KEY='';render();}
+function openConfidPatient(k){CF_PATIENT_KEY=k||'';render();}
+function confidItemHtml(r){
+  const dtLabel=r.record_date?`📅 ${esc(r.record_date)}`:md(r.created_at);
+  const amtBadge=Number(r.amount||0)>0?`<span class="b ok">💵 ₩${Number(r.amount).toLocaleString('ko-KR')}</span> `:'';
+  return `<div style="padding:8px 0;border-bottom:1px dashed var(--line,#24332f)">
+    <b>${esc(r.patient_name)}</b> ${r.chart_no?`<span class="sub">${esc(r.chart_no)}</span>`:''} ${amtBadge}${r.owner_only?'<span class="b no">'+esc(hubT('cf.badge_owner','🔒 원장전용'))+'</span>':''} <span class="sub">${dtLabel} · ${esc(r.author||'')}</span>
+    <div style="margin-top:4px;white-space:pre-wrap">${esc(r.body)}</div></div>`;
+}
 async function renderConfid(m){
   const {data,error}=await sb.from('confidential_records').select('*').order('created_at',{ascending:false});
   if(!m.isConnected)return;
   if(error){m.innerHTML='<div class="empty">'+esc(hubT('cf.err','불러오기 오류'))+'</div>';return;}
+  window._cfRecords=data||[];
+  const groups=groupConfidPatients(window._cfRecords);
+  if(CF_PATIENT_KEY){
+    const g=groups.find(x=>x.key===CF_PATIENT_KEY);
+    if(!g){CF_PATIENT_KEY='';}
+    else{
+      const aliasNames=g.names.filter(n=>n!==g.patient_name);
+      m.innerHTML=confFill(`<div class="card">
+        <div class="rowflex" style="justify-content:space-between;align-items:center">
+          <h2>🔒 진료기록</h2>
+          <button class="mini" onclick="openConfidPatient('')">← 환자 목록으로</button>
+        </div>
+        <div style="margin:6px 0 10px">
+          <b style="font-size:1.1rem">${esc(g.patient_name)}</b>
+          ${g.chart_no?`<span class="sub">(${esc(g.chart_no)})</span>`:''}
+          ${aliasNames.length?`<span class="sub"> · 이전 이름: ${esc(aliasNames.join(', '))}</span>`:''}
+        </div>
+        <div class="hint" style="font-size:15px;margin-bottom:12px">
+          ${g.amountCount>0?`누적 현찰 합계: <b style="color:var(--ok)">₩${Number(g.totalAmount).toLocaleString('ko-KR')}</b> <span class="sub">(${g.amountCount}건)</span> · `:''}
+          전체 기록 ${g.count}건
+        </div>
+        <div class="card" style="background:var(--bg2);margin-bottom:14px">
+          <h3 style="margin-top:0">➕ 이 환자에게 기록·현찰 추가 <span class="sub">(날짜 직접 지정 가능)</span></h3>
+          <div class="grid">
+            <div class="fld"><label>날짜 *</label><input id="cfPatDate" type="date" value="${today()}"></div>
+            <div class="fld"><label>현찰 금액(원·선택)</label><input id="cfPatAmount" type="number" min="1" step="1000" placeholder="예: 10000"></div>
+          </div>
+          <textarea id="cfPatBody" placeholder="내용 (금액만 입력하면 자동 기록됨)" style="width:100%;min-height:70px;margin-top:6px"></textarea>
+          ${ME.role==='owner'?'<label style="display:block;margin-top:6px"><input type="checkbox" id="cfPatOwnerOnly"> '+esc(hubT('cf.owner_only','원장 전용(다른 직원 안 보임)'))+'</label>':''}
+          <button class="hbtn pri" style="margin-top:8px" onclick="submitConfidForPatient()">추가 저장</button>
+          <div id="cfPatMsg" class="sub" style="color:var(--red,#ff7b76);margin-top:6px"></div>
+        </div>
+        <div>${g.items.map(confidItemHtml).join('')}</div>
+      </div>`);
+      return;
+    }
+  }
   m.innerHTML=confFill(`<div class="card"><h2>🔒 진료기록</h2>
-    <input id="cfQ" placeholder="${esc(hubT('cf.ph_search','환자명·차트번호 검색'))}" style="margin-bottom:8px" oninput="filterConfid()">
+    <div class="chips" style="margin-bottom:10px">
+      <button class="mini ${CF_VIEW==='patient'?'stamp':''}" onclick="setConfidView('patient')">👤 환자별 보기</button>
+      <button class="mini ${CF_VIEW==='timeline'?'stamp':''}" onclick="setConfidView('timeline')">🕒 전체 시간순</button>
+    </div>
+    <input id="cfQ" value="${esc(CF_QUERY)}" placeholder="${esc(hubT('cf.ph_search','환자명·차트번호 검색'))}" style="margin-bottom:8px" oninput="filterConfid()">
     <div id="cfList"></div></div>
     <div class="card"><h3>${esc(hubT('cf.add_title','➕ 기록 추가'))}</h3>
-    <input id="cfName" placeholder="${esc(hubT('cf.ph_name','환자명 *'))}"> <input id="cfChart" placeholder="${esc(hubT('cf.ph_chart','차트번호(선택)'))}">
-    <textarea id="cfBody" placeholder="${esc(hubT('cf.ph_body','내용'))}" style="width:100%;min-height:80px;margin-top:6px"></textarea>
-    ${ME.role==='owner'?'<label><input type="checkbox" id="cfOwnerOnly"> '+esc(hubT('cf.owner_only','원장 전용(다른 직원 안 보임)'))+'</label>':''}
+    <div class="grid">
+      <div class="fld"><label>환자명 *</label><input id="cfName" placeholder="${esc(hubT('cf.ph_name','환자명 *'))}"></div>
+      <div class="fld"><label>차트번호(선택)</label><input id="cfChart" placeholder="${esc(hubT('cf.ph_chart','차트번호(선택)'))}"></div>
+      <div class="fld"><label>날짜</label><input id="cfDate" type="date" value="${today()}"></div>
+      <div class="fld"><label>현찰 금액(원·선택)</label><input id="cfAmount" type="number" min="1" step="1000" placeholder="예: 10000"></div>
+    </div>
+    <textarea id="cfBody" placeholder="${esc(hubT('cf.ph_body','내용 (금액만 입력하면 자동 기록됨)'))}" style="width:100%;min-height:80px;margin-top:6px"></textarea>
+    ${ME.role==='owner'?'<label style="display:block;margin-top:6px"><input type="checkbox" id="cfOwnerOnly"> '+esc(hubT('cf.owner_only','원장 전용(다른 직원 안 보임)'))+'</label>':''}
     <button class="hbtn pri" style="margin-top:6px" onclick="submitConfidRecord()">${esc(hubT('cf.btn_save','저장'))}</button>
     <div id="cfMsg" class="sub" style="color:var(--red,#ff7b76)"></div></div>`);
-  window._cfRecords=data||[];
   filterConfid();
 }
 function filterConfid(){
-  const q=($('#cfQ')?.value||'').trim().toLowerCase();
-  const list=(window._cfRecords||[]).filter(r=>!q||String(r.patient_name||'').toLowerCase().includes(q)||String(r.chart_no||'').toLowerCase().includes(q));
-  $('#cfList').innerHTML=list.length?list.map(r=>`<div style="padding:8px 0;border-bottom:1px dashed var(--line,#24332f)">
-    <b>${esc(r.patient_name)}</b> ${r.chart_no?`<span class="sub">${esc(r.chart_no)}</span>`:''} ${r.owner_only?'<span class="b no">'+esc(hubT('cf.badge_owner','🔒 원장전용'))+'</span>':''} <span class="sub">${md(r.created_at)} · ${esc(r.author||'')}</span>
-    <div style="margin-top:4px;white-space:pre-wrap">${esc(r.body)}</div></div>`).join(''):'<div class="empty">'+esc(hubT('cf.empty','기록 없음'))+'</div>';
+  const raw=$('#cfQ')?.value||'';
+  CF_QUERY=raw;
+  const q=raw.trim().toLowerCase();
+  const rows=window._cfRecords||[];
+  if(CF_VIEW==='timeline'){
+    const list=rows.filter(r=>!q||String(r.patient_name||'').toLowerCase().includes(q)||String(r.chart_no||'').toLowerCase().includes(q)||String(r.body||'').toLowerCase().includes(q));
+    $('#cfList').innerHTML=list.length?list.map(confidItemHtml).join(''):'<div class="empty">'+esc(hubT('cf.empty','기록 없음'))+'</div>';
+    return;
+  }
+  const groups=groupConfidPatients(rows).filter(g=>!q||g.names.some(n=>n.toLowerCase().includes(q))||g.chart_no.toLowerCase().includes(q)||g.items.some(r=>String(r.body||'').toLowerCase().includes(q)));
+  $('#cfList').innerHTML=groups.length?`<div class="tblwrap"><table><tr><th>환자명</th><th>차트번호</th><th style="text-align:right">기록</th><th style="text-align:right">누적 현찰</th><th>최근 날짜</th><th></th></tr>
+  ${groups.map(g=>`<tr>
+    <td><button class="mini" style="font-weight:700" onclick="openConfidPatient('${esc(g.key)}')">${esc(g.patient_name)}</button></td>
+    <td>${esc(g.chart_no||'-')}</td>
+    <td style="text-align:right">${g.count}건</td>
+    <td style="text-align:right">${g.amountCount>0?`<b style="color:var(--ok)">₩${Number(g.totalAmount).toLocaleString('ko-KR')}</b>`:'<span class="sub">-</span>'}</td>
+    <td>${esc(g.latestDate||'-')}</td>
+    <td><button class="mini stamp" onclick="openConfidPatient('${esc(g.key)}')">열기·추가</button></td>
+  </tr>`).join('')}</table></div>`:'<div class="empty">'+esc(hubT('cf.empty','기록 없음'))+'</div>';
+}
+async function submitConfidForPatient(){
+  const main=$('#main'),msg=$('#cfPatMsg');
+  const g=groupConfidPatients(window._cfRecords||[]).find(x=>x.key===CF_PATIENT_KEY);
+  if(!g){msg.textContent='환자 정보를 찾지 못했습니다.';return;}
+  const record_date=$('#cfPatDate')?.value||null;
+  const amtVal=Number($('#cfPatAmount')?.value||0);
+  const amount=amtVal>0?Math.round(amtVal):null;
+  let body=($('#cfPatBody')?.value||'').trim();
+  if(!body&&amount)body=`현찰 ₩${amount.toLocaleString('ko-KR')}`;
+  if(!body){msg.textContent='내용 또는 현찰 금액을 입력하세요.';return;}
+  if(record_date&&!/^\d{4}-\d{2}-\d{2}$/.test(record_date)){msg.textContent='날짜(YYYY-MM-DD)를 확인하세요.';return;}
+  const {error}=await sb.from('confidential_records').insert({patient_name:g.patient_name,chart_no:g.chart_no||null,record_date,amount,body,author:ME.name,owner_only:(ME.role==='owner'&&$('#cfPatOwnerOnly')&&$('#cfPatOwnerOnly').checked)||false});
+  if(error){msg.textContent=hubT('cf.m_fail','저장 실패: {detail}',{detail:error.message});return;}
+  if(main.isConnected===false){setStatus('saved');return;}
+  setStatus('saved');await render();
 }
 async function submitConfidRecord(){
   const main=$('#main'),msg=$('#cfMsg');
-  const patient_name=$('#cfName').value.trim(),body=$('#cfBody').value.trim();
+  const patient_name=$('#cfName').value.trim();
+  const chart_no=$('#cfChart').value.trim()||null;
+  const record_date=$('#cfDate')?.value||null;
+  const amtVal=Number($('#cfAmount')?.value||0);
+  const amount=amtVal>0?Math.round(amtVal):null;
+  let body=$('#cfBody').value.trim();
+  if(!body&&amount)body=`현찰 ₩${amount.toLocaleString('ko-KR')}`;
   if(!patient_name||!body){$('#cfMsg').textContent=hubT('cf.m_missing','환자명과 내용은 필수입니다.');return;}
-  const {error}=await sb.from('confidential_records').insert({patient_name,chart_no:$('#cfChart').value.trim()||null,body,author:ME.name,owner_only:(ME.role==='owner'&&$('#cfOwnerOnly')&&$('#cfOwnerOnly').checked)||false});
+  const {error}=await sb.from('confidential_records').insert({patient_name,chart_no,record_date,amount,body,author:ME.name,owner_only:(ME.role==='owner'&&$('#cfOwnerOnly')&&$('#cfOwnerOnly').checked)||false});
   if(error){msg.textContent=hubT('cf.m_fail','저장 실패: {detail}',{detail:error.message});return;}
   if(main.isConnected===false){setStatus('saved');return;}
-  $('#cfName').value='';$('#cfChart').value='';$('#cfBody').value='';$('#cfMsg').textContent='';
+  CF_PATIENT_KEY=confidPatientKey({patient_name,chart_no});
+  $('#cfName').value='';$('#cfChart').value='';$('#cfBody').value='';if($('#cfAmount'))$('#cfAmount').value='';$('#cfMsg').textContent='';
   setStatus('saved');await render();
 }
 
