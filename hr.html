@@ -6047,11 +6047,40 @@ async function renderContract(m){
 
 /* ── AI 실제 청구액 ── */
 /* ── 방문자·광고 관제 + 의심 IP·기기 감시반 (원장 전용 · 랜딩 + 공식 홈페이지 통합) ── */
-let TRAFFIC_DAYS=7,TRAFFIC_SITE='all',TRAFFIC_HIDE_CLINIC=true,TRAFFIC_LONG_DAYS=90;
+let TRAFFIC_DAYS=7,TRAFFIC_SITE='all',TRAFFIC_HIDE_CLINIC=true,TRAFFIC_LONG_DAYS=90,TRAFFIC_MY_IP='';
 function setTrafficDays(d){TRAFFIC_DAYS=d;render();}
 function setTrafficLongDays(d){TRAFFIC_LONG_DAYS=d;render();}
 function setTrafficSite(s){TRAFFIC_SITE=s;render();}
 function toggleTrafficClinic(){TRAFFIC_HIDE_CLINIC=!TRAFFIC_HIDE_CLINIC;render();}
+async function banVisitorPermanently(ip,fp,curMemo){
+  if(ME.role!=='owner')return;
+  const cleanIp=String(ip||'').trim();
+  const cleanFp=String(fp||'').trim();
+  if(!cleanIp&&!cleanFp)return;
+  if(cleanIp&&TRAFFIC_MY_IP&&cleanIp===TRAFFIC_MY_IP){
+    alert('현재 원장님이 접속 중인 IP입니다. 실수 방지를 위해 본인 IP는 차단할 수 없습니다.');
+    return;
+  }
+  const targetDesc=[cleanIp,cleanFp&&cleanFp!=='fp_unknown'?`기기 ${cleanFp}`:''].filter(Boolean).join(' + ');
+  if(!confirm(`[영구 차단 확인]\n대상: ${targetDesc}\n\n공식 홈페이지와 상담랜딩 접속을 영구히 차단할까요? (언제든 아래 목록에서 해제 가능)`))return;
+  const rows=[];
+  const nowIso=new Date().toISOString();
+  const memo=(curMemo||'').trim()||'영구 차단';
+  if(cleanIp&&cleanIp!=='-'&&cleanIp!=='unknown')rows.push({key:'ip:'+cleanIp,label:'banned',memo,updated_at:nowIso});
+  if(cleanFp&&cleanFp!=='fp_unknown')rows.push({key:'fp:'+cleanFp,label:'banned',memo:memo+' (기기)',updated_at:nowIso});
+  if(!rows.length)return;
+  const {error}=await sb.from('visitor_ip_labels').upsert(rows,{onConflict:'key'});
+  if(error){alert('차단 저장 실패: '+error.message);return;}
+  render();
+}
+async function banManualIp(){
+  const inp=document.getElementById('manualBanIp');
+  const mInp=document.getElementById('manualBanMemo');
+  const ip=(inp?inp.value:'').trim();
+  const memo=(mInp?mInp.value:'').trim();
+  if(!ip){alert('차단할 IP 주소를 입력하세요.');return;}
+  await banVisitorPermanently(ip,'',memo||'직접 영구 차단');
+}
 async function setVisitorLabel(key,label,curMemo){
   if(ME.role!=='owner')return;
   if(!label){
@@ -6113,7 +6142,8 @@ async function renderTraffic(m){
     clinic_ignore:{text:'🏥 우리병원(제외)',color:'var(--muted)'},
     competitor:{text:'🕵️ 경쟁치과 추정',color:'#ff6b6b'},
     agency:{text:'📣 대행사 추정',color:'var(--gold)'},
-    watch:{text:'👁 주시 대상',color:'var(--warn)'}
+    watch:{text:'👁 주시 대상',color:'var(--warn)'},
+    banned:{text:'🚫 영구 차단됨',color:'#ff4d4f'}
   };
 
   const allRows=(evRes.data||[]).filter(r=>r.event_type!=='cors_check');
@@ -6247,6 +6277,7 @@ async function renderTraffic(m){
       <td>${c.sessions}회 / ${c.days.size}일<br><span class="sub">${Array.from(c.sites).join('·')}</span></td>
       <td>${c.reasons.map(r=>`<span style="display:inline-block;padding:1px 6px;margin:1px;border-radius:6px;background:rgba(255,107,107,0.14);color:#ff8f8f;font-size:11px">${esc(r)}</span>`).join('') || '<span class="sub">직접 지정</span>'}${lm?`<div style="margin-top:3px;color:${lm.color};font-weight:700;font-size:12px">${lm.text}${c.lbl.memo?' · '+esc(c.lbl.memo):''}</div>`:''}</td>
       <td style="white-space:nowrap">
+        <button class="mini" style="border-color:#ff4d4f;color:#ff7875" onclick="banVisitorPermanently('${esc(c.ipArr[0]||'').replace(/'/g,"\\'")}','${esc(c.fp||'').replace(/'/g,"\\'")}','${memoEsc}')">🚫 영구차단</button>
         <button class="mini" onclick="setVisitorLabel('${keyEsc}','competitor','${memoEsc}')">🕵️ 경쟁</button>
         <button class="mini" onclick="setVisitorLabel('${keyEsc}','clinic_ignore','${memoEsc}')">🏥 병원제외</button>
         <button class="mini" onclick="editVisitorMemo('${keyEsc}','${curL}','${memoEsc}')">✏️ 메모</button>
@@ -6275,6 +6306,7 @@ async function renderTraffic(m){
       <td>${s.maxDepth}%</td>
       <td>${flags.join(' ')}</td>
       <td style="white-space:nowrap">
+        <button class="mini" style="border-color:#ff4d4f;color:#ff7875" onclick="banVisitorPermanently('${esc(s.ip||'').replace(/'/g,"\\'")}','${esc(s.fp||'').replace(/'/g,"\\'")}','')">🚫 차단</button>
         <button class="mini" onclick="setVisitorLabel('${ipKey}','clinic_ignore','우리 병원')">🏥 제외</button>
         <button class="mini" onclick="setVisitorLabel('${ipKey}','competitor','')">🕵️ 감시</button>
       </td>
@@ -6282,6 +6314,19 @@ async function renderTraffic(m){
   }).join('');
 
   const myIp=(myIpData&&myIpData.ip)||'';
+  TRAFFIC_MY_IP=myIp;
+  const bannedList=(lblRes.data||[]).filter(x=>x.label==='banned').sort((a,b)=>String(b.updated_at||'').localeCompare(String(a.updated_at||'')));
+  const bannedRowsHtml=bannedList.map(b=>{
+    const bk=esc(b.key).replace(/'/g,"\\'");
+    const isFp=b.key.startsWith('fp:');
+    const disp=b.key.replace(/^(ip:|fp:)/,'');
+    return `<tr>
+      <td style="font-family:monospace;font-size:12.5px"><b>${esc(disp)}</b> <span class="sub">(${isFp?'기기 흔적':'IP 주소'})</span></td>
+      <td>${esc(b.memo||'영구 차단')}</td>
+      <td style="white-space:nowrap">${fmtTime(b.updated_at)}</td>
+      <td style="white-space:nowrap"><button class="mini" onclick="setVisitorLabel('${bk}','')">차단 해제</button></td>
+    </tr>`;
+  }).join('');
   const myLoc=myIpData?[myIpData.city,myIpData.country].filter(Boolean).join(', '):'';
   const myLbl=myIp?labelMap.get('ip:'+myIp):null;
   const myExcluded=myLbl&&myLbl.label==='clinic_ignore';
@@ -6329,6 +6374,7 @@ async function renderTraffic(m){
       <td style="font-size:12px">${ipHtml||'-'}${r.device_fp?`<div class="sub">기기 ${esc(r.device_fp.slice(0,11))}</div>`:''}</td>
       <td style="font-size:12px">${(Array.isArray(r.sites)?r.sites:[]).join('·')}${paths?`<div class="sub">${esc(paths)}</div>`:''}<div>${badges.join(' ')}</div>${lm?`<div style="margin-top:3px;color:${lm.color};font-weight:700;font-size:12px">${lm.text}${r.memo?' · '+esc(r.memo):''}</div>`:''}</td>
       <td style="white-space:nowrap">
+        <button class="mini" style="border-color:#ff4d4f;color:#ff7875" onclick="banVisitorPermanently('${esc(ips[0]||'').replace(/'/g,"\\'")}','${esc(r.device_fp||'').replace(/'/g,"\\'")}','${memoEsc}')">🚫 영구차단</button>
         <button class="mini" onclick="setVisitorLabel('${keyEsc}','competitor','${memoEsc}')">🕵️ 경쟁</button>
         <button class="mini" onclick="setVisitorLabel('${keyEsc}','clinic_ignore','${memoEsc}')">🏥 병원제외</button>
         <button class="mini" onclick="editVisitorMemo('${keyEsc}','${curL}','${memoEsc}')">✏️ 메모</button>
@@ -6370,6 +6416,20 @@ async function renderTraffic(m){
       <div class="stat"><div class="sub">상담 접수 / 카톡 클릭</div><div class="big" style="color:var(--ok)">${leadCnt}<span style="font-size:13px"> / ${kakaoCnt}</span></div></div>
       <div class="stat"><div class="sub">🕵️ 의심 IP·기기</div><div class="big" style="color:${suspectCnt?'#ff6b6b':'var(--muted)'}">${suspectCnt}<span style="font-size:13px"> 건</span></div></div>
     </div>
+  </div>
+  <div class="card" style="border-color:rgba(255,77,79,0.35)">
+    <div class="rowflex" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+      <h2 style="margin:0;color:#ff7875">🚫 영구 차단 목록 <span class="sub">(${bannedList.length}건 · 공식 홈·상담랜딩 즉시 영구 차단)</span></h2>
+      <div class="rowflex" style="gap:6px;flex-wrap:wrap">
+        <input id="manualBanIp" placeholder="차단할 IP 직접 입력" style="width:170px;padding:5px 8px;font-size:12px">
+        <input id="manualBanMemo" placeholder="사유 메모 (선택)" style="width:140px;padding:5px 8px;font-size:12px">
+        <button class="mini" style="border-color:#ff4d4f;color:#ff7875" onclick="banManualIp()">🚫 영구 차단 추가</button>
+      </div>
+    </div>
+    <div class="hint" style="margin-bottom:10px">여기에 등록된 IP와 기기 흔적은 아산정플란트치과 공식 홈페이지(jungplantdental.co.kr)와 상담랜딩(lp.jung-plant.com)에 영구히 접속할 수 없습니다. 필요하면 언제든 「차단 해제」를 누르면 즉시 풀립니다.</div>
+    ${bannedRowsHtml
+      ? `<div class="tblwrap"><table><thead><tr><th>차단 대상 (IP / 기기)</th><th>사유 메모</th><th>차단 시각</th><th>관리</th></tr></thead><tbody>${bannedRowsHtml}</tbody></table></div>`
+      : '<div class="empty">현재 영구 차단된 IP·기기가 없습니다. 아래 감시반이나 최근 기록에서 「🚫 영구차단」 버튼을 누르면 즉시 적용됩니다.</div>'}
   </div>
   <div class="card">
     <div class="rowflex" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
