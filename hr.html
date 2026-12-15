@@ -6047,8 +6047,9 @@ async function renderContract(m){
 
 /* ── AI 실제 청구액 ── */
 /* ── 방문자·광고 관제 + 의심 IP·기기 감시반 (원장 전용 · 랜딩 + 공식 홈페이지 통합) ── */
-let TRAFFIC_DAYS=7,TRAFFIC_SITE='all',TRAFFIC_HIDE_CLINIC=true;
+let TRAFFIC_DAYS=7,TRAFFIC_SITE='all',TRAFFIC_HIDE_CLINIC=true,TRAFFIC_LONG_DAYS=90;
 function setTrafficDays(d){TRAFFIC_DAYS=d;render();}
+function setTrafficLongDays(d){TRAFFIC_LONG_DAYS=d;render();}
 function setTrafficSite(s){TRAFFIC_SITE=s;render();}
 function toggleTrafficClinic(){TRAFFIC_HIDE_CLINIC=!TRAFFIC_HIDE_CLINIC;render();}
 async function setVisitorLabel(key,label,curMemo){
@@ -6092,10 +6093,11 @@ async function excludeCurrentClinicIp(myIp){
 async function renderTraffic(m){
   if(ME.role!=='owner'){m.innerHTML='<div class="card"><div class="empty">원장 전용 화면입니다.</div></div>';return;}
   const since=new Date(Date.now()-TRAFFIC_DAYS*86400000).toISOString();
-  const [evRes,lblRes,myIpData]=await Promise.all([
+  const [evRes,lblRes,myIpData,ltRes]=await Promise.all([
     sb.from('landing_events').select('*').gte('created_at',since).order('created_at',{ascending:false}).limit(2000),
     sb.from('visitor_ip_labels').select('*'),
-    fetch('https://lp.jung-plant.com/api/my-ip').then(r=>r.ok?r.json():null).catch(()=>null)
+    fetch('https://lp.jung-plant.com/api/my-ip').then(r=>r.ok?r.json():null).catch(()=>null),
+    sb.rpc('get_longterm_scouts',{p_days:TRAFFIC_LONG_DAYS})
   ]);
   if(evRes.error){
     m.innerHTML=`<div class="card"><h2>📡 방문자·광고 관제</h2><div class="cal-error">기록을 불러오지 못했습니다: ${esc(evRes.error.message)}</div></div>`;
@@ -6293,6 +6295,48 @@ async function renderTraffic(m){
       }</div>
     </div>`:'';
 
+  const fmtDay=iso=>{
+    const d=new Date(iso);
+    return `${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+  };
+  const fmtGap=h=>{
+    if(h===null||h===undefined)return '-';
+    const n=Number(h);
+    if(n>=24)return `평균 ${(n/24).toFixed(1)}일 간격`;
+    return `평균 ${n.toFixed(1)}시간 간격`;
+  };
+  const ltAll=(ltRes&&!ltRes.error&&Array.isArray(ltRes.data))?ltRes.data:[];
+  const ltRowsData=ltAll.filter(r=>!(TRAFFIC_HIDE_CLINIC&&r.label==='clinic_ignore'));
+  const ltRowsHtml=ltRowsData.slice(0,40).map(r=>{
+    const ips=Array.isArray(r.ips)?r.ips:[];
+    const ipHtml=ips.slice(0,3).map(x=>`<code>${esc(x)}</code>`).join('<br>')+(ips.length>3?` <span class="sub">외 ${ips.length-3}</span>`:'');
+    const regPct=r.gap_regularity!==null&&r.gap_regularity!==undefined?Math.round(Number(r.gap_regularity)*100):null;
+    const isPeriodic=regPct!==null&&regPct>=65&&r.session_count>=3;
+    const lm=r.label&&lblMeta[r.label]?lblMeta[r.label]:null;
+    const keyEsc=esc(r.primary_key||r.cluster_key).replace(/'/g,"\\'");
+    const memoEsc=esc(r.memo||'').replace(/'/g,"\\'");
+    const curL=r.label||'';
+    const paths=(Array.isArray(r.top_paths)?r.top_paths:[]).slice(0,3).join(', ');
+    const badges=[];
+    if(isPeriodic)badges.push(`<span style="display:inline-block;padding:1px 6px;margin:1px;border-radius:6px;background:rgba(255,107,107,0.2);color:#ff8f8f;font-size:11px;font-weight:700">⏱️ 주기적 정찰 (${regPct}%)</span>`);
+    if(r.distinct_weeks>=2&&r.lead_cnt===0&&r.kakao_cnt===0)badges.push(`<span style="display:inline-block;padding:1px 6px;margin:1px;border-radius:6px;background:rgba(227,179,65,0.18);color:var(--gold);font-size:11px">📅 ${r.distinct_weeks}주 연속 무문의</span>`);
+    if(ips.length>=2)badges.push(`<span style="display:inline-block;padding:1px 6px;margin:1px;border-radius:6px;background:rgba(111,178,255,0.16);color:#8ec5ff;font-size:11px">📱 IP ${ips.length}개 변경</span>`);
+    if(r.price_views>=2)badges.push(`<span style="display:inline-block;padding:1px 6px;margin:1px;border-radius:6px;background:rgba(255,165,0,0.16);color:var(--warn);font-size:11px">💰 가격표 ${r.price_views}회</span>`);
+    if(r.lead_cnt>0||r.kakao_cnt>0)badges.push(`<span style="color:var(--ok);font-size:11px">상담 ${r.lead_cnt} · 카톡 ${r.kakao_cnt}</span>`);
+    return `<tr>
+      <td style="white-space:nowrap"><b>${fmtDay(r.first_seen)} ~ ${fmtDay(r.last_seen)}</b><div class="sub">총 ${Number(r.span_days||0).toFixed(0)}일간</div></td>
+      <td style="white-space:nowrap"><b>${r.distinct_weeks}주 / ${r.distinct_days}일</b> (${r.session_count}회)<div class="sub">${fmtGap(r.avg_gap_hours)}</div></td>
+      <td style="font-size:12px">${ipHtml||'-'}${r.device_fp?`<div class="sub">기기 ${esc(r.device_fp.slice(0,11))}</div>`:''}</td>
+      <td style="font-size:12px">${(Array.isArray(r.sites)?r.sites:[]).join('·')}${paths?`<div class="sub">${esc(paths)}</div>`:''}<div>${badges.join(' ')}</div>${lm?`<div style="margin-top:3px;color:${lm.color};font-weight:700;font-size:12px">${lm.text}${r.memo?' · '+esc(r.memo):''}</div>`:''}</td>
+      <td style="white-space:nowrap">
+        <button class="mini" onclick="setVisitorLabel('${keyEsc}','competitor','${memoEsc}')">🕵️ 경쟁</button>
+        <button class="mini" onclick="setVisitorLabel('${keyEsc}','clinic_ignore','${memoEsc}')">🏥 병원제외</button>
+        <button class="mini" onclick="editVisitorMemo('${keyEsc}','${curL}','${memoEsc}')">✏️ 메모</button>
+        ${r.label?`<button class="mini" onclick="setVisitorLabel('${keyEsc}','')">해제</button>`:''}
+      </td>
+    </tr>`;
+  }).join('');
+
   m.innerHTML=`
   <div class="card">
     <div class="rowflex" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
@@ -6329,7 +6373,21 @@ async function renderTraffic(m){
   </div>
   <div class="card">
     <div class="rowflex" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
-      <h2 style="margin:0">🕵️ 의심 IP·기기 감시반 <span class="sub">(동일 기기 IP 변경 묶기 포함)</span></h2>
+      <h2 style="margin:0">🔭 장기·주기 정찰 추적 <span class="sub">(서버 전체 누적 집계 · 즐겨찾기/주기적 감시자 포착)</span></h2>
+      <div class="rowflex" style="gap:6px">
+        <button class="mini ${TRAFFIC_LONG_DAYS===90?'stamp':''}" onclick="setTrafficLongDays(90)">최근 90일</button>
+        <button class="mini ${TRAFFIC_LONG_DAYS===180?'stamp':''}" onclick="setTrafficLongDays(180)">6개월</button>
+        <button class="mini ${TRAFFIC_LONG_DAYS===365?'stamp':''}" onclick="setTrafficLongDays(365)">1년</button>
+      </div>
+    </div>
+    <div class="hint" style="margin-bottom:10px">며칠·몇 주에 걸쳐 우리 홈페이지나 랜딩을 주기적으로 들락날락하는 사람을 서버 전체 기록에서 끝까지 묶어 보여줍니다. 일정한 간격으로 반복 방문하면 「⏱️ 주기적 정찰」 배지가 자동 표시됩니다.</div>
+    ${ltRowsHtml
+      ? `<div class="tblwrap"><table><thead><tr><th>추적 기간</th><th>방문 주·일수 / 간격</th><th>IP / 기기 흔적</th><th>열람 사이트 · 패턴 / 딱지</th><th>관리</th></tr></thead><tbody>${ltRowsHtml}</tbody></table></div>`
+      : '<div class="empty">아직 2회 이상 반복 방문한 외부 기록이 없습니다. 오늘부터 데이터가 쌓이면 몇 주에 걸친 주기적 방문자가 여기에 자동으로 올라옵니다.</div>'}
+  </div>
+  <div class="card">
+    <div class="rowflex" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+      <h2 style="margin:0">🕵️ 단기 의심 IP·기기 감시반 <span class="sub">(선택 기간 기준)</span></h2>
       <button class="mini" onclick="copyFixedSuspectIps('${esc(fixedSuspectIps.join(','))}')">📋 고정 의심 IP 복사 (${fixedSuspectIps.length})</button>
     </div>
     <div class="hint" style="margin-bottom:10px">무문의 반복 접속(3일+/5회+)·광고 단기이탈·가격표 집중·동일 기기 IP 변경을 자동 점수화합니다. 우리 병원 IP는 「🏥 병원제외」를 눌러 빼 두세요.</div>
