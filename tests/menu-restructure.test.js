@@ -25,7 +25,7 @@ const BOARD = [
   /* 직원AI도우미 1단계(2026-09-29, 원장 승인): 허브 전체 도구라 홈 옆 최상위 탭으로 둔다. */
   { kind: 'tab', key: 'ai', label: '🤖 AI 도우미', children: [] },
   { kind: 'group', key: 'g-work', label: '🕘 근무', children: [['sched', '근무표'], ['calendar', '📅 캘린더'], ['att', '출퇴근']] },
-  { kind: 'group', key: 'g-owner', label: '🔒 원장 전용', children: [['owner', '🛡️ 계정·권한 관리'], ['aicost', '💰 AI비용'], ['pay', '💰 급여'], ['actlog', '👁 사용 기록']] },
+  { kind: 'group', key: 'g-owner', label: '🔒 원장 전용', children: [['owner', '🛡️ 계정·권한 관리'], ['traffic', '📡 방문자 관제'], ['aicost', '💰 AI비용'], ['pay', '💰 급여'], ['actlog', '👁 사용 기록']] },
   { kind: 'group', key: 'g-care', label: '🩺 환자관리·진료', children: [['confid', '진료기록'], ['workdocs', '📚 업무자료'], ['inbox', '📥 문의함'], ['consult', '🗂 상담일지']] },
   /* 2026-10-08(원장 승인): 첫 화면 도구 카드를 허브 안 「🧰 도구」 탭으로 옮김 — 업무자료 옆 단독 탭. */
   { kind: 'tab', key: 'tools', label: '🧰 도구', children: [] },
@@ -38,7 +38,7 @@ const ALL = ['staff', 'manager', 'chief', 'owner'];
 const TAB_ROLE_RULES = {
   home: ALL, ai: ALL, att: ALL, deposit: ALL, sched: ALL, leave: ALL, appr: ALL, notice: ALL,
   workdocs: ALL, tools: ALL, calendar: ALL, suggestions: ALL, onbo: ALL, confid: ALL, contract: ALL,
-  pay: ['owner'], aicost: ['owner'], actlog: ['owner'], owner: ['owner'],
+  pay: ['owner'], aicost: ['owner'], actlog: ['owner'], traffic: ['owner'], owner: ['owner'],
   /* 원장 승인 2026-09-23(노션 댓글 "승인한다."): 통합 문의함을 메뉴로 꿄내면서
      상담일지도 같은 묶음에 올렸다. 권한은 consultationCanAccess(manager·owner) 그대로다. */
   inbox: ['staff', 'manager', 'chief', 'owner'], consult: ['manager', 'chief', 'owner']
@@ -87,7 +87,7 @@ test('① 묶음·소속·순서가 조직도 보드(정정 2건 반영)와 같�
     BOARD.map(e => [e.kind, e.key, e.children.map(c => c[0])]));
   // 정정 ①: 근무 묶음은 최상위이며 원장 전용 안에 없다.
   assert.equal(ctx.MENU.findIndex(e => e.key === 'g-work') >= 0, true);
-  assert.deepEqual(plain(ctx.MENU.find(e => e.key === 'g-owner').children), ['owner', 'aicost', 'pay', 'actlog']);
+  assert.deepEqual(plain(ctx.MENU.find(e => e.key === 'g-owner').children), ['owner', 'traffic', 'aicost', 'pay', 'actlog']);
   // 정정 ②: 커뮤니티 묶음은 메뉴에 없고, 비워 둔 자리라는 것만 주석으로 남는다.
   assert.equal(ctx.MENU.some(e => String(e.label || '').includes('커뮤니티')), false);
   assert.match(hr, /커뮤니티.*묶음은 원장 지시로 비워 둔 자리/);

@@ -287,7 +287,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
 .ledger-table td{white-space:normal;overflow-wrap:anywhere}
 @media(max-width:600px){.ledger-table table,.ledger-table tbody,.ledger-table tr,.ledger-table td{display:block;width:100%;box-sizing:border-box}.ledger-table thead{display:none}.ledger-table tr{border-bottom:1px solid var(--line);padding:8px 0}.ledger-table td{display:grid;grid-template-columns:100px minmax(0,1fr);gap:8px;padding:4px 0;border:0}.ledger-table td:before{content:attr(data-label);font-weight:600}.ledger-table pre,.ledger-table details{min-width:0}.ledger-edit label{flex-basis:100%}}
 </style>
-</head>
+<style id="link-hl-v1">a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card){color:#450606;background:#a08e4a;border-bottom:2px solid #991b1b;padding:1px 5px;border-radius:4px;font-weight:700;text-decoration:none}a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card):hover{background:#a39252;color:#3b0505}@media print{a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card){color:#991b1b;background:#f3e5ab;border-bottom:1.5px solid #b91c1c;padding:0 4px;border-radius:3px}}</style></head>
 <body>
 
 <!-- 로그인 -->
@@ -972,6 +972,7 @@ const TABS=[
   {key:'pay',   label:'💰 급여',   roles:['owner']},
   {key:'aicost',label:'💰 AI비용',roles:['owner']},
   {key:'actlog',label:'👁 사용 기록',roles:['owner']},
+  {key:'traffic',label:'📡 방문자 관제',roles:['owner']},
   {key:'owner', label:'🛡️ 계정·권한 관리',roles:['owner']},
 ];
 /* ── 메뉴 묶음 (조직도 보드 hr.json 정본 · 2026-09-23) ──
@@ -984,7 +985,7 @@ const MENU=[
   {kind:'tab',  key:'home',                                children:['notice','suggestions']},
   {kind:'tab',  key:'ai',                                   children:[]},
   {kind:'group',key:'g-work',  label:'🕘 근무',            children:['sched','calendar','att']},
-  {kind:'group',key:'g-owner', label:'🔒 원장 전용',        children:['owner','aicost','pay','actlog']},
+  {kind:'group',key:'g-owner', label:'🔒 원장 전용',        children:['owner','traffic','aicost','pay','actlog']},
   {kind:'group',key:'g-care',  label:'🩺 환자관리·진료',    children:['confid','workdocs','inbox','consult']},
   {kind:'tab',  key:'tools',                               children:[]},
   {kind:'group',key:'g-docs',  label:'🏖 연차·결재·서류',   children:['contract','onbo','appr','leave']},
@@ -1153,6 +1154,7 @@ async function render(){
     else if(TAB==='contract')await renderContract(m);
     else if(TAB==='pay')await renderPay(m);
     else if(TAB==='aicost')await renderAicost(m);
+    else if(TAB==='traffic')await renderTraffic(m);
     else if(TAB==='ledger')await CardLedgerUi.render(m,{sb,me:ME,fetchAll:billingFetchAll,isActive:()=>TAB==='ledger'&&ME.role==='owner'});
     else if(TAB==='ownerboards')await renderOwnerBoards(m);
     else if(TAB==='actlog'){if(window.HubActivity)await window.HubActivity.render(m,{sb,me:ME,profiles:PROFILES});}
@@ -6044,6 +6046,142 @@ async function renderContract(m){
 }
 
 /* ── AI 실제 청구액 ── */
+/* ── 방문자·광고 관제 (원장 전용 · 랜딩 + 공식 홈페이지 통합) ── */
+let TRAFFIC_DAYS=7,TRAFFIC_SITE='all';
+function setTrafficDays(d){TRAFFIC_DAYS=d;render();}
+function setTrafficSite(s){TRAFFIC_SITE=s;render();}
+async function renderTraffic(m){
+  if(ME.role!=='owner'){m.innerHTML='<div class="card"><div class="empty">원장 전용 화면입니다.</div></div>';return;}
+  const since=new Date(Date.now()-TRAFFIC_DAYS*86400000).toISOString();
+  const {data:rows,error}=await sb.from('landing_events').select('*').gte('created_at',since).order('created_at',{ascending:false}).limit(1500);
+  if(error){
+    m.innerHTML=`<div class="card"><h2>📡 방문자·광고 관제</h2><div class="cal-error">기록을 불러오지 못했습니다: ${esc(error.message)}</div></div>`;
+    return;
+  }
+  const allRows=(rows||[]).filter(r=>r.event_type!=='cors_check');
+  const normSite=r=>{
+    const ad=String(r.ad||'').toLowerCase();
+    const dSite=String((r.detail&&r.detail.site)||'').toLowerCase();
+    if(ad==='homepage'||dSite==='homepage')return 'homepage';
+    if(ad==='ortho')return 'ortho';
+    return 'implant';
+  };
+  const siteName=s=>s==='homepage'?'공식 홈':s==='ortho'?'교정 광고':'임플란트 광고';
+  const filtered=TRAFFIC_SITE==='all'?allRows:allRows.filter(r=>normSite(r)===TRAFFIC_SITE);
+
+  const sessMap=new Map();
+  filtered.forEach(r=>{
+    const sid=r.session_id||('row_'+r.id);
+    const s=sessMap.get(sid)||{
+      sid, site:normSite(r), ip:r.ip||'-', city:r.city||'', country:r.country||'',
+      visitCount:r.visit_count||1, maxStay:0, maxDepth:0, human:false,
+      kakao:false, lead:false, formStep:'', suspect:false, firstAt:r.created_at, lastAt:r.created_at
+    };
+    if(r.created_at>s.lastAt)s.lastAt=r.created_at;
+    if(r.created_at<s.firstAt)s.firstAt=r.created_at;
+    if((r.stay_sec||0)>s.maxStay)s.maxStay=r.stay_sec||0;
+    const dep=Number((r.detail&&(r.detail.depth??r.detail.max_depth))||0);
+    if(dep>s.maxDepth)s.maxDepth=dep;
+    if(r.human_active)s.human=true;
+    if(r.event_type==='kakao_click')s.kakao=true;
+    if(r.event_type==='lead_submit')s.lead=true;
+    if(r.event_type==='form_input'&&!s.lead)s.formStep='입력중이탈';
+    if(r.detail&&r.detail.suspect_bounce)s.suspect=true;
+    if(r.detail&&r.detail.last_form_step&&r.detail.last_form_step!=='none'&&!s.lead)s.formStep='입력중이탈';
+    sessMap.set(sid,s);
+  });
+
+  const sessions=Array.from(sessMap.values()).sort((a,b)=>b.lastAt.localeCompare(a.lastAt));
+  const ipCounts={};
+  sessions.forEach(s=>{if(s.ip&&s.ip!=='-'&&s.ip!=='unknown')ipCounts[s.ip]=(ipCounts[s.ip]||0)+1;});
+  sessions.forEach(s=>{if((ipCounts[s.ip]||0)>=5&&!s.lead)s.suspect=true;});
+
+  const totalSess=sessions.length;
+  const avgStay=totalSess?Math.round(sessions.reduce((a,s)=>a+s.maxStay,0)/totalSess):0;
+  const scroll50=totalSess?Math.round(sessions.filter(s=>s.maxDepth>=50).length*100/totalSess):0;
+  const kakaoCnt=sessions.filter(s=>s.kakao).length;
+  const leadCnt=sessions.filter(s=>s.lead).length;
+  const suspectCnt=sessions.filter(s=>s.suspect).length;
+
+  const chKeys=['implant','ortho','homepage'];
+  const chRows=chKeys.map(k=>{
+    const list=sessions.filter(s=>s.site===k);
+    const n=list.length;
+    const avg=n?Math.round(list.reduce((a,s)=>a+s.maxStay,0)/n):0;
+    const kk=list.filter(s=>s.kakao).length;
+    const ld=list.filter(s=>s.lead).length;
+    const sp=list.filter(s=>s.suspect).length;
+    return `<tr><td><b>${siteName(k)}</b></td><td>${n}명</td><td>${avg}초</td><td>${kk}건</td><td><b>${ld}건</b></td><td style="color:${sp?'var(--warn)':'var(--muted)'}">${sp}건</td></tr>`;
+  }).join('');
+
+  const fmtTime=iso=>{
+    const d=new Date(iso);
+    const mm=String(d.getMonth()+1).padStart(2,'0'),dd=String(d.getDate()).padStart(2,'0');
+    const hh=String(d.getHours()).padStart(2,'0'),mi=String(d.getMinutes()).padStart(2,'0');
+    return `${mm}-${dd} ${hh}:${mi}`;
+  };
+
+  const recentRows=sessions.slice(0,50).map(s=>{
+    const flags=[];
+    if(s.lead)flags.push('<span style="color:var(--ok);font-weight:700">📞 예약접수</span>');
+    if(s.kakao)flags.push('<span style="color:var(--gold);font-weight:700">💬 카톡클릭</span>');
+    if(s.formStep&&!s.lead)flags.push('<span style="color:var(--warn)">✏️ 입력중이탈</span>');
+    if(s.suspect)flags.push('<span style="color:#ff6b6b;font-weight:700">⚠️ 의심접속</span>');
+    if(!flags.length)flags.push(s.human?'<span class="sub">정상열람</span>':'<span class="sub">단순진입</span>');
+    const loc=[s.city,s.country].filter(Boolean).join(', ');
+    return `<tr>
+      <td style="white-space:nowrap">${fmtTime(s.lastAt)}</td>
+      <td style="white-space:nowrap">${siteName(s.site)}</td>
+      <td style="font-family:monospace;font-size:12px">${esc(s.ip)}${loc?` <span class="sub">(${esc(loc)})</span>`:''}</td>
+      <td>${s.visitCount}회</td>
+      <td>${s.maxStay}초</td>
+      <td>${s.maxDepth}%</td>
+      <td>${flags.join(' ')}</td>
+    </tr>`;
+  }).join('');
+
+  m.innerHTML=`
+  <div class="card">
+    <div class="rowflex" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
+      <h2 style="margin:0">📡 방문자·광고 관제 <span class="sub">(원장 전용)</span></h2>
+      <button class="mini" onclick="render()">🔄 새로고침</button>
+    </div>
+    <div class="hint" style="margin-bottom:12px">프리미엄 상담랜딩(lp.jung-plant.com)과 공식 홈페이지(jungplantdental.co.kr)의 실시간 접속·행동 기록입니다. 화면 녹화 영상은 아래 바로가기 버튼으로 즉시 열 수 있습니다.</div>
+    <div class="rowflex" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">
+      <a class="mini stamp" href="https://clarity.microsoft.com/projects/view/ztdr9m0tp8/dashboard" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 랜딩 녹화·히트맵 (Clarity)</a>
+      <a class="mini stamp" href="https://clarity.microsoft.com/projects/view/ztdrdbe1m8/dashboard" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 홈페이지 녹화·히트맵 (Clarity)</a>
+      <a class="mini" href="https://analytics.google.com/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">📊 구글 애널리틱스</a>
+      <a class="mini" href="https://analytics.naver.com/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🟢 네이버 애널리틱스</a>
+    </div>
+    <div class="rowflex" style="flex-wrap:wrap;gap:6px;margin-bottom:14px">
+      <button class="mini ${TRAFFIC_DAYS===1?'stamp':''}" onclick="setTrafficDays(1)">오늘(24시간)</button>
+      <button class="mini ${TRAFFIC_DAYS===7?'stamp':''}" onclick="setTrafficDays(7)">최근 7일</button>
+      <button class="mini ${TRAFFIC_DAYS===30?'stamp':''}" onclick="setTrafficDays(30)">최근 30일</button>
+      <span style="margin:0 4px;color:var(--line)">|</span>
+      <button class="mini ${TRAFFIC_SITE==='all'?'stamp':''}" onclick="setTrafficSite('all')">전체</button>
+      <button class="mini ${TRAFFIC_SITE==='implant'?'stamp':''}" onclick="setTrafficSite('implant')">임플란트 광고</button>
+      <button class="mini ${TRAFFIC_SITE==='ortho'?'stamp':''}" onclick="setTrafficSite('ortho')">교정 광고</button>
+      <button class="mini ${TRAFFIC_SITE==='homepage'?'stamp':''}" onclick="setTrafficSite('homepage')">공식 홈</button>
+    </div>
+    <div class="rowflex">
+      <div class="stat"><div class="sub">방문 세션</div><div class="big">${totalSess}<span style="font-size:13px"> 건</span></div></div>
+      <div class="stat"><div class="sub">평균 체류 / 스크롤 50%+</div><div class="big">${avgStay}<span style="font-size:13px">초</span> <span class="sub" style="font-size:13px">(${scroll50}%)</span></div></div>
+      <div class="stat"><div class="sub">상담 접수 / 카톡 클릭</div><div class="big" style="color:var(--ok)">${leadCnt}<span style="font-size:13px"> / ${kakaoCnt}</span></div></div>
+      <div class="stat"><div class="sub">부정클릭 의심</div><div class="big" style="color:${suspectCnt?'#ff6b6b':'var(--muted)'}">${suspectCnt}<span style="font-size:13px"> 건</span></div></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>채널별 요약</h2>
+    <div class="tblwrap"><table><thead><tr><th>구분</th><th>방문</th><th>평균 체류</th><th>카톡 클릭</th><th>상담 접수</th><th>의심 접속</th></tr></thead><tbody>${chRows}</tbody></table></div>
+  </div>
+  <div class="card">
+    <h2>최근 방문자 IP·행동 기록 <span class="sub">(최신 50건)</span></h2>
+    ${recentRows
+      ? `<div class="tblwrap"><table><thead><tr><th>시각</th><th>구분</th><th>접속 IP (지역)</th><th>재방문</th><th>체류</th><th>스크롤</th><th>행동 상태</th></tr></thead><tbody>${recentRows}</tbody></table></div>`
+      : '<div class="empty">선택한 기간에 기록된 방문자가 없습니다.</div>'}
+  </div>`;
+}
+
 /* aicost-platform:test-start */
 const AICOST_PLATFORMS=['Claude','Codex(OpenAI)','Kimi','DeepSeek','StepFun','기타'];
 /* 자동감지 이벤트의 platform 글자를 목록 값과 대소문자·앞뒤 공백 무시로 맞춘다. 목록에 없는 이름(빈 값 포함)은 '기타'로 모은다. */
