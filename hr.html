@@ -475,7 +475,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
 <script src="hub-updates.js?v=2026120701"></script>
 <script src="hub-help.js?v=2026112701"></script>
 <script src="hub-shell.js?v=2026120801"></script>
-<script src="hub-texts.js?v=2026120801"></script>
+<script src="hub-texts.js?v=2026121601"></script>
 <script src="hub-activity.js?v=2026101110"></script>
 <script src="security-pledge.js?v=20261003p9d"></script>
 <script src="wage-hourly.js?v=2026101110"></script>
@@ -972,7 +972,7 @@ const TABS=[
   {key:'pay',   label:'💰 급여',   roles:['owner']},
   {key:'aicost',label:'💰 AI비용',roles:['owner']},
   {key:'actlog',label:'👁 사용 기록',roles:['owner']},
-  {key:'traffic',label:'📡 방문자 관제',roles:['owner']},
+  {key:'traffic',label:'📡 방문자 관제',roles:['owner','manager']},
   {key:'owner', label:'🛡️ 계정·권한 관리',roles:['owner']},
 ];
 /* ── 메뉴 묶음 (조직도 보드 hr.json 정본 · 2026-09-23) ──
@@ -1009,7 +1009,8 @@ function tabVisible(t){if(ME.role==='deputy')return t.key==='contract';if(t.key=
     :(()=>{const ov=(TAB_OVERRIDES[ME.id]||{})[t.key],base=(TAB_ROLES[t.key]||t.roles).includes(ME.role),shown=ov===true?true:ov===false?false:base;return t.key!=='owner'&&t.key!=='ownerboards'&&t.key!=='actlog'&&shown&&(!t.needsConfid||ME.confidAccess);})();}
 function visibleTabKeys(){return new Set(TABS.filter(tabVisible).filter(t=>!['hubset','ledger'].includes(t.key)||ME.role==='owner').filter(t=>t.key!=='tools'||typeof toolsAnyVisible!=='function'||toolsAnyVisible(ME.role)).map(t=>t.key));} /* ⚙️ 허브 설정은 원장에게만 — 탭 노출 설정·사람별 예외로 열어 줘도 직원에게 안 보인다 */
 function tabLabel(k){if(k==='tools')return typeof hubText==='function'?hubText('tools.tab','🧰 도구'):'🧰 도구';if(k==='actlog')return typeof hubText==='function'?hubText('actlog.title','👁 사용 기록'):'👁 사용 기록';if(k==='aicost'&&ME.role==='manager')return typeof hubText==='function'?hubText('mkt.title','📣 마케팅비'):'📣 마케팅비';const t=TABS.find(x=>x.key===k);return t?(typeof hubText==='function'?hubText('tab.'+k,t.label):t.label):k;}
-function menuGroupLabel(e){if(e.key==='g-owner'&&ME.role==='manager')return typeof hubText==='function'?hubText('mkt.title','📣 마케팅비'):'📣 마케팅비';return typeof hubText==='function'?hubText('menu.'+String(e.key).replace(/-/g,'_'),e.label):e.label;}
+function menuGroupLabel(e){if(e.key==='g-owner'&&ME.role==='manager'&&typeof visibleTabKeys==='function'&&!visibleTabKeys().has('aicost'))return typeof hubText==='function'?hubText('tab.traffic','📡 방문자 관제'):'📡 방문자 관제'; /* 마케팅비가 꺼진 매니저는 관제만 보임 */
+  if(e.key==='g-owner'&&ME.role==='manager')return typeof hubText==='function'?hubText('mkt.title','📣 마케팅비'):'📣 마케팅비';return typeof hubText==='function'?hubText('menu.'+String(e.key).replace(/-/g,'_'),e.label):e.label;}
 function menuChildKeys(e,vis){return e.children.filter(k=>vis.has(k));}
 function menuEntryVisible(e,vis){return e.kind==='group'?menuChildKeys(e,vis).length>0:vis.has(e.key);}
 function menuEntryOf(k){return MENU.find(e=>e.key===k)||MENU.find(e=>e.children.includes(k))||null;}
@@ -6054,6 +6055,8 @@ function setTrafficDays(d){TRAFFIC_DAYS=d;render();}
 function setTrafficLongDays(d){TRAFFIC_LONG_DAYS=d;render();}
 function setTrafficSite(s){TRAFFIC_SITE=s;render();}
 function toggleTrafficClinic(){TRAFFIC_HIDE_CLINIC=!TRAFFIC_HIDE_CLINIC;render();}
+/* 방문자 관제: 원장·매니저가 봄(원장 12-16). 딱지·메모·병원제외는 둘 다, 영구 차단·차단 해제는 원장만(DB 규칙도 같음) */
+function trafficCanView(){return ['owner','manager'].includes(ME.role);}
 async function banVisitorPermanently(ip,fp,curMemo){
   if(ME.role!=='owner')return;
   const cleanIp=String(ip||'').trim();
@@ -6086,7 +6089,8 @@ async function banManualIp(){
 /* IPv6는 접속할 때마다 뒤쪽 주소가 바뀌므로(개인정보 보호 주소) 앞 4덩어리(/64)로 같은 집·같은 병원을 알아봄. 줄여 쓴 주소라 앞 4덩어리가 확실하지 않으면 빈 값 */
 function visitorNet6(ip){const t=String(ip||'').toLowerCase();if(!t.includes(':'))return '';const p=t.split(':');if(p.length<5||p.slice(0,4).some(x=>!x))return '';return p.slice(0,4).join(':');}
 async function setVisitorLabel(key,label,curMemo){
-  if(ME.role!=='owner')return;
+  if(!trafficCanView())return;
+  if(ME.role!=='owner'&&label==='banned')return;
   if(!label){
     await sb.from('visitor_ip_labels').delete().eq('key',key);
     render();return;
@@ -6099,7 +6103,7 @@ async function setVisitorLabel(key,label,curMemo){
   render();
 }
 async function editVisitorMemo(key,curLabel,curMemo){
-  if(ME.role!=='owner')return;
+  if(!trafficCanView())return;
   const next=prompt('메모를 입력하세요 (예: 우리 병원 와이파이, 경쟁치과 추정 등)',curMemo||'');
   if(next===null)return;
   await setVisitorLabel(key,curLabel||'watch',next.trim());
@@ -6110,7 +6114,7 @@ function copyFixedSuspectIps(ipsCsv){
   navigator.clipboard.writeText(txt).then(()=>alert('2일+ 반복 의심 IP '+txt.split('\n').length+'건을 복사했습니다.\n네이버·구글 광고 제외 IP에 붙여넣기 하세요.')).catch(()=>prompt('아래 IP를 복사하세요:',txt));
 }
 async function excludeCurrentClinicIp(myIp){
-  if(ME.role!=='owner'||!myIp)return;
+  if(!trafficCanView()||!myIp)return;
   const memo=prompt('어디에서 접속 중인가요? (예: 병원 데스크 PC, 병원 와이파이, 원장님 폰)', '우리 병원(자동등록)');
   if(memo===null)return;
   const rows=[{key:'ip:'+myIp,label:'clinic_ignore',memo:memo.trim()||'우리 병원',updated_at:new Date().toISOString()}];
@@ -6128,7 +6132,7 @@ async function excludeCurrentClinicIp(myIp){
   render();
 }
 async function renderTraffic(m){
-  if(ME.role!=='owner'){m.innerHTML='<div class="card"><div class="empty">원장 전용 화면입니다.</div></div>';return;}
+  if(!trafficCanView()){m.innerHTML='<div class="card"><div class="empty">원장·매니저 전용 화면입니다.</div></div>';return;}
   const since=new Date(Date.now()-TRAFFIC_DAYS*86400000).toISOString();
   const [evRes,lblRes,myIpData,ltRes]=await Promise.all([
     sb.from('landing_events').select('*').gte('created_at',since).order('created_at',{ascending:false}).limit(2000),
@@ -6474,6 +6478,7 @@ async function renderTraffic(m){
       ? `<div class="tblwrap"><table><thead><tr><th>시각</th><th>구분</th><th>접속 IP (지역·기기)</th><th>재방문</th><th>체류</th><th>스크롤</th><th>행동 상태</th><th>빠른 딱지</th></tr></thead><tbody>${recentRows}</tbody></table></div>`
       : '<div class="empty">선택한 기간에 기록된 방문자가 없습니다.</div>'}
   </div>`;
+  if(ME.role!=='owner')m.querySelectorAll('[onclick^="banVisitorPermanently"],[onclick^="banManualIp"],#manualBanIp,#manualBanMemo,[onclick$="\',\'\')"]').forEach(el=>{if(el.matches('[onclick$="\',\'\')"]')&&!/차단 해제/.test(el.textContent))return;el.remove();}); /* 매니저 화면: 영구 차단·차단 해제 단추 숨김 */
 }
 
 /* aicost-platform:test-start */
@@ -7829,6 +7834,12 @@ boot();
 setInterval(loadSteps,1500);
 </script>
 <script src="ai-assistants.js?v=2026101110"></script>
+<script>/* 새 버전 알림(원장 12-16): 허브를 켜 둔 채 쓰는 직원 화면이 옛 판에 머물지 않게, 5분마다·화면으로 돌아올 때 hr.html 판 표시(ETag·Last-Modified)를 비교해 바뀌면 새로고침 띠를 띄움. 입력 중 글이 날아가지 않게 자동 새로고침은 하지 않음 */
+(function(){var base=null,shown=false;function sig(){return fetch(location.pathname,{method:'HEAD',cache:'no-store'}).then(function(r){return r.ok?(r.headers.get('etag')||r.headers.get('last-modified')||''):'';}).catch(function(){return '';});}
+function t(k,d){return typeof hubText==='function'?hubText(k,d):d;}
+function show(){if(shown)return;shown=true;var b=document.createElement('div');b.id='hubNewVersionBar';b.setAttribute('role','status');b.style.cssText='position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9999;background:#1f6f5c;color:#fff;padding:10px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.35);display:flex;gap:10px;align-items:center;font-size:14px';var s=document.createElement('span');s.textContent=t('update.new_version','허브가 새로 바뀌었습니다. 새로고침하면 바뀐 화면이 보입니다.');var btn=document.createElement('button');btn.className='mini';btn.textContent=t('update.reload','새로고침');btn.onclick=function(){location.reload();};b.appendChild(s);b.appendChild(btn);document.body.appendChild(b);}
+function check(){sig().then(function(v){if(!v)return;if(base===null){base=v;return;}if(v!==base)show();});}
+window.addEventListener('load',check);setInterval(check,300000);document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')check();});})();</script>
 <script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});}</script>
 </body>
 </html>

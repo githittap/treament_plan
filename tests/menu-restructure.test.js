@@ -38,7 +38,7 @@ const ALL = ['staff', 'manager', 'chief', 'owner'];
 const TAB_ROLE_RULES = {
   home: ALL, ai: ALL, att: ALL, deposit: ALL, sched: ALL, leave: ALL, appr: ALL, notice: ALL,
   workdocs: ALL, tools: ALL, calendar: ALL, suggestions: ALL, onbo: ALL, confid: ALL, contract: ALL,
-  pay: ['owner'], aicost: ['owner'], actlog: ['owner'], traffic: ['owner'], owner: ['owner'],
+  pay: ['owner'], aicost: ['owner'], actlog: ['owner'], traffic: ['owner', 'manager'], owner: ['owner'],
   /* 원장 승인 2026-09-23(노션 댓글 "승인한다."): 통합 문의함을 메뉴로 꿄내면서
      상담일지도 같은 묶음에 올렸다. 권한은 consultationCanAccess(manager·owner) 그대로다. */
   inbox: ['staff', 'manager', 'chief', 'owner'], consult: ['manager', 'chief', 'owner']

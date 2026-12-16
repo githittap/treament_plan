@@ -141,6 +141,8 @@ function hubTextDefsTools(add){
   const S='🧰 도구';
   add('tools.tab',S,'허브 맨 위 메뉴 — 「🧰 도구」 탭 이름','🧰 도구');
   add('tools.title',S,'도구 탭 화면 맨 위 큰 제목','🧰 도구');
+  add('update.new_version',S,'(새 버전 알림) 허브를 켜 둔 사이 허브가 새로 바뀌면 화면 아래에 뜨는 안내 띠 글','허브가 새로 바뀌었습니다. 새로고침하면 바뀐 화면이 보입니다.');
+  add('update.reload',S,'(새 버전 알림) 새 버전 안내 띠의 단추 이름','새로고침');
   add('tools.empty',S,'도구 탭에 내가 볼 수 있는 카드가 하나도 없을 때 뜨는 글','볼 수 있는 도구가 없습니다.');
   HUB_TOOL_GROUPS.forEach(function(g){add('tools.group.'+g[0],S,'도구 카드 묶음 소제목 — 「'+g[1]+'」',g[1]);});
   add('tools.open',S,'도구 카드 아래 「열기」 단추 글','열기');
