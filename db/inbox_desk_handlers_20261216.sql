@@ -9,21 +9,7 @@ insert into public.app_settings(key,value,label) values
  ('inbox.handler_ids','','통합 문의함 처리 버튼을 쓸 직원 user_id(쉼표 구분, 데스크 부서는 자동 포함)')
 on conflict(key) do nothing;
 
--- 처음 한 번만: 유혜민·전채연·임은숙·매림(Bakirova) 계정을 이름으로 찾아 채운다. 같은 이름이 둘이면 그 이름은 건너뛴다.
-do $$
-declare v_ids text;
-begin
-  select string_agg(distinct x.uid::text, ',') into v_ids from (
-    select p.user_id as uid from public.profiles p
-    where p.name in ('유혜민','전채연','임은숙','매림')
-      and (select count(*) from public.profiles q where q.name=p.name)=1
-    union
-    select '212cef7e-8aab-4f72-b78d-4dfca59581e0'::uuid
-    where exists(select 1 from public.profiles z where z.user_id='212cef7e-8aab-4f72-b78d-4dfca59581e0'::uuid)
-  ) x;
-  update public.app_settings set value=coalesce(v_ids,'')
-   where key='inbox.handler_ids' and coalesce(value,'')='';
-end $$;
+-- 초기 명단(부서가 데스크가 아닌 사람)은 운영에서 허브 설정 값으로 따로 넣었다. 이 파일에는 직원 이름·계정을 적지 않는다(공개 저장소).
 
 create or replace function public.inbox_handler_user_allowed(p_user_id uuid)
 returns boolean language sql stable security definer set search_path='' as $$

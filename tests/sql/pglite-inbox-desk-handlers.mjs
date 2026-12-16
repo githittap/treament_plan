@@ -7,7 +7,7 @@ try{
   await db.exec(`create role anon;create role authenticated;create schema auth;create table auth.users(id uuid primary key);
   insert into auth.users values${Object.values(U).map(u=>`('${u}')`).join(',')};
   create table public.profiles(user_id uuid primary key,name text,role text,dept text,active boolean default true,approved boolean default true,account_access_status text);
-  insert into public.profiles(user_id,name,role,dept) values('${U.owner}','원장','owner',null),('${U.chief}','실장','chief',null),('${U.desk}','홍데스크','staff','데스크'),('${U.named}','임은숙','staff','진료실'),('${U.plain}','김직원','staff','진료실'),('${U.bak}','Bakirova Meerim','staff','통역');
+  insert into public.profiles(user_id,name,role,dept) values('${U.owner}','테스트원장','owner',null),('${U.chief}','테스트실장','chief',null),('${U.desk}','테스트데스크','staff','데스크'),('${U.named}','테스트명단직원','staff','진료실'),('${U.plain}','테스트일반직원','staff','진료실'),('${U.bak}','테스트통역','staff','통역');
   create table public.app_settings(key text primary key,value text,label text);
   create function auth.uid() returns uuid language sql stable as $$select nullif(current_setting('app.uid',true),'')::uuid$$;
   create function public.my_role() returns text language sql stable security definer as $$select role from public.profiles where user_id=auth.uid()$$;
@@ -20,9 +20,7 @@ try{
   grant select,update on public.consultation_inbox to authenticated;grant select on public.app_settings to authenticated;`);
   await db.exec(fs.readFileSync('db/consultation_inbox_followup_draft.sql','utf8'));
   await db.exec(fs.readFileSync('db/inbox_desk_handlers_20261216.sql','utf8'));
-  const ids=(await q(`select value from public.app_settings where key='inbox.handler_ids'`))[0].value.split(',');
-  assert.ok(ids.includes(U.named)&&ids.includes(U.bak),'이름·고정 id로 명단 채움');
-  assert.ok(!ids.includes(U.plain)&&!ids.includes(U.desk),'일반 직원은 명단에 없고, 데스크 부서는 명단 없이 자동');
+  await db.exec(`update public.app_settings set value='${U.named}, ${U.bak}' where key='inbox.handler_ids'`); // 운영에서 원장이 설정에 넣는 값과 같은 모양(쉼표·공백 허용)
   for(const [who,okWant] of [['owner',true],['chief',true],['desk',true],['named',true],['bak',true],['plain',false]]){
     await as(U[who]);
     const upd=await q(`update public.consultation_inbox set status='closed' where id='${inbox}' returning id`);

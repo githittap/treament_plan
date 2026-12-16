@@ -6083,6 +6083,8 @@ async function banManualIp(){
   if(!ip){alert('차단할 IP 주소를 입력하세요.');return;}
   await banVisitorPermanently(ip,'',memo||'직접 영구 차단');
 }
+/* IPv6는 접속할 때마다 뒤쪽 주소가 바뀌므로(개인정보 보호 주소) 앞 4덩어리(/64)로 같은 집·같은 병원을 알아봄. 줄여 쓴 주소라 앞 4덩어리가 확실하지 않으면 빈 값 */
+function visitorNet6(ip){const t=String(ip||'').toLowerCase();if(!t.includes(':'))return '';const p=t.split(':');if(p.length<5||p.slice(0,4).some(x=>!x))return '';return p.slice(0,4).join(':');}
 async function setVisitorLabel(key,label,curMemo){
   if(ME.role!=='owner')return;
   if(!label){
@@ -6090,7 +6092,9 @@ async function setVisitorLabel(key,label,curMemo){
     render();return;
   }
   const memo=curMemo!==undefined?curMemo:'';
-  const {error}=await sb.from('visitor_ip_labels').upsert({key,label,memo,updated_at:new Date().toISOString()},{onConflict:'key'});
+  const nowIso=new Date().toISOString(),rows=[{key,label,memo,updated_at:nowIso}],net6=key.startsWith('ip:')?visitorNet6(key.slice(3)):'';
+  if(net6&&label==='clinic_ignore')rows.push({key:'net6:'+net6,label,memo:(memo||'우리 병원')+' (IPv6 같은 망)',updated_at:nowIso}); /* 우리 쪽 IPv6는 같은 망 전체를 제외 */
+  const {error}=await sb.from('visitor_ip_labels').upsert(rows,{onConflict:'key'});
   if(error){alert('저장 실패: '+error.message);return;}
   render();
 }
@@ -6110,7 +6114,9 @@ async function excludeCurrentClinicIp(myIp){
   const memo=prompt('어디에서 접속 중인가요? (예: 병원 데스크 PC, 병원 와이파이, 원장님 폰)', '우리 병원(자동등록)');
   if(memo===null)return;
   const rows=[{key:'ip:'+myIp,label:'clinic_ignore',memo:memo.trim()||'우리 병원',updated_at:new Date().toISOString()}];
+  const myNet6=visitorNet6(myIp);if(myNet6)rows.push({key:'net6:'+myNet6,label:'clinic_ignore',memo:(memo.trim()||'우리 병원')+' (IPv6 같은 망)',updated_at:new Date().toISOString()});
   try{
+    if((navigator.maxTouchPoints||0)>0)throw new Error('touch'); /* 휴대폰 기기 흔적은 같은 기종끼리 거의 같아서 등록하면 환자 폰까지 빠짐 */
     const tz=(Intl.DateTimeFormat().resolvedOptions().timeZone||'');
     const raw=[screen.width,screen.height,window.devicePixelRatio||1,tz,navigator.language||'',navigator.hardwareConcurrency||0,navigator.maxTouchPoints||0,navigator.platform||''].join('|');
     let h=2166136261;for(let i=0;i<raw.length;i++){h^=raw.charCodeAt(i);h=Math.imul(h,16777619);}
@@ -6136,7 +6142,7 @@ async function renderTraffic(m){
   }
   const labelMap=new Map((lblRes.data||[]).map(x=>[x.key,x]));
   const getLbl=(ip,fp)=>{
-    const byIp=ip&&ip!=='-'&&ip!=='unknown'?labelMap.get('ip:'+ip):null;
+    const byIp=ip&&ip!=='-'&&ip!=='unknown'?(labelMap.get('ip:'+ip)||(visitorNet6(ip)?labelMap.get('net6:'+visitorNet6(ip)):null)||null):null;
     const byFp=fp&&fp!=='fp_unknown'?labelMap.get('fp:'+fp):null;
     return byIp||byFp||null;
   };
@@ -6196,7 +6202,8 @@ async function renderTraffic(m){
 
   // 기기 흔적(device_fp) 우선, 없으면 IP 기준으로 동일인 묶기 + 위험 점수 계산
   const clusterMap=new Map();
-  allSessions.forEach(s=>{
+  const ownLabeled=s=>{const l=getLbl(s.ip,s.fp);return !!(l&&l.label==='clinic_ignore');};
+  allSessions.filter(s=>!ownLabeled(s)).forEach(s=>{
     const cKey=s.fp?('fp:'+s.fp):('ip:'+s.ip);
     const c=clusterMap.get(cKey)||{
       cKey, primaryKey:s.ip&&s.ip!=='-'&&s.ip!=='unknown'?('ip:'+s.ip):cKey,
@@ -6221,7 +6228,7 @@ async function renderTraffic(m){
   const clusters=Array.from(clusterMap.values()).map(c=>{
     const ipArr=Array.from(c.ips);
     const lbl=getLbl(ipArr[0]||'',c.fp);
-    const isClinic=lbl&&lbl.label==='clinic_ignore';
+    const isClinic=(lbl&&lbl.label==='clinic_ignore')||ipArr.some(x=>{const l=getLbl(x,'');return l&&l.label==='clinic_ignore';});
     let score=0;const reasons=[];
     const noAction=c.leads===0&&c.kakaos===0;
     if(noAction&&c.days.size>=3){score+=3;reasons.push(`${c.days.size}일 반복`);}
