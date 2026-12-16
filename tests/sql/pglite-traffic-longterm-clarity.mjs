@@ -105,9 +105,27 @@ try{
     select '192.0.2.100','KR','Seoul','sP'||g,'implant',1,1,'page_view','{"path":"/"}'::jsonb,now()-(g||' minutes')::interval from generate_series(1,55) g;
     insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
     ('192.0.2.1','KR','Seoul','sE1','implant',1,1,'page_view','{"path":"/"}',now()-interval '30 days');`);
+  // 완전한 IP를 입력하면 정확 일치만(부분 일치 .100·.11 등 미포함)
   r=await as(OWNER,"select * from public.search_traffic_by_query('192.0.2.1',365)");
-  assert.equal(r.length,50);assert.equal(r[0].ip,'192.0.2.1');assert.equal(r[0].total_matches,57);
-  assert.ok(r.every(x=>x.total_matches===57));
+  assert.equal(r.length,1);assert.equal(r[0].ip,'192.0.2.1');assert.equal(r[0].total_matches,1);
+  // 앞부분만 입력하면 부분 일치 50건 + 전체 건수
+  r=await as(OWNER,"select * from public.search_traffic_by_query('192.0.2',365)");
+  assert.equal(r.length,50);assert.ok(r[0].total_matches>=56);
+  // Clarity ID 정확 일치가 부분 일치 55건보다 먼저
+  await db.exec(`insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at)
+    select '198.51.100.201','KR','Seoul','sCE'||g,'implant',1,1,'page_view',('{"clarity_id":"cidE'||g||'","path":"/"}')::jsonb,now()-(g||' minutes')::interval from generate_series(1,55) g;
+    insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
+    ('198.51.100.202','KR','Seoul','sCE0','implant',1,1,'page_view','{"clarity_id":"cidE","path":"/"}',now()-interval '40 days');`);
+  r=await as(OWNER,"select * from public.search_traffic_by_query('cidE',365)");
+  assert.equal(r.length,50);assert.deepEqual(r[0].clarity_ids,['cidE']);assert.equal(r[0].total_matches,56);
+  // 같은 (세션, IP)에서 기기 흔적 없는 A와 fp_B가 있는 B는 합쳐지지 않음
+  await db.exec(`insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
+    ('192.0.2.200','KR','Seoul','sNF','homepage',1,1,'page_view','{"clarity_id":"cidNoFp","path":"/","site":"homepage"}',now()-interval '3 days'),
+    ('192.0.2.200','KR','Seoul','sNF','homepage',1,1,'page_view','{"clarity_id":"cidWithFp","device_fp":"fp_nofp_b01","path":"/","site":"homepage"}',now()-interval '3 days');`);
+  r=await as(OWNER,"select * from public.search_traffic_by_query('cidNoFp',365)");
+  assert.equal(r.length,1);assert.equal(r[0].device_fp,'');assert.deepEqual(r[0].clarity_ids,['cidNoFp']);assert.equal(r[0].shared_fp,false);
+  r=await as(OWNER,"select * from public.search_traffic_by_query('cidWithFp',365)");
+  assert.equal(r.length,1);assert.equal(r[0].device_fp,'fp_nofp_b01');assert.deepEqual(r[0].clarity_ids,['cidWithFp']);
   // 롤백
   await db.exec(rb);
   const exists=async n=>(await q(`select count(*)::int n from pg_proc where proname='${n}'`))[0].n;

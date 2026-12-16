@@ -6080,6 +6080,13 @@ function copyTrafficClarityId(cid,btn){
 /* traffic-clarity:test-start */
 const TRAFFIC_CLARITY_PROJECTS={homepage:'ztdrdbe1m8',landing:'ztdr9m0tp8'};
 function normalizeTrafficQuery(q){return String(q||'').trim().toLowerCase();}
+/* 검색어가 완전한 IP(IPv4 4덩어리 또는 IPv6)면 부분 일치(192.0.2.1 → 192.0.2.11)를 배제하고 정확 일치만 대상으로 삼는다 */
+function trafficIsExactIpQuery(q){
+  const s=normalizeTrafficQuery(q);
+  if(/^(\d{1,3}\.){3}\d{1,3}$/.test(s))return s.split('.').every(n=>Number(n)>=0&&Number(n)<=255);
+  if(s.includes(':')&&/^[0-9a-f:]+$/.test(s)&&s.split(':').length>=3)return true;
+  return false;
+}
 function trafficRowMatchesQuery(fields,q){
   const nq=normalizeTrafficQuery(q);
   if(!nq)return true;
@@ -6139,27 +6146,34 @@ function trafficClarityBadgesHtml(clarityIds,siteKeys,query){
   return `<div style="margin-top:4px;display:flex;flex-wrap:wrap;align-items:center;gap:4px">${items.join(' ')}${ids.length>shown.length?` <span class="sub">외 ${ids.length-shown.length}</span>`:''} ${projLinks}</div>`;
 }
 /* 차단·딱지 단추가 가리킬 대상을 정한다. 원칙: 「실제로 관측된 IP가 딱 1개로 확정」될 때만 그 IP를 겨냥한다.
-   검색한 Clarity ID/IP가 있으면 그 ID·IP가 관측된 IP만 후보이며, ID의 IP가 미상이어도 묶음의 다른 IP(대표 IP)로 되돌아가지 않는다.
-   후보가 0개·2개 이상이면 IP 단추는 막고(canLabel=false), 공유 기기가 아닌 기기 흔적만 있으면 기기 흔적 하나를 대상으로 삼는다. */
+   - 검색어가 완전한 IP면 정확히 같은 IP만 후보(부분 일치 192.0.2.11 등은 배제).
+   - 검색어가 Clarity ID면 그 ID가 이 행 안에서 실제 관측된 IP만 후보. ID의 IP가 미상이어도 묶음의 다른 IP로 되돌아가지 않는다.
+   - 후보가 0개·2개 이상이면 단추를 막고 이유만 보여 준다.
+   - 기기 흔적(device_fp)은 영구 차단 대상으로 쓰지 않는다(banFp 항상 빈 값): 같은 기종을 여러 사람이 나눠 쓰는 일이 흔하고 공유 여부를 이 화면이 다 알 수 없다. */
 function trafficResolveRowActionTarget(ips,clarityIds,clarityIpObj,fp,sharedFp,query){
   const valid=ip=>!!ip&&ip!=='-'&&ip!=='unknown';
   const list=(Array.isArray(ips)?ips:[]).map(x=>String(x||'').trim()).filter(valid);
   const obj=clarityIpObj||{};
   const cids=((Array.isArray(clarityIds)&&clarityIds.length)?clarityIds:Object.keys(obj)).map(x=>String(x||'').trim()).filter(Boolean);
   const nq=normalizeTrafficQuery(query);
+  const exactIp=trafficIsExactIpQuery(nq);
   let cand=list;
   if(nq){
-    const ipHits=list.filter(ip=>ip.toLowerCase().includes(nq));
-    const cidHits=cids.filter(id=>id.toLowerCase().includes(nq));
-    if(ipHits.length||cidHits.length){
-      const m=new Set(ipHits);
-      cidHits.forEach(id=>(obj[id]||[]).forEach(ip=>{const v=String(ip||'').trim();if(valid(v))m.add(v);}));
-      cand=Array.from(m);
+    const exactIpHits=list.filter(ip=>ip.toLowerCase()===nq);
+    if(exactIp){
+      cand=exactIpHits;
+    }else{
+      const ipHits=exactIpHits.length?exactIpHits:list.filter(ip=>ip.toLowerCase().includes(nq));
+      const exactCidHits=cids.filter(id=>id.toLowerCase()===nq);
+      const cidHits=exactCidHits.length?exactCidHits:cids.filter(id=>id.toLowerCase().includes(nq));
+      if(ipHits.length||cidHits.length){
+        const m=new Set(ipHits);
+        cidHits.forEach(id=>(obj[id]||[]).forEach(ip=>{const v=String(ip||'').trim();if(valid(v))m.add(v);}));
+        cand=Array.from(m);
+      }
     }
   }
-  const cleanFp=fp&&fp!=='fp_unknown'?String(fp):'';
-  const banFp=sharedFp?'':cleanFp;
-  if(cand.length===1)return {ip:cand[0],labelKey:'ip:'+cand[0],banFp,canBan:true,canLabel:true,candIps:cand,reason:''};
+  if(cand.length===1)return {ip:cand[0],labelKey:'ip:'+cand[0],banFp:'',canBan:true,canLabel:true,candIps:cand,reason:''};
   return {ip:'',labelKey:'',banFp:'',canBan:false,canLabel:false,candIps:cand,
     reason:cand.length===0?'IP 미상 — 개별 IP 확인 후 조작':((sharedFp?'공유 기기 · ':'')+'IP '+cand.length+'개 — 아래·검색 결과의 IP별 줄에서 조작')};
 }
@@ -6269,10 +6283,15 @@ async function renderTraffic(m){
     return;
   }
   const labelMap=new Map((lblRes.data||[]).map(x=>[x.key,x]));
-  const getLbl=(ip,fp)=>{
+  const getLbl=(ip,fp,sharedFlag)=>{
     const byIp=ip&&ip!=='-'&&ip!=='unknown'?(labelMap.get('ip:'+ip)||(visitorNet6(ip)?labelMap.get('net6:'+visitorNet6(ip)):null)||null):null;
-    const byFp=fp&&fp!=='fp_unknown'?labelMap.get('fp:'+fp):null;
-    return byIp||byFp||null;
+    if(byIp)return byIp;
+    if(!fp||fp==='fp_unknown')return null;
+    const byFp=labelMap.get('fp:'+fp)||null;
+    if(!byFp)return null;
+    /* 공유 기기의 기기 딸지는 다른 방문자에게 번지지 않도록 무시(단, 실제 차단 키는 ban-check가 기기를 막으므로 차단 표시는 유지) */
+    if(isSharedFp(fp,sharedFlag)&&byFp.label!=='banned')return null;
+    return byFp;
   };
   const lblMeta={
     clinic_ignore:{text:'🏥 우리병원(제외)',color:'var(--muted)'},
@@ -6286,7 +6305,7 @@ async function renderTraffic(m){
   const ipLocMap=trafficBuildIpLocMap(allRows);
   const ipDaysMap=new Map();
   allRows.forEach(r=>{const ip=r.ip&&r.ip!=='-'&&r.ip!=='unknown'?String(r.ip).trim():'';const d=String(r.created_at||'').slice(0,10);if(ip&&d){if(!ipDaysMap.has(ip))ipDaysMap.set(ip,new Set());ipDaysMap.get(ip).add(d);}});
-  const fpClarityMap=new Map(),ipClarityMap=new Map(),cidIpGlobal=new Map(),fpVidMap=new Map();
+  const fpClarityMap=new Map(),ipClarityMap=new Map(),fpVidMap=new Map();
   allRows.forEach(r=>{
     const det=r.detail||{};
     const cid=typeof det.clarity_id==='string'?det.clarity_id.trim():'';
@@ -6296,7 +6315,7 @@ async function renderTraffic(m){
     if(fp&&vid){if(!fpVidMap.has(fp))fpVidMap.set(fp,new Set());fpVidMap.get(fp).add(vid);}
     if(!cid)return;
     if(fp){if(!fpClarityMap.has(fp))fpClarityMap.set(fp,new Set());fpClarityMap.get(fp).add(cid);}
-    if(rip){if(!ipClarityMap.has(rip))ipClarityMap.set(rip,new Set());ipClarityMap.get(rip).add(cid);if(!cidIpGlobal.has(cid))cidIpGlobal.set(cid,new Set());cidIpGlobal.get(cid).add(rip);}
+    if(rip&&!fp){if(!ipClarityMap.has(rip))ipClarityMap.set(rip,new Set());ipClarityMap.get(rip).add(cid);} /* IP 묶음은 기기 흔적 없는 기록끼리만(다른 기기의 ID를 끌어오지 않음) */
   });
   /* 같은 기기 흔적을 방문자 2명 이상·Clarity ID 2개 이상이 나눠 쓰면 「공유 기기」 — 기기 흔적으로 일괄 차단하지 않음 */
   const sharedFpSet=new Set();
@@ -6304,7 +6323,6 @@ async function renderTraffic(m){
   fpClarityMap.forEach((set,fp)=>{if(set.size>=2)sharedFpSet.add(fp);});
   ((ltRes&&!ltRes.error&&Array.isArray(ltRes.data))?ltRes.data:[]).forEach(r=>{if(r.shared_fp===true&&r.device_fp)sharedFpSet.add(r.device_fp);});
   const isSharedFp=(fp,flag)=>!!(flag||(fp&&sharedFpSet.has(fp))); /* 서버 검색에서 새로 알게 된 공유 기기도 같은 Set에 넣어 화면 전체가 한 기준을 쓴다 */
-  const cidIpObjFor=(ids,extra)=>{const o={};(ids||[]).forEach(id=>{const st=new Set(cidIpGlobal.get(id)||[]);((extra&&extra[id])||[]).forEach(ip=>{if(ip)st.add(String(ip));});if(st.size)o[id]=Array.from(st);});return o;};
   const SHARED_BADGE='<span class="b no" style="margin-left:4px" title="같은 기종을 여러 사람이 쓰는 기기 흔적이라 기기 흔적은 차단에 넣지 않고 IP만 차단합니다">공유 기기</span>';
   const normSite=r=>{
     const ad=String(r.ad||'').toLowerCase();
@@ -6316,29 +6334,23 @@ async function renderTraffic(m){
   const siteName=s=>s==='homepage'?'공식 홈':s==='ortho'?'교정 광고':'임플란트 광고';
   const filtered=TRAFFIC_SITE==='all'?allRows:allRows.filter(r=>normSite(r)===TRAFFIC_SITE);
 
-  const sessMap=new Map();
-  filtered.forEach(r=>{
-    const sid=r.session_id||('row_'+r.id);
-    const sk=sid+'|'+((r.ip&&String(r.ip).trim())||'-'); /* 한 세션 안에서 IP가 바뀌면(Wi-Fi↔LTE) 서로 합치지 않고 IP별로 따로 둔다 */
-    const det=r.detail||{};
-    const s=sessMap.get(sk)||{
-      sid, site:normSite(r), ip:r.ip||'-', city:r.city||'', country:r.country||'',
-      fp:(det.device_fp&&det.device_fp!=='fp_unknown')?det.device_fp:'',
-      vid:det.vid||'', clarityIds:new Set(),
-      visitCount:r.visit_count||1, maxStay:0, maxDepth:0, human:false,
-      kakao:false, lead:false, formStep:'', suspectBounce:false, priceView:false, isPaid:false,
-      firstAt:r.created_at, lastAt:r.created_at, day:String(r.created_at||'').slice(0,10)
-    };
+  const sessMap=new Map(),logicalMap=new Map();
+  const mkSess=(sid,r,det,ipv,fpv)=>({
+    sid, site:normSite(r), ip:ipv, city:r.city||'', country:r.country||'',
+    fp:fpv, vid:det.vid||'', clarityIds:new Set(),
+    visitCount:r.visit_count||1, maxStay:0, maxDepth:0, human:false,
+    kakao:false, lead:false, formStep:'', suspectBounce:false, priceView:false, isPaid:false,
+    firstAt:r.created_at, lastAt:r.created_at, day:String(r.created_at||'').slice(0,10)
+  });
+  const updSess=(s,r,det)=>{
     if(r.created_at>s.lastAt)s.lastAt=r.created_at;
     if(r.created_at<s.firstAt)s.firstAt=r.created_at;
     if((r.stay_sec||0)>s.maxStay)s.maxStay=r.stay_sec||0;
     const dep=Number((det.depth??det.max_depth)||0);
     if(dep>s.maxDepth)s.maxDepth=dep;
     if(r.human_active)s.human=true;
-    if(!s.fp&&det.device_fp&&det.device_fp!=='fp_unknown')s.fp=det.device_fp;
     if(!s.city&&r.city)s.city=r.city;
     if(!s.country&&r.country)s.country=r.country;
-    if(typeof det.clarity_id==='string'&&det.clarity_id.trim())s.clarityIds.add(det.clarity_id.trim());
     if(r.event_type==='kakao_click')s.kakao=true;
     if(r.event_type==='lead_submit')s.lead=true;
     if(r.event_type==='form_input'&&!s.lead)s.formStep='입력중이탈';
@@ -6347,7 +6359,22 @@ async function renderTraffic(m){
     if(String(det.path||'').toLowerCase().includes('price'))s.priceView=true;
     const cid=r.click_ids||{};
     if(cid.gclid||cid.fbclid||cid.n_media||cid.n_ad||(r.utm_source&&r.utm_source!=='direct'))s.isPaid=true;
+  };
+  filtered.forEach(r=>{
+    const sid=r.session_id||('row_'+r.id);
+    const det=r.detail||{};
+    const ipv=(r.ip&&String(r.ip).trim())||'-';
+    const fpv=(det.device_fp&&det.device_fp!=='fp_unknown')?String(det.device_fp).trim():'';
+    /* 표 한 줄 = (세션·IP·기기 흔적) 하나. 같은 세션에서 IP나 기기 흔적이 다르면 서로 합치지 않는다(다른 방문자 흔적이 한 줄에 섞이면 오차단) */
+    const sk=sid+'|'+ipv+'|'+fpv;
+    const s=sessMap.get(sk)||mkSess(sid,r,det,ipv==='-'?(r.ip||'-'):ipv,fpv);
+    updSess(s,r,det);
+    if(typeof det.clarity_id==='string'&&det.clarity_id.trim())s.clarityIds.add(det.clarity_id.trim());
     sessMap.set(sk,s);
+    /* 상담 건수·체류·광고 단기이탈 같은 숫자는 IP가 바뀌어도 한 세션으로 센다 */
+    const L=logicalMap.get(sid)||mkSess(sid,r,det,ipv,fpv);
+    updSess(L,r,det);
+    logicalMap.set(sid,L);
   });
 
   const allSessions=Array.from(sessMap.values()).sort((a,b)=>b.lastAt.localeCompare(a.lastAt));
@@ -6370,22 +6397,26 @@ async function renderTraffic(m){
     const c=clusterMap.get(cKey)||{
       cKey, primaryKey:s.ip&&s.ip!=='-'&&s.ip!=='unknown'?('ip:'+s.ip):cKey,
       fp:s.fp, ips:new Set(), days:new Set(), sites:new Set(), clarityIds:new Set(), vids:new Set(),
-      sessions:0, sessIds:new Set(), paidHits:0, shortPaid:0, priceHits:0, leads:0, kakaos:0,
+      sessions:0, sessIds:new Set(), cidIpMap:new Map(), paidHits:0, shortPaid:0, priceHits:0, leads:0, kakaos:0,
       foreign:false, city:s.city, country:s.country, lastAt:s.lastAt
     };
     if(s.ip&&s.ip!=='-'&&s.ip!=='unknown')c.ips.add(s.ip);
     if(s.day)c.days.add(s.day);
     c.sites.add(siteName(s.site));
-    s.clarityIds.forEach(id=>c.clarityIds.add(id));
+    s.clarityIds.forEach(id=>{c.clarityIds.add(id);if(!c.cidIpMap.has(id))c.cidIpMap.set(id,new Set());if(s.ip&&s.ip!=='-'&&s.ip!=='unknown')c.cidIpMap.get(id).add(s.ip);});
     if(s.vid)c.vids.add(s.vid);
     if(!c.city&&s.city)c.city=s.city;
     if(!c.country&&s.country)c.country=s.country;
-    c.sessIds.add(s.sid);c.sessions=c.sessIds.size;
-    if(s.isPaid)c.paidHits++;
-    if(s.isPaid&&s.maxStay<5)c.shortPaid++;
-    if(s.priceView)c.priceHits++;
-    if(s.lead)c.leads++;
-    if(s.kakao)c.kakaos++;
+    if(!c.sessIds.has(s.sid)){
+      /* 상담·체류·광고 단기이탈은 IP가 바뀌어도 세션당 한 번, 세션 전체 값으로 센다 */
+      c.sessIds.add(s.sid);c.sessions=c.sessIds.size;
+      const L=logicalMap.get(s.sid)||s;
+      if(L.isPaid)c.paidHits++;
+      if(L.isPaid&&L.maxStay<5)c.shortPaid++;
+      if(L.priceView)c.priceHits++;
+      if(L.lead)c.leads++;
+      if(L.kakao)c.kakaos++;
+    }
     if(s.country&&s.country!=='KR')c.foreign=true;
     if(s.lastAt>c.lastAt)c.lastAt=s.lastAt;
     clusterMap.set(cKey,c);
@@ -6412,26 +6443,30 @@ async function renderTraffic(m){
     .sort((a,b)=>((b.lbl?100:0)+b.score)-((a.lbl?100:0)+a.score)||b.sessions-a.sessions);
   watchlist.forEach(c=>{
     c._clarityIds=Array.from(c.clarityIds||[]);
-    c._clarityIpObj=cidIpObjFor(c._clarityIds);
+    c._clarityIpObj={};
+    c.cidIpMap.forEach((set,id)=>{c._clarityIpObj[id]=Array.from(set);}); /* 이 묶음 안에서 실제 관측된 ID→IP만(다른 묶음·전체 기록에서 빌려오지 않음) */
     const cLoc=trafficFormatLoc(c.city,c.country);
     const ipLocs=c.ipArr.map(ip=>ipLocMap.get(ip)||'').filter(Boolean);
     c._locText=[cLoc,...ipLocs].filter(Boolean).join(' ');
   });
 
-  const rowCnt=sessions.length; /* (세션·IP) 행 수 — 평균 계산용 */
-  const totalSess=new Set(sessions.map(s=>s.sid)).size; /* 세션 중 IP가 바뀌어도 1명으로 셈 */
-  const avgStay=rowCnt?Math.round(sessions.reduce((a,s)=>a+s.maxStay,0)/rowCnt):0;
-  const scroll50=rowCnt?Math.round(sessions.filter(s=>s.maxDepth>=50).length*100/rowCnt):0;
-  const kakaoCnt=sessions.filter(s=>s.kakao).length;
-  const leadCnt=sessions.filter(s=>s.lead).length;
+  /* 상단 숫자는 세션 단위(세션 중 IP가 바뀌어도 상담·체류·스크롤을 한 번만 세고, 표의 IP별 줄과 별개). 병원 숨김은 보이는 줄이 하나라도 있는 세션만 남긴다 */
+  const visibleSids=new Set(sessions.map(s=>s.sid));
+  const logicalAll=Array.from(logicalMap.values());
+  const logicalSessions=logicalAll.filter(L=>visibleSids.has(L.sid));
+  const totalSess=logicalSessions.length;
+  const avgStay=totalSess?Math.round(logicalSessions.reduce((a,s)=>a+s.maxStay,0)/totalSess):0;
+  const scroll50=totalSess?Math.round(logicalSessions.filter(s=>s.maxDepth>=50).length*100/totalSess):0;
+  const kakaoCnt=logicalSessions.filter(s=>s.kakao).length;
+  const leadCnt=logicalSessions.filter(s=>s.lead).length;
   const suspectCnt=watchlist.length;
-  const clinicHiddenCnt=allSessions.length-sessions.length;
+  const clinicHiddenCnt=logicalAll.length-logicalSessions.length;
 
   const chKeys=['implant','ortho','homepage'];
   const chRows=chKeys.map(k=>{
-    const list=sessions.filter(s=>s.site===k);
-    const n=new Set(list.map(s=>s.sid)).size;
-    const avg=list.length?Math.round(list.reduce((a,s)=>a+s.maxStay,0)/list.length):0;
+    const list=logicalSessions.filter(s=>s.site===k);
+    const n=list.length;
+    const avg=n?Math.round(list.reduce((a,s)=>a+s.maxStay,0)/n):0;
     const kk=list.filter(s=>s.kakao).length;
     const ld=list.filter(s=>s.lead).length;
     const sp=list.filter(s=>s.suspectBounce).length;
@@ -6502,8 +6537,7 @@ async function renderTraffic(m){
     const loc=s._locText||trafficFormatLoc(s.city,s.country);
     const clarityHtml=s._clarityArr.length?trafficClarityBadgesHtml(s._clarityArr,[s.site],TRAFFIC_QUERY):'';
     const sharedS=isSharedFp(s.fp,false);
-    const banFp=(s.fp&&!sharedS)?s.fp:'';
-    const lblAct=getLbl(s.ip,banFp);
+    const banFp='';
     return `<tr>
       <td style="white-space:nowrap">${fmtTime(s.lastAt)}</td>
       <td style="white-space:nowrap">${siteName(s.site)}</td>
@@ -6512,7 +6546,7 @@ async function renderTraffic(m){
       <td>${s.maxStay}초</td>
       <td>${s.maxDepth}%</td>
       <td>${flags.join(' ')}</td>
-      <td style="white-space:nowrap">${ipRowActionsHtml(s.ip,banFp,lblAct?lblAct.label:'')}</td>
+      <td style="white-space:nowrap">${ipRowActionsHtml(s.ip,banFp,lbl?lbl.label:'')}</td>
     </tr>`;
   };
   const myIp=(myIpData&&myIpData.ip)||'';
@@ -6562,7 +6596,11 @@ async function renderTraffic(m){
     if(r.device_fp&&fpClarityMap.has(r.device_fp))fpClarityMap.get(r.device_fp).forEach(x=>claritySet.add(x));
     if(!r.device_fp)ips.forEach(ip=>{if(ipClarityMap.has(ip))ipClarityMap.get(ip).forEach(x=>claritySet.add(x));});
     r._clarityIds=Array.from(claritySet);
-    r._clarityIpObj=cidIpObjFor(r._clarityIds,(r.clarity_ip_map&&typeof r.clarity_ip_map==='object')?r.clarity_ip_map:null);
+    /* 이 묶음의 ID→IP는 DB가 알려 준 값 중 이 행의 실제 IP에 속한 것만 쓴다(최근 7일 전체 기록이나 다른 기기에서 빌려오지 않음 → 미상이면 조작 차단) */
+    const rowIpSet=new Set(ips.map(x=>String(x||'').trim()).filter(x=>x&&x!=='-'&&x!=='unknown'));
+    const dbMap=(r.clarity_ip_map&&typeof r.clarity_ip_map==='object')?r.clarity_ip_map:{};
+    r._clarityIpObj={};
+    Object.keys(dbMap).forEach(id=>{r._clarityIpObj[id]=(Array.isArray(dbMap[id])?dbMap[id]:[]).map(x=>String(x||'').trim()).filter(x=>rowIpSet.has(x));});
     r._sharedFp=!!(r.shared_fp||(r.device_fp&&sharedFpSet.has(r.device_fp)));
     const rowLoc=trafficFormatLoc(r.city,r.country);
     const ipLocs=ips.map(ip=>ipLocMap.get(ip)||'').filter(Boolean);
@@ -6599,13 +6637,8 @@ async function renderTraffic(m){
 
   const ltFailHtml=(ltRes&&ltRes.error)?`<div class="cal-error">장기 추적 조회 실패: ${esc(ltRes.error.message||'')}</div>`:'';
   const isClinicServerRow=x=>{
-    const ip=String(x.ip||'');
-    const shared=isSharedFp(x.device_fp,x.shared_fp);
-    const byIp=getLbl(ip,'');
-    if(byIp&&byIp.label==='clinic_ignore')return true;
-    if(shared)return false;
-    const full=getLbl(ip,x.device_fp);
-    return !!((full&&full.label==='clinic_ignore')||x.label==='clinic_ignore');
+    const l=getLbl(String(x.ip||''),x.device_fp,x.shared_fp);
+    return !!(l&&l.label==='clinic_ignore');
   };
   const renderServerRow=x=>{
     const ip=String(x.ip||'');
@@ -6613,9 +6646,9 @@ async function renderTraffic(m){
     const ids=Array.isArray(x.clarity_ids)?x.clarity_ids:[];
     const clarityHtml=ids.length?trafficClarityBadgesHtml(ids,[x.site_ko||''],TRAFFIC_QUERY):'';
     const shared=isSharedFp(x.device_fp,x.shared_fp);
-    const banFp=(!shared&&x.device_fp)?x.device_fp:'';
-    const lblO=getLbl(ip,banFp);
-    const effLabel=(lblO&&lblO.label)||x.label||'';
+    const banFp='';
+    const lblO=getLbl(ip,x.device_fp,x.shared_fp);
+    const effLabel=(lblO&&lblO.label)||'';
     const lm=effLabel&&lblMeta[effLabel]?lblMeta[effLabel]:null;
     return `<tr>
       <td style="white-space:nowrap">${fmtTime(x.last_seen)}</td>
@@ -6672,6 +6705,7 @@ async function renderTraffic(m){
     const wrap=document.getElementById('trafficTablesWrap');
     if(!wrap)return;
     const nq=normalizeTrafficQuery(TRAFFIC_QUERY);
+    const exactIp=trafficIsExactIpQuery(nq);
     const sres=(TRAFFIC_SERVER_RES&&TRAFFIC_SERVER_RES.q===String(TRAFFIC_QUERY||'').trim())?TRAFFIC_SERVER_RES:null;
     const serverRowsRaw=(sres&&!sres.loading&&!sres.error)?sres.rows:[];
     /* 서버 검색에서 공유 기기로 판정된 기기 흔적은 같은 화면의 모든 표(의심·장기·최근·서버)가 같은 기준으로 쓴다 */
@@ -6679,24 +6713,33 @@ async function renderTraffic(m){
     const serverRows=TRAFFIC_HIDE_CLINIC?serverRowsRaw.filter(x=>!isClinicServerRow(x)):serverRowsRaw;
     const serverHiddenClinicCnt=serverRowsRaw.length-serverRows.length;
     const serverTotal=serverRowsRaw.length?Math.max(serverRowsRaw.length,Number(serverRowsRaw[0].total_matches)||0):0;
+    /* 병원 숨김은 서버 검색으로 새로 알게 된 공유 기기 정보까지 반영해 매번 다시 계산 */
+    const sessionsNow=TRAFFIC_HIDE_CLINIC?allSessions.filter(s=>{const l=getLbl(s.ip,s.fp);return !(l&&l.label==='clinic_ignore');}):allSessions;
     /* 검색어와 정확히 같은 IP·Clarity ID 행을 먼저 보여 부분 일치 행에 밀려 안 보이지 않게 한다 */
     const exactFirst=(arr,fn)=>nq?arr.map((v,i)=>[v,i]).sort((a,b)=>(fn(b[0])-fn(a[0]))||(a[1]-b[1])).map(p=>p[0]):arr;
     const exactHit=(ipList,idList)=>((ipList||[]).some(ip=>String(ip).toLowerCase()===nq)||(idList||[]).some(id=>String(id).toLowerCase()===nq))?1:0;
-    const ltFiltered=exactFirst(nq?ltRowsData.filter(r=>trafficRowMatchesQuery([...(r.ips||[]),...(r._clarityIds||[]),r.device_fp,r._locText,r.memo,r.label],nq)):ltRowsData,r=>exactHit(r.ips,r._clarityIds));
-    const watchFiltered=exactFirst(nq?watchlist.filter(c=>trafficRowMatchesQuery([...c.ipArr,...(c._clarityIds||[]),c.fp,c._locText,c.lbl&&c.lbl.memo,c.lbl&&c.lbl.label],nq)):watchlist,c=>exactHit(c.ipArr,c._clarityIds));
-    const sessFiltered=exactFirst(nq?sessions.filter(s=>trafficRowMatchesQuery([s.ip,...s._clarityArr,s.fp,s.vid,s._locText,s._lblMemo,s._lblCode],nq)):sessions,s=>exactHit([s.ip],s._clarityArr));
+    const ipEq=ipList=>(ipList||[]).some(ip=>String(ip).toLowerCase()===nq);
+    const ltFiltered=exactIp
+      ?ltRowsData.filter(r=>ipEq(r.ips))
+      :exactFirst(nq?ltRowsData.filter(r=>trafficRowMatchesQuery([...(r.ips||[]),...(r._clarityIds||[]),r.device_fp,r._locText,r.memo,r.label],nq)):ltRowsData,r=>exactHit(r.ips,r._clarityIds));
+    const watchFiltered=exactIp
+      ?watchlist.filter(c=>ipEq(c.ipArr))
+      :exactFirst(nq?watchlist.filter(c=>trafficRowMatchesQuery([...c.ipArr,...(c._clarityIds||[]),c.fp,c._locText,c.lbl&&c.lbl.memo,c.lbl&&c.lbl.label],nq)):watchlist,c=>exactHit(c.ipArr,c._clarityIds));
+    const sessFiltered=exactIp
+      ?sessionsNow.filter(s=>String(s.ip||'').toLowerCase()===nq)
+      :exactFirst(nq?sessionsNow.filter(s=>trafficRowMatchesQuery([s.ip,...s._clarityArr,s.fp,s.vid,s._locText,s._lblMemo,s._lblCode],nq)):sessionsNow,s=>exactHit([s.ip],s._clarityArr));
     const actOf=(ips,ids,obj,fp,sharedFlag)=>trafficResolveRowActionTarget(ips,ids,obj,fp,isSharedFp(fp,sharedFlag),nq);
-    /* 검색 중에는 「검색한 대상이 실제로 연결된」 차단 키(관측된 IP·공유 아닌 기기 흔적)만 영구 차단 목록에서 찾는다 */
+    /* 검색 중에는 「검색한 대상이 실제로 연결된」 차단 키(관측된 IP·같은 이벤트의 공유 아닌 기기 흔적)만 영구 차단 목록에서 찾는다 */
     const matchedBanKeys=new Set();
     if(nq){
       const addIp=ip=>{if(ip&&ip!=='-'&&ip!=='unknown')matchedBanKeys.add('ip:'+ip);};
       const addFp=fp=>{if(fp)matchedBanKeys.add('fp:'+fp);};
-      sessFiltered.forEach(s=>{addIp(s.ip);if(s.fp&&!isSharedFp(s.fp,false))addFp(s.fp);});
-      watchFiltered.forEach(c=>{const a=actOf(c.ipArr,c._clarityIds,c._clarityIpObj,c.fp,c.sharedFp);a.candIps.forEach(addIp);addFp(a.banFp);});
-      ltFiltered.forEach(r=>{const a=actOf(r.ips,r._clarityIds,r._clarityIpObj,r.device_fp,r._sharedFp);a.candIps.forEach(addIp);addFp(a.banFp);});
-      serverRows.forEach(x=>{addIp(x.ip);if(x.device_fp&&!isSharedFp(x.device_fp,x.shared_fp))addFp(x.device_fp);});
+      sessFiltered.forEach(s=>{addIp(s.ip);if(!exactIp&&s.fp&&!isSharedFp(s.fp,false))addFp(s.fp);});
+      watchFiltered.forEach(c=>{actOf(c.ipArr,c._clarityIds,c._clarityIpObj,c.fp,c.sharedFp).candIps.forEach(addIp);});
+      ltFiltered.forEach(r=>{actOf(r.ips,r._clarityIds,r._clarityIpObj,r.device_fp,r._sharedFp).candIps.forEach(addIp);});
+      serverRows.forEach(x=>{addIp(x.ip);if(!exactIp&&x.device_fp&&!isSharedFp(x.device_fp,x.shared_fp))addFp(x.device_fp);});
     }
-    const bannedFiltered=nq?bannedList.filter(b=>trafficRowMatchesQuery([b.key,b.key.replace(/^(ip:|fp:)/,''),b.memo],nq)||matchedBanKeys.has(b.key)):bannedList;
+    const bannedFiltered=nq?bannedList.filter(b=>exactIp?matchedBanKeys.has(b.key):(trafficRowMatchesQuery([b.key,b.key.replace(/^(ip:|fp:)/,''),b.memo],nq)||matchedBanKeys.has(b.key))):bannedList;
     /* 「고정 의심 IP 복사」는 검색 뒤 남은 행 중 대상 IP가 하나로 확정되고 2일 이상 실제 관측된 IP만 */
     const fixedSet=new Set();
     watchFiltered.forEach(c=>{

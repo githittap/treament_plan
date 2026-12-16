@@ -206,6 +206,7 @@ declare
   v_q_low text;
   v_pat text;
   v_days integer;
+  v_is_exact_ip boolean;
 begin
   if not exists (
     select 1 from public.profiles p
@@ -222,6 +223,8 @@ begin
     return;
   end if;
   v_q_low := lower(v_q);
+  v_is_exact_ip := (v_q_low ~ '^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$')
+                   or (position(':' in v_q_low) > 0 and v_q_low ~ '^[0-9a-f:]+$' and array_length(string_to_array(v_q_low, ':'), 1) >= 3);
   v_days := greatest(1, least(coalesce(p_days, 365), 365));
   v_pat := '%' || replace(replace(replace(v_q_low, '\', '\\'), '%', '\%'), '_', '\_') || '%';
 
@@ -256,9 +259,9 @@ begin
     select
       ev.sid,
       ev.ip,
+      coalesce(ev.fp, '') as fp_key,
       max(nullif(ev.city, '')) as city,
       max(nullif(ev.country, '')) as country,
-      array_agg(distinct ev.fp order by ev.fp) filter (where ev.fp is not null) as fps,
       array_agg(distinct ev.vid order by ev.vid) filter (where ev.vid is not null) as vids,
       array_agg(distinct ev.clarity_id order by ev.clarity_id) filter (where ev.clarity_id is not null) as cids,
       max(case when lower(ev.ad) = 'homepage' or lower(ev.dsite) = 'homepage' then '공식 홈'
@@ -270,38 +273,40 @@ begin
       min(ev.created_at) as first_seen,
       max(ev.created_at) as last_seen
     from ev
-    group by ev.sid, ev.ip
+    group by ev.sid, ev.ip, coalesce(ev.fp, '')
   ),
   matched as (
     select
       s.*,
       case when lower(s.ip) = v_q_low
              or exists (select 1 from unnest(coalesce(s.cids, array[]::text[])) u(x) where lower(u.x) = v_q_low)
-             or exists (select 1 from unnest(coalesce(s.fps, array[]::text[])) u(x) where lower(u.x) = v_q_low)
+             or lower(s.fp_key) = v_q_low
              or exists (select 1 from unnest(coalesce(s.vids, array[]::text[])) u(x) where lower(u.x) = v_q_low)
            then 0 else 1 end as exact_rank
     from sess_ip s
-    where lower(s.ip) like v_pat escape '\'
-       or exists (select 1 from unnest(coalesce(s.cids, array[]::text[])) u(x) where lower(u.x) like v_pat escape '\')
-       or exists (select 1 from unnest(coalesce(s.fps, array[]::text[])) u(x) where lower(u.x) like v_pat escape '\')
-       or exists (select 1 from unnest(coalesce(s.vids, array[]::text[])) u(x) where lower(u.x) like v_pat escape '\')
-       or lower(coalesce(s.city, '')) like v_pat escape '\'
-       or lower(coalesce(s.country, '')) like v_pat escape '\'
+    where (v_is_exact_ip and lower(s.ip) = v_q_low)
+       or (not v_is_exact_ip and (
+              lower(s.ip) like v_pat escape '\'
+           or exists (select 1 from unnest(coalesce(s.cids, array[]::text[])) u(x) where lower(u.x) like v_pat escape '\')
+           or lower(s.fp_key) like v_pat escape '\'
+           or exists (select 1 from unnest(coalesce(s.vids, array[]::text[])) u(x) where lower(u.x) like v_pat escape '\')
+           or lower(coalesce(s.city, '')) like v_pat escape '\'
+           or lower(coalesce(s.country, '')) like v_pat escape '\'))
   ),
   ranked as (
     select
       m.*,
       count(*) over ()::int as total_matches,
-      (coalesce(array_length(m.fps, 1), 0) >= 2
-        or exists (select 1 from unnest(coalesce(m.fps, array[]::text[])) u(x) join fp_share fs on fs.fp = u.x where fs.shared)) as shared_fp
+      coalesce(fs.shared, false) as shared_fp
     from matched m
+    left join fp_share fs on m.fp_key <> '' and fs.fp = m.fp_key
   )
   select
     r.sid as session_id,
     r.ip,
     coalesce(r.city, '') as city,
     coalesce(r.country, '') as country,
-    coalesce(r.fps[1], '') as device_fp,
+    r.fp_key as device_fp,
     coalesce(r.vids[1], '') as vid,
     coalesce(r.cids, array[]::text[]) as clarity_ids,
     r.site_ko,
@@ -316,7 +321,7 @@ begin
     r.total_matches
   from ranked r
   left join public.visitor_ip_labels l_ip on l_ip.key = 'ip:' || r.ip
-  left join public.visitor_ip_labels l_fp on r.fps[1] is not null and not r.shared_fp and l_fp.key = 'fp:' || r.fps[1]
+  left join public.visitor_ip_labels l_fp on r.fp_key <> '' and (not r.shared_fp or l_fp.label = 'banned') and l_fp.key = 'fp:' || r.fp_key
   order by r.exact_rank asc, r.last_seen desc
   limit 50;
 end;
