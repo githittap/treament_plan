@@ -34,6 +34,16 @@ try{
   await db.exec(`insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
     ('198.51.100.5','KR','Seoul','sX','implant',1,1,'page_view','{"device_fp":"fp_cccc3333","vid":"vX","path":"/"}',now()-interval '9 days'),
     ('198.51.100.5','KR','Seoul','sY','implant',2,1,'page_view','{"device_fp":"fp_cccc3333","vid":"vX","path":"/"}',now()-interval '3 days');`);
+  // (D) 같은 세션 안에서 IP가 바뀜(Wi-Fi↔LTE): sSw 안에 .31(cidSwA)·.32(cidSwB), 다른 세션 sSw2 는 .31
+  await db.exec(`insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
+    ('192.0.2.31','KR','Seoul','sSw','homepage',1,5,'page_view','{"device_fp":"fp_sw000001","vid":"vS","clarity_id":"cidSwA","path":"/","site":"homepage"}',now()-interval '6 days'),
+    ('192.0.2.32','KR','Busan','sSw','homepage',1,6,'page_view','{"device_fp":"fp_sw000001","vid":"vS","clarity_id":"cidSwB","path":"/","site":"homepage"}',now()-interval '6 days'+interval '1 minute'),
+    ('192.0.2.31','KR','Seoul','sSw2','homepage',1,5,'page_view','{"device_fp":"fp_sw000001","vid":"vS","clarity_id":"cidSwA","path":"/","site":"homepage"}',now()-interval '2 days');`);
+  // (E) 같은 세션 안에 방문자 ID 2개(v1·v2) — 두 함수 모두 공유 기기로 판정해야 함
+  await db.exec(`insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
+    ('198.51.100.50','KR','Seoul','sV','implant',1,2,'page_view','{"device_fp":"fp_vv000001","vid":"v1","path":"/"}',now()-interval '8 days'),
+    ('198.51.100.50','KR','Seoul','sV','implant',1,3,'page_view','{"device_fp":"fp_vv000001","vid":"v2","path":"/"}',now()-interval '8 days'+interval '1 minute'),
+    ('198.51.100.50','KR','Seoul','sV2','implant',1,2,'page_view','{"device_fp":"fp_vv000001","vid":"v1","path":"/"}',now()-interval '1 days');`);
   const sql=fs.readFileSync('db/traffic_longterm_clarity_20261216.sql','utf8');
   const rb=fs.readFileSync('db/traffic_longterm_clarity_20261216_rollback.sql','utf8');
   await db.exec(sql);
@@ -48,9 +58,16 @@ try{
   await assert.rejects(as(STAFF,"select * from public.search_traffic_by_query('id11',365)"),/owner_only/);
   for(const uid of [OWNER,MGR]){
     const rows=await as(uid,'select * from public.get_longterm_scouts(90)');
-    assert.equal(rows.length,3);
+    assert.equal(rows.length,5);
     assert.equal(Object.keys(rows[0]).length,24);
     const a=rows.find(r=>r.device_fp==='fp_aaaa1111'),b=rows.find(r=>r.device_fp==='fp_bbbb2222'),c=rows.find(r=>r.device_fp==='fp_cccc3333');
+    const sw=rows.find(r=>r.device_fp==='fp_sw000001'),vv=rows.find(r=>r.device_fp==='fp_vv000001');
+    // 세션 중 IP 변경: 두 IP 모두 보존, 공유 기기, ID별 IP 분리
+    assert.deepEqual(sw.ips,['192.0.2.31','192.0.2.32']);assert.equal(sw.shared_fp,true);
+    assert.deepEqual(sw.clarity_ip_map,{cidSwA:['192.0.2.31'],cidSwB:['192.0.2.32']});
+    // 같은 세션 안 방문자 2명: 장기 함수도 공유 기기
+    assert.equal(vv.shared_fp,true);
+    assert.deepEqual(a.ips,['192.0.2.11','192.0.2.22']);
     // B1: 공유 기기 표시 + ID별 실제 IP만
     assert.equal(a.shared_fp,true);
     assert.deepEqual(a.clarity_ids,['newB22','newB23','old4ld']);
@@ -73,6 +90,24 @@ try{
   r=await as(OWNER,"select * from public.search_traffic_by_query('id_1',365)");assert.equal(r.length,0);     // _ 는 한 글자 와일드카드가 아님
   r=await as(OWNER,"select * from public.search_traffic_by_query('x',365)");assert.equal(r.length,0);        // 2글자 미만
   r=await as(OWNER,"select * from public.search_traffic_by_query('old4ld',7)");assert.equal(r.length,0);      // 기간 밖
+  // 세션 중 IP 변경: 검색한 ID·IP가 실제 관측된 IP만 반환(max(ip)로 다른 IP를 섞지 않음)
+  r=await as(OWNER,"select * from public.search_traffic_by_query('cidSwA',365)");
+  assert.equal(r.length,2);r.forEach(x=>{assert.equal(x.ip,'192.0.2.31');assert.deepEqual(x.clarity_ids,['cidSwA']);assert.equal(x.shared_fp,true);});
+  r=await as(OWNER,"select * from public.search_traffic_by_query('192.0.2.32',365)");
+  assert.equal(r.length,1);assert.equal(r[0].ip,'192.0.2.32');assert.deepEqual(r[0].clarity_ids,['cidSwB']);
+  r=await as(OWNER,"select * from public.search_traffic_by_query('cidSwB',365)");
+  assert.equal(r.length,1);assert.equal(r[0].ip,'192.0.2.32');
+  // 같은 세션 안 방문자 2명: 검색 함수도 공유 기기(장기 함수와 일치)
+  r=await as(OWNER,"select * from public.search_traffic_by_query('198.51.100.50',365)");
+  assert.equal(r.length,2);r.forEach(x=>assert.equal(x.shared_fp,true));
+  // 정확한 IP가 부분 일치 55건에 밀리지 않음 + 전체 일치 수 표시
+  await db.exec(`insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at)
+    select '192.0.2.100','KR','Seoul','sP'||g,'implant',1,1,'page_view','{"path":"/"}'::jsonb,now()-(g||' minutes')::interval from generate_series(1,55) g;
+    insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
+    ('192.0.2.1','KR','Seoul','sE1','implant',1,1,'page_view','{"path":"/"}',now()-interval '30 days');`);
+  r=await as(OWNER,"select * from public.search_traffic_by_query('192.0.2.1',365)");
+  assert.equal(r.length,50);assert.equal(r[0].ip,'192.0.2.1');assert.equal(r[0].total_matches,57);
+  assert.ok(r.every(x=>x.total_matches===57));
   // 롤백
   await db.exec(rb);
   const exists=async n=>(await q(`select count(*)::int n from pg_proc where proname='${n}'`))[0].n;
@@ -81,6 +116,6 @@ try{
   assert.equal(await priv('anon',LT),false);assert.equal(await priv('authenticated',LT),true);assert.equal(await priv('service_role',LT),true);
   await assert.rejects(as(STAFF,'select * from public.get_longterm_scouts(90)'),/owner_only/);
   const rows=await as(MGR,'select * from public.get_longterm_scouts(90)');
-  assert.equal(Object.keys(rows[0]).length,21);assert.ok(!('clarity_ids' in rows[0]));assert.equal(rows.length,3);
+  assert.equal(Object.keys(rows[0]).length,21);assert.ok(!('clarity_ids' in rows[0]));assert.ok(rows.length>=5);
   console.log('PGLITE_TRAFFIC_LONGTERM_CLARITY_PASS: 24cols/acl/owner-manager-only/shared_fp/11ids/server-search/rollback-21cols');
 }finally{await db.close();}

@@ -72,7 +72,7 @@ begin
     group by ckey, sid
   ),
   cid_pairs as (
-    select ckey, clarity_id, array_agg(distinct ip) filter (where ip <> 'unknown') as c_ips
+    select ckey, clarity_id, array_agg(distinct ip order by ip) filter (where ip <> 'unknown') as c_ips
     from clustered
     where clarity_id is not null
     group by ckey, clarity_id
@@ -83,6 +83,28 @@ begin
       jsonb_object_agg(clarity_id, to_jsonb(coalesce(c_ips, array[]::text[]))) as clarity_ip_map
     from cid_pairs
     group by ckey
+  ),
+  cluster_raw as (
+    select ckey,
+      array_agg(distinct ip order by ip) filter (where ip <> 'unknown') as ips,
+      count(distinct vid) filter (where vid is not null)::int as distinct_vids,
+      count(distinct clarity_id) filter (where clarity_id is not null)::int as distinct_cids
+    from clustered
+    group by ckey
+  ),
+  fp_list as (
+    select distinct fp from base where fp is not null
+  ),
+  fp_share_365 as (
+    select
+      nullif(nullif(coalesce(e2.detail->>'device_fp', ''), 'fp_unknown'), '') as fp,
+      (count(distinct nullif(btrim(coalesce(e2.detail->>'vid', '')), '')) >= 2
+       or count(distinct nullif(btrim(coalesce(e2.detail->>'clarity_id', '')), '')) >= 2) as shared
+    from public.landing_events e2
+    where e2.created_at >= now() - interval '365 days'
+      and e2.event_type <> 'cors_check'
+      and nullif(nullif(coalesce(e2.detail->>'device_fp', ''), 'fp_unknown'), '') in (select fp from fp_list)
+    group by 1
   ),
   gaps as (
     select
@@ -107,7 +129,6 @@ begin
     select
       s.ckey,
       max(s.fp) as device_fp,
-      array_agg(distinct s.ip) filter (where s.ip <> 'unknown') as ips,
       max(nullif(s.city, '')) as city,
       max(nullif(s.country, '')) as country,
       min(s.sess_at) as first_seen,
@@ -120,16 +141,15 @@ begin
       count(*) filter (where s.has_kakao)::int as kakao_cnt,
       count(*) filter (where s.has_price)::int as price_views,
       array_agg(distinct s.site_ko) as sites,
-      (array_agg(distinct s.main_path) filter (where s.main_path is not null))[1:5] as top_paths,
-      count(distinct s.vid) filter (where s.vid is not null)::int as distinct_vids
+      (array_agg(distinct s.main_path) filter (where s.main_path is not null))[1:5] as top_paths
     from sess s
     group by s.ckey
   )
   select
     a.ckey as cluster_key,
-    case when array_length(a.ips, 1) >= 1 then 'ip:' || a.ips[1] else a.ckey end as primary_key,
+    case when array_length(cr.ips, 1) >= 1 then 'ip:' || cr.ips[1] else a.ckey end as primary_key,
     coalesce(a.device_fp, '') as device_fp,
-    coalesce(a.ips, array[]::text[]) as ips,
+    coalesce(cr.ips, array[]::text[]) as ips,
     coalesce(a.city, '') as city,
     coalesce(a.country, '') as country,
     a.first_seen,
@@ -149,11 +169,13 @@ begin
     coalesce(nullif(l_ip.memo, ''), l_fp.memo, '') as memo,
     coalesce(ca.clarity_ids, array[]::text[]) as clarity_ids,
     coalesce(ca.clarity_ip_map, '{}'::jsonb) as clarity_ip_map,
-    (a.device_fp is not null and (a.distinct_vids >= 2 or coalesce(array_length(ca.clarity_ids, 1), 0) >= 2)) as shared_fp
+    (a.device_fp is not null and (coalesce(cr.distinct_vids, 0) >= 2 or coalesce(cr.distinct_cids, 0) >= 2 or coalesce(fs.shared, false))) as shared_fp
   from agg a
   left join gap_stats g on g.ckey = a.ckey
   left join cid_agg ca on ca.ckey = a.ckey
-  left join public.visitor_ip_labels l_ip on array_length(a.ips, 1) >= 1 and l_ip.key = 'ip:' || a.ips[1]
+  left join cluster_raw cr on cr.ckey = a.ckey
+  left join fp_share_365 fs on fs.fp = a.device_fp
+  left join public.visitor_ip_labels l_ip on array_length(cr.ips, 1) >= 1 and l_ip.key = 'ip:' || cr.ips[1]
   left join public.visitor_ip_labels l_fp on a.device_fp is not null and l_fp.key = 'fp:' || a.device_fp
   where a.session_count >= 2 or coalesce(l_ip.label, l_fp.label, '') <> ''
   order by
@@ -170,9 +192,10 @@ revoke all on function public.get_longterm_scouts(integer) from public, anon;
 grant execute on function public.get_longterm_scouts(integer) to authenticated, service_role;
 
 -- 서버 전체 검색: 허브가 받는 최근 2,000건·장기 100묶음 한계를 넘어 Clarity ID·IP·기기·방문자·지역으로 최대 1년을 직접 찾는다.
--- 결과는 「그 세션에서 실제로 관측된」 IP·ID이며, 같은 기기지문을 여러 방문자가 나눠 쓰면 shared_fp=true.
+-- 결과는 「(세션, IP) 단위로 실제 관측된」 행이며 세션 안에서 IP가 바뀌어도 서로 합치지 않는다(IP 최댓값 선택 금지).
+-- 정확히 일치하는 행을 먼저, 그 다음 최근순으로 50건. total_matches 는 자르기 전 전체 일치 수.
 create function public.search_traffic_by_query(p_query text, p_days integer default 365)
- returns table(session_id text, ip text, city text, country text, device_fp text, vid text, clarity_ids text[], site_ko text, path text, visit_count integer, stay_sec integer, first_seen timestamp with time zone, last_seen timestamp with time zone, label text, memo text, shared_fp boolean)
+ returns table(session_id text, ip text, city text, country text, device_fp text, vid text, clarity_ids text[], site_ko text, path text, visit_count integer, stay_sec integer, first_seen timestamp with time zone, last_seen timestamp with time zone, label text, memo text, shared_fp boolean, total_matches integer)
  language plpgsql
  security definer
  set search_path to 'public', 'pg_temp'
@@ -180,6 +203,7 @@ as $function$
 #variable_conflict use_column
 declare
   v_q text;
+  v_q_low text;
   v_pat text;
   v_days integer;
 begin
@@ -197,8 +221,9 @@ begin
   if length(v_q) < 2 then
     return;
   end if;
+  v_q_low := lower(v_q);
   v_days := greatest(1, least(coalesce(p_days, 365), 365));
-  v_pat := '%' || replace(replace(replace(lower(v_q), '\', '\\'), '%', '\%'), '_', '\_') || '%';
+  v_pat := '%' || replace(replace(replace(v_q_low, '\', '\\'), '%', '\%'), '_', '\_') || '%';
 
   return query
   with ev as (
@@ -221,31 +246,21 @@ begin
     where e.created_at >= now() - make_interval(days => v_days)
       and e.event_type <> 'cors_check'
   ),
-  hit_sess as (
-    select distinct ev.sid
-    from ev
-    where lower(coalesce(ev.clarity_id, '')) like v_pat escape '\'
-       or lower(ev.ip) like v_pat escape '\'
-       or lower(coalesce(ev.fp, '')) like v_pat escape '\'
-       or lower(coalesce(ev.vid, '')) like v_pat escape '\'
-       or lower(ev.city) like v_pat escape '\'
-       or lower(ev.country) like v_pat escape '\'
-  ),
   fp_share as (
     select ev.fp, (count(distinct ev.vid) >= 2 or count(distinct ev.clarity_id) >= 2) as shared
     from ev
     where ev.fp is not null
     group by ev.fp
   ),
-  sess as (
+  sess_ip as (
     select
       ev.sid,
-      max(ev.ip) as ip,
-      max(ev.city) as city,
-      max(ev.country) as country,
-      max(ev.fp) as fp,
-      max(ev.vid) as vid,
-      array_agg(distinct ev.clarity_id) filter (where ev.clarity_id is not null) as cids,
+      ev.ip,
+      max(nullif(ev.city, '')) as city,
+      max(nullif(ev.country, '')) as country,
+      array_agg(distinct ev.fp order by ev.fp) filter (where ev.fp is not null) as fps,
+      array_agg(distinct ev.vid order by ev.vid) filter (where ev.vid is not null) as vids,
+      array_agg(distinct ev.clarity_id order by ev.clarity_id) filter (where ev.clarity_id is not null) as cids,
       max(case when lower(ev.ad) = 'homepage' or lower(ev.dsite) = 'homepage' then '공식 홈'
                when lower(ev.ad) = 'ortho' then '교정 광고'
                else '임플란트 광고' end) as site_ko,
@@ -255,31 +270,54 @@ begin
       min(ev.created_at) as first_seen,
       max(ev.created_at) as last_seen
     from ev
-    join hit_sess h on h.sid = ev.sid
-    group by ev.sid
+    group by ev.sid, ev.ip
+  ),
+  matched as (
+    select
+      s.*,
+      case when lower(s.ip) = v_q_low
+             or exists (select 1 from unnest(coalesce(s.cids, array[]::text[])) u(x) where lower(u.x) = v_q_low)
+             or exists (select 1 from unnest(coalesce(s.fps, array[]::text[])) u(x) where lower(u.x) = v_q_low)
+             or exists (select 1 from unnest(coalesce(s.vids, array[]::text[])) u(x) where lower(u.x) = v_q_low)
+           then 0 else 1 end as exact_rank
+    from sess_ip s
+    where lower(s.ip) like v_pat escape '\'
+       or exists (select 1 from unnest(coalesce(s.cids, array[]::text[])) u(x) where lower(u.x) like v_pat escape '\')
+       or exists (select 1 from unnest(coalesce(s.fps, array[]::text[])) u(x) where lower(u.x) like v_pat escape '\')
+       or exists (select 1 from unnest(coalesce(s.vids, array[]::text[])) u(x) where lower(u.x) like v_pat escape '\')
+       or lower(coalesce(s.city, '')) like v_pat escape '\'
+       or lower(coalesce(s.country, '')) like v_pat escape '\'
+  ),
+  ranked as (
+    select
+      m.*,
+      count(*) over ()::int as total_matches,
+      (coalesce(array_length(m.fps, 1), 0) >= 2
+        or exists (select 1 from unnest(coalesce(m.fps, array[]::text[])) u(x) join fp_share fs on fs.fp = u.x where fs.shared)) as shared_fp
+    from matched m
   )
   select
-    s.sid as session_id,
-    s.ip,
-    s.city,
-    s.country,
-    coalesce(s.fp, '') as device_fp,
-    coalesce(s.vid, '') as vid,
-    coalesce(s.cids, array[]::text[]) as clarity_ids,
-    s.site_ko,
-    coalesce(s.path, '') as path,
-    s.visit_count,
-    s.stay_sec,
-    s.first_seen,
-    s.last_seen,
+    r.sid as session_id,
+    r.ip,
+    coalesce(r.city, '') as city,
+    coalesce(r.country, '') as country,
+    coalesce(r.fps[1], '') as device_fp,
+    coalesce(r.vids[1], '') as vid,
+    coalesce(r.cids, array[]::text[]) as clarity_ids,
+    r.site_ko,
+    coalesce(r.path, '') as path,
+    r.visit_count,
+    r.stay_sec,
+    r.first_seen,
+    r.last_seen,
     coalesce(l_ip.label, l_fp.label, '') as label,
     coalesce(nullif(l_ip.memo, ''), l_fp.memo, '') as memo,
-    coalesce(fs.shared, false) as shared_fp
-  from sess s
-  left join public.visitor_ip_labels l_ip on l_ip.key = 'ip:' || s.ip
-  left join public.visitor_ip_labels l_fp on s.fp is not null and l_fp.key = 'fp:' || s.fp
-  left join fp_share fs on fs.fp = s.fp
-  order by s.last_seen desc
+    r.shared_fp,
+    r.total_matches
+  from ranked r
+  left join public.visitor_ip_labels l_ip on l_ip.key = 'ip:' || r.ip
+  left join public.visitor_ip_labels l_fp on r.fps[1] is not null and not r.shared_fp and l_fp.key = 'fp:' || r.fps[1]
+  order by r.exact_rank asc, r.last_seen desc
   limit 50;
 end;
 $function$;
