@@ -44,25 +44,42 @@ try{
     ('198.51.100.50','KR','Seoul','sV','implant',1,2,'page_view','{"device_fp":"fp_vv000001","vid":"v1","path":"/"}',now()-interval '8 days'),
     ('198.51.100.50','KR','Seoul','sV','implant',1,3,'page_view','{"device_fp":"fp_vv000001","vid":"v2","path":"/"}',now()-interval '8 days'+interval '1 minute'),
     ('198.51.100.50','KR','Seoul','sV2','implant',1,2,'page_view','{"device_fp":"fp_vv000001","vid":"v1","path":"/"}',now()-interval '1 days');`);
+  // B5: 운영에 이미 있는 21열 get_longterm_scouts 를 먼저 설치하고(세션 중 IP가 .30→.32로 바뀐 자료 포함), 마이그레이션 전후로 결과·권한이 100% 같은지 본다
+  await db.exec(`insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
+    ('192.0.2.230','KR','Seoul','sB5a','homepage',1,5,'page_view','{\"device_fp\":\"fp_b5000001\",\"vid\":\"vB5\",\"path\":\"/\",\"site\":\"homepage\"}',now()-interval '5 days'),
+    ('192.0.2.232','KR','Seoul','sB5a','homepage',1,5,'page_view','{\"device_fp\":\"fp_b5000001\",\"vid\":\"vB5\",\"path\":\"/\",\"site\":\"homepage\"}',now()-interval '5 days'+interval '1 minute'),
+    ('192.0.2.232','KR','Seoul','sB5b','homepage',1,5,'page_view','{\"device_fp\":\"fp_b5000001\",\"vid\":\"vB5\",\"path\":\"/\",\"site\":\"homepage\"}',now()-interval '1 days');`);
+  await db.exec(fs.readFileSync('tests/sql/legacy_get_longterm_scouts_21.sql','utf8'));
+  const legacySnap=async()=>JSON.stringify(await as(OWNER,'select * from public.get_longterm_scouts(90)'));
+  const legacyAcl=async()=>(await q("select proacl::text a from pg_proc where proname='get_longterm_scouts'"))[0].a;
+  const legacyBefore=await legacySnap(),legacyAclBefore=await legacyAcl();
+  const legacyBeforeRows=JSON.parse(legacyBefore);
+  assert.equal(Object.keys(legacyBeforeRows[0]).length,21);
   const sql=fs.readFileSync('db/traffic_longterm_clarity_20261216.sql','utf8');
   const rb=fs.readFileSync('db/traffic_longterm_clarity_20261216_rollback.sql','utf8');
   await db.exec(sql);
+  assert.equal(await legacySnap(),legacyBefore,'B5: 기존 get_longterm_scouts 결과가 마이그레이션 전후로 같아야 함');
+  assert.equal(await legacyAcl(),legacyAclBefore,'B5: 기존 함수 권한 불변');
+  const b5Legacy=legacyBeforeRows.find(r=>r.device_fp==='fp_b5000001');
+  assert.deepEqual(b5Legacy.ips,['192.0.2.232']);
   const priv=async(r,fn)=>(await q(`select has_function_privilege('${r}','${fn}','execute') ok`))[0].ok;
-  const LT='public.get_longterm_scouts(integer)',SR='public.search_traffic_by_query(text,integer)';
+  const LT='public.get_longterm_scouts_v2(integer)',SR='public.search_traffic_by_query(text,integer)';
   for(const fn of [LT,SR]){
     assert.equal(await priv('anon',fn),false,'anon 실행 불가 '+fn);
     assert.equal(await priv('authenticated',fn),true);
     assert.equal(await priv('service_role',fn),true);
   }
-  await assert.rejects(as(STAFF,'select * from public.get_longterm_scouts(90)'),/owner_only/);
+  await assert.rejects(as(STAFF,'select * from public.get_longterm_scouts_v2(90)'),/owner_only/);
   await assert.rejects(as(STAFF,"select * from public.search_traffic_by_query('id11',365)"),/owner_only/);
   for(const uid of [OWNER,MGR]){
-    const rows=await as(uid,'select * from public.get_longterm_scouts(90)');
-    assert.equal(rows.length,5);
+    const rows=await as(uid,'select * from public.get_longterm_scouts_v2(90)');
+    assert.equal(rows.length,6);
     assert.equal(Object.keys(rows[0]).length,24);
     const a=rows.find(r=>r.device_fp==='fp_aaaa1111'),b=rows.find(r=>r.device_fp==='fp_bbbb2222'),c=rows.find(r=>r.device_fp==='fp_cccc3333');
     const sw=rows.find(r=>r.device_fp==='fp_sw000001'),vv=rows.find(r=>r.device_fp==='fp_vv000001');
     // 세션 중 IP 변경: 두 IP 모두 보존, 공유 기기, ID별 IP 분리
+    // B5: v2 는 세션 안에서 바뀐 IP(.30→.32)도 모두 담지만, 기존 함수는 그대로(.32만)
+    const b5=rows.find(r=>r.device_fp==='fp_b5000001');assert.deepEqual(b5.ips,['192.0.2.230','192.0.2.232']);
     assert.deepEqual(sw.ips,['192.0.2.31','192.0.2.32']);assert.equal(sw.shared_fp,true);
     assert.deepEqual(sw.clarity_ip_map,{cidSwA:['192.0.2.31'],cidSwB:['192.0.2.32']});
     // 같은 세션 안 방문자 2명: 장기 함수도 공유 기기
@@ -146,7 +163,7 @@ try{
     ('ip:192.0.2.150','clinic_ignore','병원 IP'),('fp:fp_cb0001','banned','기기 차단'),('fp:fp_sc0001','clinic_ignore','공유 기기 병원 딱지');`);
   r=await as(OWNER,"select * from public.search_traffic_by_query('192.0.2.150',365)");
   assert.equal(r.length,2);r.forEach(x=>{assert.equal(x.label,'banned');assert.equal(x.memo,'기기 차단');});
-  let lt=await as(OWNER,'select * from public.get_longterm_scouts(90)');
+  let lt=await as(OWNER,'select * from public.get_longterm_scouts_v2(90)');
   assert.equal(lt.find(x=>x.device_fp==='fp_cb0001').label,'banned');
   assert.equal(lt.find(x=>x.device_fp==='fp_sc0001').label,'');
   // R4-05: IPv6 — IPv4가 든 완전 주소는 정확 일치, 풀어 쓴 주소도 같은 주소, 앞부분 입력은 부분 일치
@@ -160,14 +177,42 @@ try{
   assert.equal(r.length,1);assert.equal(r[0].ip,'2001:db8:1::1');
   r=await as(OWNER,"select * from public.search_traffic_by_query('2001:db8:1',365)");
   assert.equal(r.length,1);assert.equal(r[0].ip,'2001:db8:1::1');
+  // B4: 옛 표기(풀어 쓴 IPv6)로 저장된 차단 키도 축약형 방문 기록에 banned 로 붙는다(실제 ban-check 와 같은 기준)
+  await db.exec(`insert into public.visitor_ip_labels(key,label,memo) values('ip:2001:0db8:0001:0000:0000:0000:0000:0001','banned','옛 표기 차단');`);
+  r=await as(OWNER,"select * from public.search_traffic_by_query('2001:db8:1::1',365)");
+  assert.equal(r.length,1);assert.equal(r[0].label,'banned');assert.equal(r[0].memo,'옛 표기 차단');
+  lt=await as(OWNER,'select * from public.get_longterm_scouts_v2(90)');
+  assert.equal(lt.find(x=>x.ips.includes('2001:db8:1::1')).label,'banned');
+  // 묶음 안 IP 중 하나라도 영구 차단이면 banned (첫 IP 가 병원제외여도)
+  await db.exec(`insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
+    ('192.0.2.171','KR','Seoul','sM1','implant',1,1,'page_view','{\"device_fp\":\"fp_m0000001\",\"vid\":\"vm\",\"path\":\"/\"}',now()-interval '6 days'),
+    ('192.0.2.172','KR','Seoul','sM1','implant',1,1,'page_view','{\"device_fp\":\"fp_m0000001\",\"vid\":\"vm\",\"path\":\"/\"}',now()-interval '6 days'+interval '1 minute'),
+    ('192.0.2.172','KR','Seoul','sM2','implant',1,1,'page_view','{\"device_fp\":\"fp_m0000001\",\"vid\":\"vm\",\"path\":\"/\"}',now()-interval '1 days');
+    insert into public.visitor_ip_labels(key,label,memo) values('ip:192.0.2.171','clinic_ignore','병원'),('ip:192.0.2.172','banned','둘째 IP 차단');`);
+  lt=await as(OWNER,'select * from public.get_longterm_scouts_v2(90)');
+  assert.equal(lt.find(x=>x.device_fp==='fp_m0000001').label,'banned');
+  // 묶음 안 IP 일부만 병원제외면 병원으로 숨기지 않고(label 빈 값), 모든 IP가 병원제외일 때만 clinic_ignore
+  await db.exec(`insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
+    ('192.0.2.181','KR','Seoul','sP1','implant',1,1,'page_view','{\"device_fp\":\"fp_p0000001\",\"vid\":\"vp\",\"path\":\"/\"}',now()-interval '6 days'),
+    ('192.0.2.182','KR','Seoul','sP2','implant',1,1,'page_view','{\"device_fp\":\"fp_p0000001\",\"vid\":\"vp\",\"path\":\"/\"}',now()-interval '2 days'),
+    ('192.0.2.183','KR','Seoul','sQ1','implant',1,1,'page_view','{\"device_fp\":\"fp_q0000001\",\"vid\":\"vq\",\"path\":\"/\"}',now()-interval '6 days'),
+    ('192.0.2.184','KR','Seoul','sQ2','implant',1,1,'page_view','{\"device_fp\":\"fp_q0000001\",\"vid\":\"vq\",\"path\":\"/\"}',now()-interval '2 days');
+    insert into public.visitor_ip_labels(key,label,memo) values('ip:192.0.2.181','clinic_ignore','병원 일부'),('ip:192.0.2.183','clinic_ignore','병원'),('ip:192.0.2.184','clinic_ignore','병원');`);
+  lt=await as(OWNER,'select * from public.get_longterm_scouts_v2(90)');
+  assert.equal(lt.find(x=>x.device_fp==='fp_p0000001').label,'');
+  assert.equal(lt.find(x=>x.device_fp==='fp_q0000001').label,'clinic_ignore');
   // 롤백
+  const legacyMid=await legacySnap();
   await db.exec(rb);
   const exists=async n=>(await q(`select count(*)::int n from pg_proc where proname='${n}'`))[0].n;
   assert.equal(await exists('search_traffic_by_query'),0);
+  assert.equal(await exists('get_longterm_scouts_v2'),0);
   assert.equal(await exists('get_longterm_scouts'),1);
-  assert.equal(await priv('anon',LT),false);assert.equal(await priv('authenticated',LT),true);assert.equal(await priv('service_role',LT),true);
+  const L0='public.get_longterm_scouts(integer)';
+  assert.equal(await priv('anon',L0),false);assert.equal(await priv('authenticated',L0),true);assert.equal(await priv('service_role',L0),true);
   await assert.rejects(as(STAFF,'select * from public.get_longterm_scouts(90)'),/owner_only/);
   const rows=await as(MGR,'select * from public.get_longterm_scouts(90)');
   assert.equal(Object.keys(rows[0]).length,21);assert.ok(!('clarity_ids' in rows[0]));assert.ok(rows.length>=5);
-  console.log('PGLITE_TRAFFIC_LONGTERM_CLARITY_PASS: 24cols/acl/owner-manager-only/shared_fp/11ids/server-search/rollback-21cols');
+  assert.equal(await legacySnap(),legacyMid,'롤백 뒤에도 기존 함수 결과 불변');
+  console.log('PGLITE_TRAFFIC_LONGTERM_CLARITY_PASS: v2-24cols/legacy-21cols-untouched/acl/owner-manager-only/shared_fp/11ids/server-search/ipv6-legacy-ban/rollback');
 }finally{await db.close();}

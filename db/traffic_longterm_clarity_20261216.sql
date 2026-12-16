@@ -1,12 +1,13 @@
--- 장기·주기 정찰 추적에 Clarity ID 목록(clarity_ids)·ID별 실제 IP(clarity_ip_map)·공유기기 표시(shared_fp) 추가 + 서버 전체 검색 RPC(search_traffic_by_query) (원장 12-16 「제안 2」 · Astra 1차 B1~B3 반영)
--- 반환 칸이 늘어나므로 CREATE OR REPLACE 가 불가 → DROP 후 다시 만들고 권한을 복구한다.
+-- 장기·주기 정찰 추적 확장판 get_longterm_scouts_v2(24칸: Clarity ID 목록 clarity_ids·ID별 실제 IP clarity_ip_map·공유기기 표시 shared_fp) + 서버 전체 검색 RPC(search_traffic_by_query)
+-- 기존 get_longterm_scouts(integer)(21칸)는 건드리지 않는다 → DB를 먼저 바꿔도 구 허브·이미 열린 화면의 동작(기본 차단 대상 IP 등)이 그대로다.
+-- IP 딱지는 IPv4·IPv6 표기가 달라도(축약·풀어 쓰기·대소문자) 같은 주소로 맞춰 찾고, 묶음 안 IP 중 하나라도 영구 차단이면 banned가 이긴다.
 -- 기존 규칙 유지: 원장·매니저만 호출(owner_only 예외) · security definer · #variable_conflict use_column
 begin;
 
 drop function if exists public.search_traffic_by_query(text, integer);
-drop function if exists public.get_longterm_scouts(integer);
+drop function if exists public.get_longterm_scouts_v2(integer);
 
-create function public.get_longterm_scouts(p_days integer default 90)
+create function public.get_longterm_scouts_v2(p_days integer default 90)
  returns table(cluster_key text, primary_key text, device_fp text, ips text[], city text, country text, first_seen timestamp with time zone, last_seen timestamp with time zone, span_days numeric, distinct_days integer, distinct_weeks integer, session_count integer, avg_gap_hours numeric, gap_regularity numeric, lead_cnt integer, kakao_cnt integer, price_views integer, sites text[], top_paths text[], label text, memo text, clarity_ids text[], clarity_ip_map jsonb, shared_fp boolean)
  language plpgsql
  security definer
@@ -91,6 +92,35 @@ begin
       count(distinct clarity_id) filter (where clarity_id is not null)::int as distinct_cids
     from clustered
     group by ckey
+  ),
+  ip_labels as (
+    select distinct on (z.k) z.k as ip_key_norm, z.label, z.memo
+    from (
+      select
+        case when position('/' in btrim(substr(l.key, 4))) = 0 and (btrim(substr(l.key, 4)) ~ '^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$' or position(':' in btrim(substr(l.key, 4))) > 0) and pg_input_is_valid(btrim(substr(l.key, 4)), 'inet') then host(btrim(substr(l.key, 4))::inet) else lower(btrim(substr(l.key, 4))) end as k,
+        l.label, l.memo, l.key
+      from public.visitor_ip_labels l
+      where l.key like 'ip:%'
+    ) z
+    order by z.k, (case when z.label = 'banned' then 0 else 1 end), z.key
+  ),
+  cluster_ip_label as (
+    -- 묶음의 IP 딱지: banned가 하나라도 있으면 banned → 없으면 첫 비병원 딱지 → 묶음 안 모든 IP가 병원제외일 때만 병원제외(허브 화면의 ltRowLbl과 같은 규칙)
+    select c.ckey,
+      (array_agg(c.label order by c.rk, c.pos))[1] as label,
+      (array_agg(c.memo order by c.rk, c.pos))[1] as memo
+    from (
+      select cr.ckey, il.label, il.memo, array_position(cr.ips, u.ip) as pos,
+        cardinality(cr.ips) as n_ips,
+        count(*) filter (where il.label = 'clinic_ignore') over (partition by cr.ckey) as n_clinic,
+        case when il.label = 'banned' then 0 when il.label <> 'clinic_ignore' then 1 else 2 end as rk
+      from cluster_raw cr
+      cross join lateral unnest(cr.ips) as u(ip)
+      join ip_labels il
+        on il.ip_key_norm = (case when position('/' in btrim(u.ip)) = 0 and (btrim(u.ip) ~ '^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$' or position(':' in btrim(u.ip)) > 0) and pg_input_is_valid(btrim(u.ip), 'inet') then host(btrim(u.ip)::inet) else lower(btrim(u.ip)) end)
+    ) c
+    where c.rk < 2 or c.n_clinic = c.n_ips
+    group by c.ckey
   ),
   fp_list as (
     select distinct fp from base where fp is not null
@@ -179,7 +209,7 @@ begin
   left join cid_agg ca on ca.ckey = a.ckey
   left join cluster_raw cr on cr.ckey = a.ckey
   left join fp_share_365 fs on fs.fp = a.device_fp
-  left join public.visitor_ip_labels l_ip on array_length(cr.ips, 1) >= 1 and l_ip.key = 'ip:' || cr.ips[1]
+  left join cluster_ip_label l_ip on l_ip.ckey = a.ckey
   left join public.visitor_ip_labels l_fp on a.device_fp is not null and (l_fp.label = 'banned' or not (coalesce(cr.distinct_vids, 0) >= 2 or coalesce(cr.distinct_cids, 0) >= 2 or coalesce(fs.shared, false))) and l_fp.key = 'fp:' || a.device_fp
   where a.session_count >= 2 or coalesce(l_ip.label, l_fp.label, '') <> ''
   order by
@@ -192,8 +222,8 @@ begin
 end;
 $function$;
 
-revoke all on function public.get_longterm_scouts(integer) from public, anon;
-grant execute on function public.get_longterm_scouts(integer) to authenticated, service_role;
+revoke all on function public.get_longterm_scouts_v2(integer) from public, anon;
+grant execute on function public.get_longterm_scouts_v2(integer) to authenticated, service_role;
 
 -- 서버 전체 검색: 허브가 받는 최근 2,000건·장기 100묶음 한계를 넘어 Clarity ID·IP·기기·방문자·지역으로 최대 1년을 직접 찾는다.
 -- 결과는 「(세션, IP) 단위로 실제 관측된」 행이며 세션 안에서 IP가 바뀌어도 서로 합치지 않는다(IP 최댓값 선택 금지).
@@ -266,6 +296,17 @@ begin
     from ev
     where ev.fp is not null
     group by ev.fp
+  ),
+  ip_labels as (
+    select distinct on (z.k) z.k as ip_key_norm, z.label, z.memo
+    from (
+      select
+        case when position('/' in btrim(substr(l.key, 4))) = 0 and (btrim(substr(l.key, 4)) ~ '^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$' or position(':' in btrim(substr(l.key, 4))) > 0) and pg_input_is_valid(btrim(substr(l.key, 4)), 'inet') then host(btrim(substr(l.key, 4))::inet) else lower(btrim(substr(l.key, 4))) end as k,
+        l.label, l.memo, l.key
+      from public.visitor_ip_labels l
+      where l.key like 'ip:%'
+    ) z
+    order by z.k, (case when z.label = 'banned' then 0 else 1 end), z.key
   ),
   sess_ip as (
     select
@@ -345,7 +386,7 @@ begin
     r.shared_fp,
     r.total_matches
   from ranked r
-  left join public.visitor_ip_labels l_ip on l_ip.key = 'ip:' || r.ip
+  left join ip_labels l_ip on l_ip.ip_key_norm = coalesce(nullif(r.ip_norm, ''), lower(btrim(r.ip)))
   left join public.visitor_ip_labels l_fp on r.fp_key <> '' and (not r.shared_fp or l_fp.label = 'banned') and l_fp.key = 'fp:' || r.fp_key
   order by r.exact_rank asc, r.last_seen desc
   limit 50;
