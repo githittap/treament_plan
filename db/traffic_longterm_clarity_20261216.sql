@@ -1,12 +1,13 @@
--- 장기·주기 정찰 추적에 Clarity ID 목록(clarity_ids) 칸 추가 (원장 12-16 「제안 2」)
+-- 장기·주기 정찰 추적에 Clarity ID 목록(clarity_ids)·ID별 실제 IP(clarity_ip_map)·공유기기 표시(shared_fp) 추가 + 서버 전체 검색 RPC(search_traffic_by_query) (원장 12-16 「제안 2」 · Astra 1차 B1~B3 반영)
 -- 반환 칸이 늘어나므로 CREATE OR REPLACE 가 불가 → DROP 후 다시 만들고 권한을 복구한다.
 -- 기존 규칙 유지: 원장·매니저만 호출(owner_only 예외) · security definer · #variable_conflict use_column
 begin;
 
+drop function if exists public.search_traffic_by_query(text, integer);
 drop function if exists public.get_longterm_scouts(integer);
 
 create function public.get_longterm_scouts(p_days integer default 90)
- returns table(cluster_key text, primary_key text, device_fp text, ips text[], city text, country text, first_seen timestamp with time zone, last_seen timestamp with time zone, span_days numeric, distinct_days integer, distinct_weeks integer, session_count integer, avg_gap_hours numeric, gap_regularity numeric, lead_cnt integer, kakao_cnt integer, price_views integer, sites text[], top_paths text[], label text, memo text, clarity_ids text[])
+ returns table(cluster_key text, primary_key text, device_fp text, ips text[], city text, country text, first_seen timestamp with time zone, last_seen timestamp with time zone, span_days numeric, distinct_days integer, distinct_weeks integer, session_count integer, avg_gap_hours numeric, gap_regularity numeric, lead_cnt integer, kakao_cnt integer, price_views integer, sites text[], top_paths text[], label text, memo text, clarity_ids text[], clarity_ip_map jsonb, shared_fp boolean)
  language plpgsql
  security definer
  set search_path to 'public', 'pg_temp'
@@ -35,6 +36,7 @@ begin
       coalesce(nullif(e.session_id, ''), 'row_' || e.id::text) as sid,
       nullif(nullif(coalesce(e.detail->>'device_fp', ''), 'fp_unknown'), '') as fp,
       nullif(btrim(coalesce(e.detail->>'clarity_id', '')), '') as clarity_id,
+      nullif(btrim(coalesce(e.detail->>'vid', '')), '') as vid,
       coalesce(e.ad, '') as ad,
       coalesce(e.detail->>'site', '') as dsite,
       coalesce(e.detail->>'path', '') as path,
@@ -58,7 +60,7 @@ begin
       max(ip) as ip,
       max(city) as city,
       max(country) as country,
-      max(clarity_id) as clarity_id,
+      max(vid) as vid,
       bool_or(event_type = 'lead_submit') as has_lead,
       bool_or(event_type = 'kakao_click') as has_kakao,
       bool_or(lower(path) like '%price%') as has_price,
@@ -68,6 +70,19 @@ begin
       max(nullif(path, '')) as main_path
     from clustered
     group by ckey, sid
+  ),
+  cid_pairs as (
+    select ckey, clarity_id, array_agg(distinct ip) filter (where ip <> 'unknown') as c_ips
+    from clustered
+    where clarity_id is not null
+    group by ckey, clarity_id
+  ),
+  cid_agg as (
+    select ckey,
+      array_agg(clarity_id order by clarity_id) as clarity_ids,
+      jsonb_object_agg(clarity_id, to_jsonb(coalesce(c_ips, array[]::text[]))) as clarity_ip_map
+    from cid_pairs
+    group by ckey
   ),
   gaps as (
     select
@@ -106,7 +121,7 @@ begin
       count(*) filter (where s.has_price)::int as price_views,
       array_agg(distinct s.site_ko) as sites,
       (array_agg(distinct s.main_path) filter (where s.main_path is not null))[1:5] as top_paths,
-      (array_agg(distinct s.clarity_id) filter (where s.clarity_id is not null))[1:10] as clarity_ids
+      count(distinct s.vid) filter (where s.vid is not null)::int as distinct_vids
     from sess s
     group by s.ckey
   )
@@ -132,9 +147,12 @@ begin
     coalesce(a.top_paths, array[]::text[]) as top_paths,
     coalesce(l_ip.label, l_fp.label, '') as label,
     coalesce(nullif(l_ip.memo, ''), l_fp.memo, '') as memo,
-    coalesce(a.clarity_ids, array[]::text[]) as clarity_ids
+    coalesce(ca.clarity_ids, array[]::text[]) as clarity_ids,
+    coalesce(ca.clarity_ip_map, '{}'::jsonb) as clarity_ip_map,
+    (a.device_fp is not null and (a.distinct_vids >= 2 or coalesce(array_length(ca.clarity_ids, 1), 0) >= 2)) as shared_fp
   from agg a
   left join gap_stats g on g.ckey = a.ckey
+  left join cid_agg ca on ca.ckey = a.ckey
   left join public.visitor_ip_labels l_ip on array_length(a.ips, 1) >= 1 and l_ip.key = 'ip:' || a.ips[1]
   left join public.visitor_ip_labels l_fp on a.device_fp is not null and l_fp.key = 'fp:' || a.device_fp
   where a.session_count >= 2 or coalesce(l_ip.label, l_fp.label, '') <> ''
@@ -150,5 +168,123 @@ $function$;
 
 revoke all on function public.get_longterm_scouts(integer) from public, anon;
 grant execute on function public.get_longterm_scouts(integer) to authenticated, service_role;
+
+-- 서버 전체 검색: 허브가 받는 최근 2,000건·장기 100묶음 한계를 넘어 Clarity ID·IP·기기·방문자·지역으로 최대 1년을 직접 찾는다.
+-- 결과는 「그 세션에서 실제로 관측된」 IP·ID이며, 같은 기기지문을 여러 방문자가 나눠 쓰면 shared_fp=true.
+create function public.search_traffic_by_query(p_query text, p_days integer default 365)
+ returns table(session_id text, ip text, city text, country text, device_fp text, vid text, clarity_ids text[], site_ko text, path text, visit_count integer, stay_sec integer, first_seen timestamp with time zone, last_seen timestamp with time zone, label text, memo text, shared_fp boolean)
+ language plpgsql
+ security definer
+ set search_path to 'public', 'pg_temp'
+as $function$
+#variable_conflict use_column
+declare
+  v_q text;
+  v_pat text;
+  v_days integer;
+begin
+  if not exists (
+    select 1 from public.profiles p
+    where p.user_id = auth.uid()
+      and p.active
+      and p.approved
+      and p.role in ('owner','manager')
+  ) then
+    raise exception 'owner_only';
+  end if;
+
+  v_q := btrim(coalesce(p_query, ''));
+  if length(v_q) < 2 then
+    return;
+  end if;
+  v_days := greatest(1, least(coalesce(p_days, 365), 365));
+  v_pat := '%' || replace(replace(replace(lower(v_q), '\', '\\'), '%', '\%'), '_', '\_') || '%';
+
+  return query
+  with ev as (
+    select
+      e.id,
+      e.created_at,
+      coalesce(nullif(e.ip, ''), 'unknown') as ip,
+      coalesce(e.city, '') as city,
+      coalesce(e.country, '') as country,
+      coalesce(nullif(e.session_id, ''), 'row_' || e.id::text) as sid,
+      nullif(nullif(coalesce(e.detail->>'device_fp', ''), 'fp_unknown'), '') as fp,
+      nullif(btrim(coalesce(e.detail->>'vid', '')), '') as vid,
+      nullif(btrim(coalesce(e.detail->>'clarity_id', '')), '') as clarity_id,
+      coalesce(e.ad, '') as ad,
+      coalesce(e.detail->>'site', '') as dsite,
+      coalesce(e.detail->>'path', '') as path,
+      coalesce(e.visit_count, 1) as visit_count,
+      coalesce(e.stay_sec, 0) as stay_sec
+    from public.landing_events e
+    where e.created_at >= now() - make_interval(days => v_days)
+      and e.event_type <> 'cors_check'
+  ),
+  hit_sess as (
+    select distinct ev.sid
+    from ev
+    where lower(coalesce(ev.clarity_id, '')) like v_pat escape '\'
+       or lower(ev.ip) like v_pat escape '\'
+       or lower(coalesce(ev.fp, '')) like v_pat escape '\'
+       or lower(coalesce(ev.vid, '')) like v_pat escape '\'
+       or lower(ev.city) like v_pat escape '\'
+       or lower(ev.country) like v_pat escape '\'
+  ),
+  fp_share as (
+    select ev.fp, (count(distinct ev.vid) >= 2 or count(distinct ev.clarity_id) >= 2) as shared
+    from ev
+    where ev.fp is not null
+    group by ev.fp
+  ),
+  sess as (
+    select
+      ev.sid,
+      max(ev.ip) as ip,
+      max(ev.city) as city,
+      max(ev.country) as country,
+      max(ev.fp) as fp,
+      max(ev.vid) as vid,
+      array_agg(distinct ev.clarity_id) filter (where ev.clarity_id is not null) as cids,
+      max(case when lower(ev.ad) = 'homepage' or lower(ev.dsite) = 'homepage' then '공식 홈'
+               when lower(ev.ad) = 'ortho' then '교정 광고'
+               else '임플란트 광고' end) as site_ko,
+      max(nullif(ev.path, '')) as path,
+      max(ev.visit_count) as visit_count,
+      max(ev.stay_sec) as stay_sec,
+      min(ev.created_at) as first_seen,
+      max(ev.created_at) as last_seen
+    from ev
+    join hit_sess h on h.sid = ev.sid
+    group by ev.sid
+  )
+  select
+    s.sid as session_id,
+    s.ip,
+    s.city,
+    s.country,
+    coalesce(s.fp, '') as device_fp,
+    coalesce(s.vid, '') as vid,
+    coalesce(s.cids, array[]::text[]) as clarity_ids,
+    s.site_ko,
+    coalesce(s.path, '') as path,
+    s.visit_count,
+    s.stay_sec,
+    s.first_seen,
+    s.last_seen,
+    coalesce(l_ip.label, l_fp.label, '') as label,
+    coalesce(nullif(l_ip.memo, ''), l_fp.memo, '') as memo,
+    coalesce(fs.shared, false) as shared_fp
+  from sess s
+  left join public.visitor_ip_labels l_ip on l_ip.key = 'ip:' || s.ip
+  left join public.visitor_ip_labels l_fp on s.fp is not null and l_fp.key = 'fp:' || s.fp
+  left join fp_share fs on fs.fp = s.fp
+  order by s.last_seen desc
+  limit 50;
+end;
+$function$;
+
+revoke all on function public.search_traffic_by_query(text, integer) from public, anon;
+grant execute on function public.search_traffic_by_query(text, integer) to authenticated, service_role;
 
 commit;

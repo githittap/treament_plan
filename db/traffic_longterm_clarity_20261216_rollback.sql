@@ -3,6 +3,7 @@
 -- 기존 규칙 유지: 원장·매니저만 호출(owner_only 예외) · security definer · #variable_conflict use_column
 begin;
 
+drop function if exists public.search_traffic_by_query(text, integer);
 drop function if exists public.get_longterm_scouts(integer);
 
 create function public.get_longterm_scouts(p_days integer default 90)
