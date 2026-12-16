@@ -278,3 +278,35 @@ test('매니저 권한: 검색 후에도 영구차단 단추 마스킹(applyTraf
   api.onTrafficSearchInput('4ldqae');
   assert.equal(wrap._banRemoved, true);
 });
+
+test('장기 추적 응답의 clarity_ids만 있어도(최근 기록 없음) 배지·복사·프로젝트 링크가 보이고 검색에 걸린다', async () => {
+  const now = new Date().toISOString();
+  const { api, elements } = loadFullTrafficModule({
+    events: [],
+    longterm: [
+      {
+        cluster_key: 'fp:fp_old00001', primary_key: 'ip:5.6.7.8', device_fp: 'fp_old00001',
+        ips: ['5.6.7.8'], city: 'Daejeon', country: 'KR',
+        first_seen: now, last_seen: now, span_days: 200, distinct_days: 5, distinct_weeks: 4,
+        session_count: 6, avg_gap_hours: 100, gap_regularity: 0.7, lead_cnt: 0, kakao_cnt: 0,
+        price_views: 0, sites: ['공식 홈'], top_paths: ['/'], label: '', memo: '', clarity_ids: ['old999']
+      },
+      {
+        cluster_key: 'ip:9.9.9.9', primary_key: 'ip:9.9.9.9', device_fp: '',
+        ips: ['9.9.9.9'], city: '', country: '',
+        first_seen: now, last_seen: now, span_days: 100, distinct_days: 3, distinct_weeks: 2,
+        session_count: 3, avg_gap_hours: 50, gap_regularity: null, lead_cnt: 0, kakao_cnt: 0,
+        price_views: 0, sites: ['임플란트 광고'], top_paths: ['/'], label: '', memo: '', clarity_ids: []
+      }
+    ]
+  });
+  await api.renderTraffic({ innerHTML: '' });
+  const wrap = elements.get('trafficTablesWrap');
+  assert.match(wrap.innerHTML, /Clarity: old999/);
+  assert.match(wrap.innerHTML, /data-clarity-copy="old999"/);
+  assert.match(wrap.innerHTML, /ztdrdbe1m8\/dashboard/);
+  api.onTrafficSearchInput('old999');
+  const tbodies = Array.from(wrap.innerHTML.matchAll(/<tbody>([\s\S]*?)<\/tbody>/g)).map(x => x[1]).join('\n');
+  assert.match(tbodies, /5\.6\.7\.8/);
+  assert.doesNotMatch(tbodies, /9\.9\.9\.9/);
+});
