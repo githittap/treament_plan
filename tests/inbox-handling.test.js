@@ -61,7 +61,7 @@ function boot(role,over){
   const o=over||{},log=[],dom=makeDom(),statuses=[];
   const tables=Object.assign({consultation_inbox:ROWS,consultation_inbox_replies:REPLIES,consultation_inbox_views:VIEWS},o.tables||{});
   const md=s=>s?String(s).slice(5).replace('-','/'):'';
-  const ctx={console,esc,md,$:dom.$,PROFILES,ME:{id:o.meId||'m1',name:'테스트',role},
+  const ctx={console,esc,md,$:dom.$,PROFILES,ME:Object.assign({id:o.meId||'m1',name:'테스트',role},o.me||{}),SETTINGS:o.settings||{},
     nameOf:uid=>{const p=PROFILES.find(x=>x.user_id===uid);return p?p.name:String(uid||'').slice(0,6);},
     setStatus:s=>statuses.push(s),alert:()=>{},confirm:()=>true,sb:makeSb(tables,log,o.sb)};
   vm.createContext(ctx);
@@ -274,6 +274,31 @@ test('ⓗ 직원(staff)은 「✅ 처리」 단추가 없고 처리 메모를 �
   assert.equal(reads(t.log,'consultation_inbox_views').length,0);
   assert.match(list,/<div>✅ 박실장 · 2026\.9\.30 오후 3시<\/div>/,'처리한 사람·시각은 직원도 볼 수 있음');
   assert.ok(!list.includes('inbox-handled-memo'),'처리 메모는 직원에게 안 보임(읽지 않음)');
+});
+
+test('데스크 직원(부서 데스크 · 설정 inbox.handler_ids에 적힌 직원)은 「✅ 처리」 단추가 있고 처리 메모를 읽는다 · 그 밖의 직원은 없다',async()=>{
+  const cases=[
+    ['부서 데스크',{me:{id:'s1',department:'데스크'}},true],
+    ['설정 명단에 있는 직원(부서 진료실)',{me:{id:'s1',department:'진료실'},settings:{'inbox.handler_ids':'x9, s1 ,y8'}},true],
+    ['부서만 진료실이고 명단에도 없음',{me:{id:'s1',department:'진료실'},settings:{'inbox.handler_ids':'x9,y8'}},false],
+    ['명단 설정이 비어 있음',{me:{id:'s1',department:'상담'},settings:{}},false]
+  ];
+  for(const [name,over,want] of cases){
+    const t=boot('staff',over);await t.ctx.inboxLoad();
+    const list=t.dom.$('#inboxList').innerHTML;
+    assert.equal(list.includes('data-inbox-handle='),want,name+' 처리 단추');
+    assert.equal(reads(t.log,'consultation_inbox_replies').length>0,want,name+' 처리 메모 읽기');
+    assert.equal(reads(t.log,'consultation_inbox_views').length,0,name+' 열람 기록은 원장만');
+  }
+});
+test('데스크 직원이 처리됨으로 저장하면 상태 closed와 빈 담당 채우기·메모가 매니저와 똑같이 나가고, 상담일지 전환·수기 접수·상태 편집 칸은 여전히 매니저 이상만',async()=>{
+  const t=boot('staff',{me:{id:'s1',department:'데스크'}});
+  t.ctx.inboxLoad=async()=>{};
+  assert.equal(await t.ctx.inboxMarkHandled([row('x1',{status:'new'})],'전화 안내',{textContent:''}),true);
+  assert.deepEqual(seq(t.log),['status','assign','memo']);
+  assert.deepEqual(JSON.parse(JSON.stringify(writes(t.log)[0].payload)),{status:'closed'});
+  assert.equal(t.ctx.canWriteInbox(),false,'매니저 이상 전용 기능(전환·수기 접수·상태 편집)은 그대로 막힘');
+  assert.equal(await boot('staff',{me:{id:'s1',department:'진료실'}}).ctx.inboxMarkHandled([row('x1')],'',{textContent:''}),false,'일반 직원은 처리 못 함');
 });
 
 /* ───────────── ⓕ 열람(원장만) ───────────── */

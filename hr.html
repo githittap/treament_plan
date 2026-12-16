@@ -4933,7 +4933,9 @@ function inboxDentwebMatchBadges(row){
 }
 let INBOX_NOTES={replies:[],views:[]},INBOX_HANDLING_OPEN=null,INBOX_LAST_ROWS=[],INBOX_LIST_GROUPS={},INBOX_HANDLE_BUSY=false; /* 처리 칸: 목록에 보이는 묶음의 처리 메모(답변 기록)·열람 기록, 펼친 입력칸, 방금 읽은 문의 줄 */
 function inboxRole(){return typeof ME!=='undefined'&&ME?ME.role:'';}
-function inboxCanWriteNow(){return ['manager','chief','owner'].includes(inboxRole());}
+/* 처리 버튼·처리 메모: 매니저·실장·원장 + 데스크 직원 + 설정 inbox.handler_ids에 적힌 직원(원장 12-16). DB inbox_handler_user_allowed와 같은 규칙 */
+function inboxCanHandle(role){const me=typeof ME!=='undefined'&&ME?ME:null,r=role===undefined?(me?me.role:''):role;if(['manager','chief','owner'].includes(r))return true;if(r!=='staff'||!me)return false;if(me.department==='데스크')return true;const ids=String((typeof SETTINGS!=='undefined'&&SETTINGS&&SETTINGS['inbox.handler_ids'])||'').split(/[\s,]+/).filter(Boolean);return ids.includes(me.id);}
+function inboxCanWriteNow(){return inboxCanHandle(inboxRole());}
 function inboxIsOpenStatus(status){return ['new','in_progress','recall_1','recall_2','recall_3'].includes(status);}
 function inboxGroupKey(group){return (group.ids||[group.id]).join(',');}
 function inboxHandleBoxHtml(key){return '<div class="inbox-handle-box"><textarea maxlength="4000" rows="2" data-inbox-handle-memo placeholder="'+esc(inboxT('inbox.ph_handle_memo','어떻게 처리했나요?(선택)'))+'"></textarea><div class="rowflex"><button class="mini stamp" data-inbox-handle-save="'+esc(key)+'">'+esc(inboxT('inbox.btn_handle_save','처리됨으로 저장'))+'</button><button class="mini" data-inbox-handle-cancel="1">'+esc(inboxT('inbox.btn_handle_cancel','취소'))+'</button></div><div class="msg" data-inbox-handle-msg></div></div>';}
@@ -5093,12 +5095,12 @@ async function inboxSelect(ids){
   }
   const processable=inboxProcessableRows(messages),replyTarget=inboxReplyTarget(messages),editable=!!replyTarget;INBOX_SELECTED={...latest,id:replyTarget?.id,ids:processable.map(row=>row.id),messages,processable};const groupStatus=inboxGroupStatus(messages);const replyLink=inboxReplyLink(latest);
   el.innerHTML=inboxDetailTopHtml(editable,groupStatus)+'<div class="hint">'+esc(inboxSourceLabel(latest.source))+' · '+esc(inboxDisplayName(latest))+' · '+esc(inboxFormatContact(latest.contact)||'-')+' · '+esc(inboxT('inbox.d_count','{n}건',{n:messages.length}))+'</div>'+(replyLink?'<div class="rowflex" style="margin:8px 0">'+replyLink+'</div>':'')+messages.map(row=>'<div class="fld"><label>'+esc(formatLeaveTimestamp(row.received_at)||inboxT('inbox.unknown_time','미상'))+' · <span class="b '+inboxStatusInfo(row.status).className+'">'+esc(inboxStatusInfo(row.status).label)+'</span></label><div class="hint">'+esc(row.message||'')+'</div></div>').join('')+(canWriteInbox()?'<div class="rowflex"><select id="inboxAssigned" '+(editable?'':'disabled')+'>'+inboxAssigneeOptions(inboxDefaultAssignee(latest.assigned_to))+'</select><select id="inboxStatus" '+(editable?'':'disabled')+'>'+INBOX_STATUSES.filter(([value])=>value!=='converted'||groupStatus==='converted').map(([value,label])=>'<option value="'+value+'" '+(groupStatus===value?'selected':'')+'>'+esc(inboxStatusName(value,label))+'</option>').join('')+'</select><button class="mini" '+(editable?'':'disabled')+' onclick="inboxSave()">'+esc(inboxT('inbox.btn_save','상태·담당 저장'))+'</button><button class="mini stamp" '+(editable?'':'disabled')+' onclick="inboxConvert()">'+esc(inboxT('inbox.btn_convert','상담일지로 전환'))+'</button></div><div class="fld"><label>'+esc(inboxT('inbox.f_reply','실제 답변 기록'))+'</label><textarea id="inboxReply" maxlength="4000" '+(editable?'':'disabled')+'></textarea></div><button class="mini" '+(editable?'':'disabled')+' onclick="inboxRecordReply()">'+esc(inboxT('inbox.btn_reply_save','답변 기록'))+'</button><div id="inboxReplyMsg" class="msg"></div><div id="inboxReplies"></div>'+(ME.role==='owner'?'<div id="inboxViews"></div>':''):'');inboxScrollToDetail(el);
-  const seen=await Promise.all(messages.map(row=>sb.rpc('consultation_inbox_record_view',{p_inbox_id:row.id})));if(seen.some(result=>result.error)){setStatus('error');return;}if(canWriteInbox())await inboxLoadHistory(messages.map(row=>row.id));
+  const seen=await Promise.all(messages.map(row=>sb.rpc('consultation_inbox_record_view',{p_inbox_id:row.id})));if(seen.some(result=>result.error)){setStatus('error');return;}if(inboxCanHandle())await inboxLoadHistory(messages.map(row=>row.id));
 }
 async function inboxLoadHistory(ids){ids=Array.isArray(ids)?ids:[ids];const {data,error}=await sb.from('consultation_inbox_replies').select('inbox_id,reply,created_at,author_id').in('inbox_id',ids).order('created_at',{ascending:true});const el=$('#inboxReplies');if(el)el.innerHTML=error?`<div class="cal-error">${esc(inboxT('inbox.err_replies','답변 이력 불러오기 실패: {msg}',{msg:error.message}))}</div>`:(data||[]).map(r=>`<div class="hint">${esc(md(r.created_at))} · ${esc(nameOf(r.author_id))}: ${esc(r.reply)}</div>`).join('')||`<div class="hint">${esc(inboxT('inbox.replies_none','기록된 답변 없음'))}</div>`;if(ME.role==='owner'){const views=await sb.from('consultation_inbox_views').select('inbox_id,viewer_id,viewed_at').in('inbox_id',ids).order('viewed_at',{ascending:false}).limit(100),box=$('#inboxViews');if(box)box.innerHTML=views.error?`<div class="cal-error">${esc(inboxT('inbox.err_views','열람 이력 불러오기 실패: {msg}',{msg:views.error.message}))}</div>`:`<h4>${esc(inboxT('inbox.views_title','열람 이력 · 원장 전용'))}</h4>${(views.data||[]).map(v=>`<div class="hint">${esc(md(v.viewed_at))} · ${esc(nameOf(v.viewer_id))}</div>`).join('')}`;}}
 async function inboxLoadNotes(rows){
   const notes={replies:[],views:[]};
-  const role=inboxRole(),canReply=inboxCanWrite(role),owner=role==='owner';
+  const role=inboxRole(),canReply=inboxCanHandle(role),owner=role==='owner';
   if(INBOX_ONLY_RESERVATIONS||(!canReply&&!owner))return notes;
   const ids=inboxGroupRows((rows||[]).filter(row=>!inboxIsKakaoBooking(row))).slice(0,50).flatMap(group=>group.ids);
   if(!ids.length)return notes;
@@ -5112,7 +5114,7 @@ function inboxScrollToDetail(el){if(el&&typeof el.scrollIntoView==='function')el
 function inboxBackToList(){const el=$('#inboxList');if(el&&typeof el.scrollIntoView==='function')el.scrollIntoView({behavior:'smooth',block:'start'});}
 function inboxDetailTopHtml(editable,groupStatus){
   const back='<div class="rowflex" style="margin:0 0 8px"><button class="mini" onclick="inboxBackToList()">'+esc(inboxT('inbox.btn_back','↑ 목록으로'))+'</button></div>';
-  const box=canWriteInbox()&&editable&&inboxIsOpenStatus(groupStatus)?'<div class="inbox-handle-detail"><label>'+esc(inboxT('inbox.d_handle_title','✅ 처리 완료'))+'</label><textarea id="inboxHandleMemo" maxlength="4000" rows="2" placeholder="'+esc(inboxT('inbox.ph_handle_memo','어떻게 처리했나요?(선택)'))+'"></textarea><div class="rowflex"><button class="mini stamp" onclick="inboxDetailHandle()">'+esc(inboxT('inbox.btn_handle_save','처리됨으로 저장'))+'</button></div><div id="inboxHandleMsg" class="msg"></div></div>':'';
+  const box=inboxCanHandle()&&editable&&inboxIsOpenStatus(groupStatus)?'<div class="inbox-handle-detail"><label>'+esc(inboxT('inbox.d_handle_title','✅ 처리 완료'))+'</label><textarea id="inboxHandleMemo" maxlength="4000" rows="2" placeholder="'+esc(inboxT('inbox.ph_handle_memo','어떻게 처리했나요?(선택)'))+'"></textarea><div class="rowflex"><button class="mini stamp" onclick="inboxDetailHandle()">'+esc(inboxT('inbox.btn_handle_save','처리됨으로 저장'))+'</button></div><div id="inboxHandleMsg" class="msg"></div></div>':'';
   return back+box;
 }
 /* 답변·처리 메모 기록 결과 가리기(Astra 2차 B2 · Sol 3차): 서버가 DB 오류 번호(SQLSTATE 5자리·PGRST…)를 돌려줬으면 함수 전체가 되돌려져 확실히 안 들어간 것 → 「저장 못 함」.
@@ -5126,7 +5128,7 @@ async function inboxRecordReplyOnce(inboxId,note){
 async function inboxMarkHandled(messages,memo,msgEl){
   const main=$('#main'),gen=INBOX_DETAIL_GENERATION;
   const say=text=>{if(msgEl)msgEl.textContent=text;},processable=inboxProcessableRows(messages),target=inboxReplyTarget(messages);
-  if(INBOX_HANDLE_BUSY||!canWriteInbox()||!processable.length||!target)return false;
+  if(INBOX_HANDLE_BUSY||!inboxCanHandle()||!processable.length||!target)return false;
   INBOX_HANDLE_BUSY=true;
   try{
     const note=String(memo||'').trim(),me=ME&&ME.id?ME.id:null,ids=processable.map(row=>row.id);
