@@ -117,7 +117,9 @@ try{
     insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
     ('198.51.100.202','KR','Seoul','sCE0','implant',1,1,'page_view','{"clarity_id":"cidE","path":"/"}',now()-interval '40 days');`);
   r=await as(OWNER,"select * from public.search_traffic_by_query('cidE',365)");
-  assert.equal(r.length,50);assert.deepEqual(r[0].clarity_ids,['cidE']);assert.equal(r[0].total_matches,56);
+  assert.equal(r.length,1);assert.deepEqual(r[0].clarity_ids,['cidE']);assert.equal(r[0].total_matches,1);   // 정확 일치가 있으면 부분 일치(cidE1~55)는 제외
+  r=await as(OWNER,"select * from public.search_traffic_by_query('idE1',365)");
+  assert.equal(r.length,11);assert.equal(r[0].total_matches,11);   // 정확 일치가 없으면 부분 일치(cidE1, cidE10~19)
   // 같은 (세션, IP)에서 기기 흔적 없는 A와 fp_B가 있는 B는 합쳐지지 않음
   await db.exec(`insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
     ('192.0.2.200','KR','Seoul','sNF','homepage',1,1,'page_view','{"clarity_id":"cidNoFp","path":"/","site":"homepage"}',now()-interval '3 days'),
@@ -126,6 +128,38 @@ try{
   assert.equal(r.length,1);assert.equal(r[0].device_fp,'');assert.deepEqual(r[0].clarity_ids,['cidNoFp']);assert.equal(r[0].shared_fp,false);
   r=await as(OWNER,"select * from public.search_traffic_by_query('cidWithFp',365)");
   assert.equal(r.length,1);assert.equal(r[0].device_fp,'fp_nofp_b01');assert.deepEqual(r[0].clarity_ids,['cidWithFp']);
+  // R4-01: 정확한 ID(abc123)는 앞부분만 같은 ID(abc1234)를 끌어오지 않음, 앞부분만 입력하면 둘 다
+  await db.exec(`insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
+    ('192.0.2.45','KR','Seoul','sA1','implant',1,1,'page_view','{"clarity_id":"abc123","path":"/"}',now()-interval '2 days'),
+    ('192.0.2.46','KR','Seoul','sA2','implant',1,1,'page_view','{"clarity_id":"abc1234","path":"/"}',now()-interval '2 days');`);
+  r=await as(OWNER,"select * from public.search_traffic_by_query('abc123',365)");
+  assert.equal(r.length,1);assert.equal(r[0].ip,'192.0.2.45');assert.equal(r[0].total_matches,1);
+  r=await as(OWNER,"select * from public.search_traffic_by_query('abc12',365)");
+  assert.equal(r.length,2);
+  // R4-03: IP는 병원제외·기기는 영구차단이면 banned가 이김(실제 ban-check와 같음), 공유 기기의 병원 딱지는 장기 행에 번지지 않음
+  await db.exec(`insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
+    ('192.0.2.150','KR','Seoul','sCB1','implant',1,1,'page_view','{"device_fp":"fp_cb0001","vid":"vcb","path":"/"}',now()-interval '9 days'),
+    ('192.0.2.150','KR','Seoul','sCB2','implant',1,1,'page_view','{"device_fp":"fp_cb0001","vid":"vcb","path":"/"}',now()-interval '3 days'),
+    ('192.0.2.160','KR','Seoul','sSC1','implant',1,1,'page_view','{"device_fp":"fp_sc0001","vid":"vsA","path":"/"}',now()-interval '9 days'),
+    ('192.0.2.161','KR','Seoul','sSC2','implant',1,1,'page_view','{"device_fp":"fp_sc0001","vid":"vsB","path":"/"}',now()-interval '3 days');
+    insert into public.visitor_ip_labels(key,label,memo) values
+    ('ip:192.0.2.150','clinic_ignore','병원 IP'),('fp:fp_cb0001','banned','기기 차단'),('fp:fp_sc0001','clinic_ignore','공유 기기 병원 딱지');`);
+  r=await as(OWNER,"select * from public.search_traffic_by_query('192.0.2.150',365)");
+  assert.equal(r.length,2);r.forEach(x=>{assert.equal(x.label,'banned');assert.equal(x.memo,'기기 차단');});
+  let lt=await as(OWNER,'select * from public.get_longterm_scouts(90)');
+  assert.equal(lt.find(x=>x.device_fp==='fp_cb0001').label,'banned');
+  assert.equal(lt.find(x=>x.device_fp==='fp_sc0001').label,'');
+  // R4-05: IPv6 — IPv4가 든 완전 주소는 정확 일치, 풀어 쓴 주소도 같은 주소, 앞부분 입력은 부분 일치
+  await db.exec(`insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
+    ('::ffff:192.0.2.10','KR','Seoul','s6a','implant',1,1,'page_view','{"path":"/"}',now()-interval '2 days'),
+    ('::ffff:192.0.2.100','KR','Seoul','s6b','implant',1,1,'page_view','{"path":"/"}',now()-interval '2 days'),
+    ('2001:db8:1::1','KR','Seoul','s6c','implant',1,1,'page_view','{"path":"/"}',now()-interval '2 days');`);
+  r=await as(OWNER,"select * from public.search_traffic_by_query('::ffff:192.0.2.10',365)");
+  assert.equal(r.length,1);assert.equal(r[0].ip,'::ffff:192.0.2.10');
+  r=await as(OWNER,"select * from public.search_traffic_by_query('2001:0db8:0001:0000:0000:0000:0000:0001',365)");
+  assert.equal(r.length,1);assert.equal(r[0].ip,'2001:db8:1::1');
+  r=await as(OWNER,"select * from public.search_traffic_by_query('2001:db8:1',365)");
+  assert.equal(r.length,1);assert.equal(r[0].ip,'2001:db8:1::1');
   // 롤백
   await db.exec(rb);
   const exists=async n=>(await q(`select count(*)::int n from pg_proc where proname='${n}'`))[0].n;

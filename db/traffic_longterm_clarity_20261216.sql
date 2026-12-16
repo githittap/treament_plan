@@ -165,8 +165,12 @@ begin
     a.price_views,
     coalesce(a.sites, array[]::text[]) as sites,
     coalesce(a.top_paths, array[]::text[]) as top_paths,
-    coalesce(l_ip.label, l_fp.label, '') as label,
-    coalesce(nullif(l_ip.memo, ''), l_fp.memo, '') as memo,
+    case when l_ip.label = 'banned' then l_ip.label
+         when l_fp.label = 'banned' then l_fp.label
+         else coalesce(l_ip.label, l_fp.label, '') end as label,
+    case when l_ip.label = 'banned' then coalesce(l_ip.memo, '')
+         when l_fp.label = 'banned' then coalesce(l_fp.memo, '')
+         else coalesce(nullif(l_ip.memo, ''), l_fp.memo, '') end as memo,
     coalesce(ca.clarity_ids, array[]::text[]) as clarity_ids,
     coalesce(ca.clarity_ip_map, '{}'::jsonb) as clarity_ip_map,
     (a.device_fp is not null and (coalesce(cr.distinct_vids, 0) >= 2 or coalesce(cr.distinct_cids, 0) >= 2 or coalesce(fs.shared, false))) as shared_fp
@@ -176,7 +180,7 @@ begin
   left join cluster_raw cr on cr.ckey = a.ckey
   left join fp_share_365 fs on fs.fp = a.device_fp
   left join public.visitor_ip_labels l_ip on array_length(cr.ips, 1) >= 1 and l_ip.key = 'ip:' || cr.ips[1]
-  left join public.visitor_ip_labels l_fp on a.device_fp is not null and l_fp.key = 'fp:' || a.device_fp
+  left join public.visitor_ip_labels l_fp on a.device_fp is not null and (l_fp.label = 'banned' or not (coalesce(cr.distinct_vids, 0) >= 2 or coalesce(cr.distinct_cids, 0) >= 2 or coalesce(fs.shared, false))) and l_fp.key = 'fp:' || a.device_fp
   where a.session_count >= 2 or coalesce(l_ip.label, l_fp.label, '') <> ''
   order by
     (case when coalesce(l_ip.label, l_fp.label, '') in ('competitor','agency','watch') then 1 else 0 end) desc,
@@ -206,7 +210,7 @@ declare
   v_q_low text;
   v_pat text;
   v_days integer;
-  v_is_exact_ip boolean;
+  v_exact_ip_norm text;
 begin
   if not exists (
     select 1 from public.profiles p
@@ -223,8 +227,12 @@ begin
     return;
   end if;
   v_q_low := lower(v_q);
-  v_is_exact_ip := (v_q_low ~ '^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$')
-                   or (position(':' in v_q_low) > 0 and v_q_low ~ '^[0-9a-f:]+$' and array_length(string_to_array(v_q_low, ':'), 1) >= 3);
+  v_exact_ip_norm := null;
+  if position('/' in v_q_low) = 0
+     and (v_q_low ~ '^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$' or position(':' in v_q_low) > 0)
+     and pg_input_is_valid(v_q_low, 'inet') then
+    v_exact_ip_norm := host(v_q_low::inet);
+  end if;
   v_days := greatest(1, least(coalesce(p_days, 365), 365));
   v_pat := '%' || replace(replace(replace(v_q_low, '\', '\\'), '%', '\%'), '_', '\_') || '%';
 
@@ -234,6 +242,10 @@ begin
       e.id,
       e.created_at,
       coalesce(nullif(e.ip, ''), 'unknown') as ip,
+      case when position('/' in coalesce(e.ip, '')) = 0
+                and (coalesce(e.ip, '') ~ '^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$' or position(':' in coalesce(e.ip, '')) > 0)
+                and pg_input_is_valid(coalesce(e.ip, ''), 'inet')
+           then host(e.ip::inet) else '' end as ip_norm,
       coalesce(e.city, '') as city,
       coalesce(e.country, '') as country,
       coalesce(nullif(e.session_id, ''), 'row_' || e.id::text) as sid,
@@ -260,6 +272,7 @@ begin
       ev.sid,
       ev.ip,
       coalesce(ev.fp, '') as fp_key,
+      max(ev.ip_norm) as ip_norm,
       max(nullif(ev.city, '')) as city,
       max(nullif(ev.country, '')) as country,
       array_agg(distinct ev.vid order by ev.vid) filter (where ev.vid is not null) as vids,
@@ -279,26 +292,34 @@ begin
     select
       s.*,
       case when lower(s.ip) = v_q_low
+             or (v_exact_ip_norm is not null and s.ip_norm = v_exact_ip_norm)
              or exists (select 1 from unnest(coalesce(s.cids, array[]::text[])) u(x) where lower(u.x) = v_q_low)
              or lower(s.fp_key) = v_q_low
              or exists (select 1 from unnest(coalesce(s.vids, array[]::text[])) u(x) where lower(u.x) = v_q_low)
            then 0 else 1 end as exact_rank
     from sess_ip s
-    where (v_is_exact_ip and lower(s.ip) = v_q_low)
-       or (not v_is_exact_ip and (
+    where (v_exact_ip_norm is not null and s.ip_norm = v_exact_ip_norm)
+       or (v_exact_ip_norm is null and (
               lower(s.ip) like v_pat escape '\'
+           or lower(s.ip_norm) like v_pat escape '\'
            or exists (select 1 from unnest(coalesce(s.cids, array[]::text[])) u(x) where lower(u.x) like v_pat escape '\')
            or lower(s.fp_key) like v_pat escape '\'
            or exists (select 1 from unnest(coalesce(s.vids, array[]::text[])) u(x) where lower(u.x) like v_pat escape '\')
            or lower(coalesce(s.city, '')) like v_pat escape '\'
            or lower(coalesce(s.country, '')) like v_pat escape '\'))
   ),
+  narrowed as (
+    select m.*
+    from matched m
+    where m.exact_rank = 0
+       or not exists (select 1 from matched m2 where m2.exact_rank = 0)
+  ),
   ranked as (
     select
       m.*,
       count(*) over ()::int as total_matches,
       coalesce(fs.shared, false) as shared_fp
-    from matched m
+    from narrowed m
     left join fp_share fs on m.fp_key <> '' and fs.fp = m.fp_key
   )
   select
@@ -315,8 +336,12 @@ begin
     r.stay_sec,
     r.first_seen,
     r.last_seen,
-    coalesce(l_ip.label, l_fp.label, '') as label,
-    coalesce(nullif(l_ip.memo, ''), l_fp.memo, '') as memo,
+    case when l_ip.label = 'banned' then l_ip.label
+         when l_fp.label = 'banned' then l_fp.label
+         else coalesce(l_ip.label, l_fp.label, '') end as label,
+    case when l_ip.label = 'banned' then coalesce(l_ip.memo, '')
+         when l_fp.label = 'banned' then coalesce(l_fp.memo, '')
+         else coalesce(nullif(l_ip.memo, ''), l_fp.memo, '') end as memo,
     r.shared_fp,
     r.total_matches
   from ranked r
