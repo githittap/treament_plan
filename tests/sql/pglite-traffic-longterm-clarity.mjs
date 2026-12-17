@@ -69,6 +69,9 @@ try{
     assert.equal(await priv('authenticated',fn),true);
     assert.equal(await priv('service_role',fn),true);
   }
+  for(const fn of ['public.traffic_norm_ip(text)','public.traffic_net6_of_ip(text)','public.traffic_norm_net6(text)','public.traffic_norm_clarity_id(text)']){
+    assert.equal(await priv('anon',fn),false);assert.equal(await priv('authenticated',fn),false,'도우미는 일반 로그인 역할도 직접 실행 불가 '+fn);
+  }
   await assert.rejects(as(STAFF,'select * from public.get_longterm_scouts_v2(90)'),/owner_only/);
   await assert.rejects(as(STAFF,"select * from public.search_traffic_by_query('id11',365)"),/owner_only/);
   for(const uid of [OWNER,MGR]){
@@ -212,7 +215,7 @@ try{
   assert.equal(r.length,2);r.forEach(x=>{assert.equal(x.label,'clinic_ignore');assert.equal(x.memo,'병원 망');});
   lt=await as(OWNER,'select * from public.get_longterm_scouts_v2(90)');
   assert.equal(lt.find(x=>x.ips.includes('2001:e60:a577:4945::12')).label,'clinic_ignore');
-  assert.equal(lt.find(x=>x.device_fp==='fp_w0000001').label,'banned');
+  assert.equal(lt.find(x=>x.device_fp==='fp_w0000001').label,'competitor'); // R7-04: 옛 기기(fp:) 차단은 적용하지 않음(IP 전용) → IP 딱지(경쟁)만 보임
   // R6-01: IPv4 내장 IPv6(::ffff:a.b.c.d)는 IPv4와 같은 주소
   await db.exec(`insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
     ('::ffff:192.0.2.195','KR','Seoul','sF1','implant',1,1,'page_view','{\"path\":\"/\"}',now()-interval '3 days'),
@@ -236,13 +239,42 @@ try{
   assert.deepEqual(mix.ips,['2001:db8:9::1']);assert.deepEqual(mix.clarity_ip_map,{cidMix:['2001:db8:9::1']});
   const mix2=lt.filter(x=>x.clarity_ids.includes('cidMix2'));
   assert.equal(mix2.length,1);assert.deepEqual(mix2[0].ips,['2001:db8:a::1']);assert.equal(mix2[0].session_count,2);
+  // R7-01: 옛 추적기가 쿠키 꼬리(^·%5E·|)까지 저장한 Clarity ID도 읽을 때 앞부분 ID 하나로 정리 → 공유 기기 오분류 없음·정확 일치 검색 정상
+  await db.exec(`insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
+    ('192.0.2.210','KR','Seoul','sR1','homepage',1,1,'page_view','{\"device_fp\":\"fp_r7000001\",\"vid\":\"vr7\",\"clarity_id\":\"4ldqae^2^g23^0^1234\",\"path\":\"/\",\"site\":\"homepage\"}',now()-interval '6 days'),
+    ('192.0.2.210','KR','Seoul','sR2','homepage',1,1,'page_view','{\"device_fp\":\"fp_r7000001\",\"vid\":\"vr7\",\"clarity_id\":\"4ldqae%5E2%5Eg24%5E0%5E9999\",\"path\":\"/\",\"site\":\"homepage\"}',now()-interval '3 days'),
+    ('192.0.2.210','KR','Seoul','sR3','homepage',1,1,'page_view','{\"device_fp\":\"fp_r7000001\",\"vid\":\"vr7\",\"clarity_id\":\"4ldqae|2|x\",\"path\":\"/\",\"site\":\"homepage\"}',now()-interval '2 days'),
+    ('192.0.2.210','KR','Seoul','sR4','homepage',1,1,'page_view','{\"device_fp\":\"fp_r7000001\",\"vid\":\"vr7\",\"clarity_id\":\"4ldqae\",\"path\":\"/\",\"site\":\"homepage\"}',now()-interval '1 days');`);
+  lt=await as(OWNER,'select * from public.get_longterm_scouts_v2(90)');
+  const r7=lt.find(x=>x.device_fp==='fp_r7000001');
+  assert.deepEqual(r7.clarity_ids,['4ldqae']);assert.deepEqual(r7.clarity_ip_map,{'4ldqae':['192.0.2.210']});assert.equal(r7.shared_fp,false);
+  r=await as(OWNER,"select * from public.search_traffic_by_query('4ldqae',365)");
+  assert.equal(r.length,4);r.forEach(x=>assert.deepEqual(x.clarity_ids,['4ldqae']));assert.equal(r[0].total_matches,4);
+  r=await as(OWNER,"select * from public.search_traffic_by_query('g23',365)");assert.equal(r.length,0); // 쿠키 꼬리는 더 이상 검색에 걸리지 않음
+  assert.equal((await q("select public.traffic_norm_clarity_id('4ldqae%5E2%5Eg23') v"))[0].v,'4ldqae');
+  assert.equal((await q("select public.traffic_norm_clarity_id('  9xy12z|2|abc ') v"))[0].v,'9xy12z');
+  assert.equal((await q("select public.traffic_norm_clarity_id('^2') v"))[0].v,'');
+  // R7-03: /64 접미사가 붙은 병원 IPv6 망 보호 키도 병원 보호로 인식(/48 등 다른 접미사는 무시)
+  await db.exec(`insert into public.landing_events(ip,country,city,session_id,ad,visit_count,stay_sec,event_type,detail,created_at) values
+    ('2001:db8:77:1::5','KR','Seoul','s64a','implant',1,1,'page_view','{\"vid\":\"v64\",\"path\":\"/\"}',now()-interval '4 days'),
+    ('2001:db8:77:1::5','KR','Seoul','s64b','implant',1,1,'page_view','{\"vid\":\"v64\",\"path\":\"/\"}',now()-interval '1 days'),
+    ('2001:db8:78:1::5','KR','Seoul','s48a','implant',1,1,'page_view','{\"vid\":\"v48\",\"path\":\"/\"}',now()-interval '4 days'),
+    ('2001:db8:78:1::5','KR','Seoul','s48b','implant',1,1,'page_view','{\"vid\":\"v48\",\"path\":\"/\"}',now()-interval '1 days');
+    insert into public.visitor_ip_labels(key,label,memo) values('net6:2001:db8:77:1/64','clinic_ignore','병원 망 /64'),('net6:2001:db8:78:1/48','clinic_ignore','잘못된 접미사');`);
+  r=await as(OWNER,"select * from public.search_traffic_by_query('2001:db8:77:1::5',365)");
+  assert.equal(r.length,2);r.forEach(x=>{assert.equal(x.label,'clinic_ignore');assert.equal(x.memo,'병원 망 /64');});
+  r=await as(OWNER,"select * from public.search_traffic_by_query('2001:db8:78:1::5',365)");
+  assert.equal(r.length,2);r.forEach(x=>assert.equal(x.label,''));
+  lt=await as(OWNER,'select * from public.get_longterm_scouts_v2(90)');
+  assert.equal(lt.find(x=>x.ips.includes('2001:db8:77:1::5')).label,'clinic_ignore');
+  assert.equal(lt.find(x=>x.ips.includes('2001:db8:78:1::5')).label,'');
   // 롤백
   const legacyMid=await legacySnap();
   await db.exec(rb);
   const exists=async n=>(await q(`select count(*)::int n from pg_proc where proname='${n}'`))[0].n;
   assert.equal(await exists('search_traffic_by_query'),0);
   assert.equal(await exists('get_longterm_scouts_v2'),0);
-  assert.equal(await exists('traffic_norm_ip'),0);assert.equal(await exists('traffic_net6_of_ip'),0);assert.equal(await exists('traffic_norm_net6'),0);
+  assert.equal(await exists('traffic_norm_ip'),0);assert.equal(await exists('traffic_net6_of_ip'),0);assert.equal(await exists('traffic_norm_net6'),0);assert.equal(await exists('traffic_norm_clarity_id'),0);
   assert.equal(await exists('get_longterm_scouts'),1);
   const L0='public.get_longterm_scouts(integer)';
   assert.equal(await priv('anon',L0),false);assert.equal(await priv('authenticated',L0),true);assert.equal(await priv('service_role',L0),true);

@@ -38,15 +38,27 @@ create or replace function public.traffic_norm_net6(p_key text)
  set search_path to 'public', 'pg_temp'
 as $$
   select case
-    when btrim(coalesce(p_key, '')) ~ '^[0-9a-fA-F]{1,4}(:[0-9a-fA-F]{1,4}){3}$' then public.traffic_net6_of_ip(btrim(p_key) || '::')
-    when position('/' in btrim(coalesce(p_key, ''))) > 0 then
-      case when btrim(p_key) ~ '/64$' then public.traffic_net6_of_ip(regexp_replace(btrim(p_key), '/64$', '')) end
-    else public.traffic_net6_of_ip(btrim(coalesce(p_key, ''))) end
+    when position('/' in btrim(coalesce(p_key, ''))) > 0 and btrim(p_key) !~ '^[^/]+/64$' then null
+    when regexp_replace(btrim(coalesce(p_key, '')), '/64$', '') ~ '^[0-9a-fA-F]{1,4}(:[0-9a-fA-F]{1,4}){3}$'
+      then public.traffic_net6_of_ip(regexp_replace(btrim(coalesce(p_key, '')), '/64$', '') || '::')
+    else public.traffic_net6_of_ip(regexp_replace(btrim(coalesce(p_key, '')), '/64$', ''))
+  end
+$$;
+
+-- Clarity 쿠키 값(_clck)은 현재 '^', 옛 형식은 '|' 구분 — 옛 추적기가 꼬리까지 저장한 기록을 읽을 때 앞부분(사용자 ID)만 쓴다.
+create or replace function public.traffic_norm_clarity_id(p_cid text)
+ returns text
+ language sql
+ immutable
+ set search_path to 'public', 'pg_temp'
+as $$
+  select left(btrim(split_part(split_part(regexp_replace(regexp_replace(coalesce(p_cid, ''), '%5[eE]', '^', 'g'), '%7[cC]', '|', 'g'), '^', 1), '|', 1)), 64)
 $$;
 
 revoke all on function public.traffic_norm_ip(text) from public, anon, authenticated;
 revoke all on function public.traffic_net6_of_ip(text) from public, anon, authenticated;
 revoke all on function public.traffic_norm_net6(text) from public, anon, authenticated;
+revoke all on function public.traffic_norm_clarity_id(text) from public, anon, authenticated;
 
 drop function if exists public.search_traffic_by_query(text, integer);
 drop function if exists public.get_longterm_scouts_v2(integer);
@@ -80,7 +92,7 @@ begin
       coalesce(e.country, '') as country,
       coalesce(nullif(e.session_id, ''), 'row_' || e.id::text) as sid,
       nullif(nullif(coalesce(e.detail->>'device_fp', ''), 'fp_unknown'), '') as fp,
-      nullif(btrim(coalesce(e.detail->>'clarity_id', '')), '') as clarity_id,
+      nullif(public.traffic_norm_clarity_id(e.detail->>'clarity_id'), '') as clarity_id,
       nullif(btrim(coalesce(e.detail->>'vid', '')), '') as vid,
       coalesce(e.ad, '') as ad,
       coalesce(e.detail->>'site', '') as dsite,
@@ -198,7 +210,7 @@ begin
     select
       nullif(nullif(coalesce(e2.detail->>'device_fp', ''), 'fp_unknown'), '') as fp,
       (count(distinct nullif(btrim(coalesce(e2.detail->>'vid', '')), '')) >= 2
-       or count(distinct nullif(btrim(coalesce(e2.detail->>'clarity_id', '')), '')) >= 2) as shared
+       or count(distinct nullif(public.traffic_norm_clarity_id(e2.detail->>'clarity_id'), '')) >= 2) as shared
     from public.landing_events e2
     where e2.created_at >= now() - interval '365 days'
       and e2.event_type <> 'cors_check'
@@ -265,10 +277,8 @@ begin
     coalesce(a.sites, array[]::text[]) as sites,
     coalesce(a.top_paths, array[]::text[]) as top_paths,
     case when l_ip.label in ('clinic_ignore', 'banned') then l_ip.label
-         when l_fp.label = 'banned' then l_fp.label
          else coalesce(l_ip.label, l_fp.label, '') end as label,
     case when l_ip.label in ('clinic_ignore', 'banned') then coalesce(l_ip.memo, '')
-         when l_fp.label = 'banned' then coalesce(l_fp.memo, '')
          else coalesce(nullif(l_ip.memo, ''), l_fp.memo, '') end as memo,
     coalesce(ca.clarity_ids, array[]::text[]) as clarity_ids,
     coalesce(ca.clarity_ip_map, '{}'::jsonb) as clarity_ip_map,
@@ -279,7 +289,7 @@ begin
   left join cluster_raw cr on cr.ckey = a.ckey
   left join fp_share_365 fs on fs.fp = a.device_fp
   left join cluster_ip_label l_ip on l_ip.ckey = a.ckey
-  left join public.visitor_ip_labels l_fp on a.device_fp is not null and (l_fp.label = 'banned' or not (coalesce(cr.distinct_vids, 0) >= 2 or coalesce(cr.distinct_cids, 0) >= 2 or coalesce(fs.shared, false))) and l_fp.key = 'fp:' || a.device_fp
+  left join public.visitor_ip_labels l_fp on a.device_fp is not null and l_fp.label <> 'banned' and not (coalesce(cr.distinct_vids, 0) >= 2 or coalesce(cr.distinct_cids, 0) >= 2 or coalesce(fs.shared, false)) and l_fp.key = 'fp:' || a.device_fp
   where a.session_count >= 2 or coalesce(l_ip.label, l_fp.label, '') <> ''
   order by
     (case when coalesce(l_ip.label, l_fp.label, '') in ('competitor','agency','watch') then 1 else 0 end) desc,
@@ -342,7 +352,7 @@ begin
       coalesce(nullif(e.session_id, ''), 'row_' || e.id::text) as sid,
       nullif(nullif(coalesce(e.detail->>'device_fp', ''), 'fp_unknown'), '') as fp,
       nullif(btrim(coalesce(e.detail->>'vid', '')), '') as vid,
-      nullif(btrim(coalesce(e.detail->>'clarity_id', '')), '') as clarity_id,
+      nullif(public.traffic_norm_clarity_id(e.detail->>'clarity_id'), '') as clarity_id,
       coalesce(e.ad, '') as ad,
       coalesce(e.detail->>'site', '') as dsite,
       coalesce(e.detail->>'path', '') as path,
@@ -449,10 +459,8 @@ begin
     r.first_seen,
     r.last_seen,
     case when l_ip.label in ('clinic_ignore', 'banned') then l_ip.label
-         when l_fp.label = 'banned' then l_fp.label
          else coalesce(l_ip.label, l_fp.label, '') end as label,
     case when l_ip.label in ('clinic_ignore', 'banned') then coalesce(l_ip.memo, '')
-         when l_fp.label = 'banned' then coalesce(l_fp.memo, '')
          else coalesce(nullif(l_ip.memo, ''), l_fp.memo, '') end as memo,
     r.shared_fp,
     r.total_matches
@@ -471,7 +479,7 @@ begin
     order by z.pr
     limit 1
   ) l_ip on true
-  left join public.visitor_ip_labels l_fp on r.fp_key <> '' and (not r.shared_fp or l_fp.label = 'banned') and l_fp.key = 'fp:' || r.fp_key
+  left join public.visitor_ip_labels l_fp on r.fp_key <> '' and not r.shared_fp and l_fp.label <> 'banned' and l_fp.key = 'fp:' || r.fp_key
   order by r.exact_rank asc, r.last_seen desc
   limit 50;
 end;
