@@ -1324,3 +1324,19 @@ for (const [name, extra, wantMsg] of [
     assert.ok(h.alerts.length >= 3);
   });
 }
+
+test('Opus1-O1: Clarity ID가 __proto__·constructor 같은 특수 글자여도 관제 탭이 멈추지 않는다', async () => {
+  const d = cid => ({ site: 'homepage', device_fp: 'fp_proto01', vid: 'vPr', clarity_id: cid, path: '/price.php' });
+  const events = ['__proto__', 'constructor', 'toString'].map((cid, i) => ev(760 + i, 'sPr' + i, '192.0.2.215', { detail: d(cid), click_ids: { n_media: 'x' }, stay_sec: 2, created_at: dayAgo(i) }));
+  const ltMap = JSON.parse('{"__proto__":["192.0.2.215"],"constructor":["192.0.2.215"],"toString":["192.0.2.215"]}');
+  const longterm = [ltRow({ cluster_key: 'fp:fp_proto01', primary_key: 'ip:192.0.2.215', device_fp: 'fp_proto01', ips: ['192.0.2.215'], clarity_ids: ['__proto__', 'constructor', 'toString'], clarity_ip_map: ltMap })];
+  const { api, elements } = loadFullTrafficModule({ events, longterm });
+  await api.renderTraffic({ innerHTML: '' });
+  const html = elements.get('trafficTablesWrap').innerHTML;
+  assert.match(html, /192\.0\.2\.215/);
+  assert.match(html, /Clarity: __proto__/);
+  api.onTrafficSearchInput('constructor');
+  assert.match(elements.get('trafficTablesWrap').innerHTML, /192\.0\.2\.215/);
+  const h = loadTrafficHelpers();
+  assert.doesNotThrow(() => h.trafficResolveRowActionTarget(['192.0.2.215'], ['__proto__', 'constructor'], ltMap, 'fp_proto01', false, 'constructor'));
+});

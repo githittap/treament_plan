@@ -6253,7 +6253,7 @@ function trafficClarityBadgesHtml(clarityIds,siteKeys,query){
 function trafficResolveRowActionTarget(ips,clarityIds,clarityIpObj,fp,sharedFp,query){
   const valid=ip=>!!ip&&ip!=='-'&&ip!=='unknown';
   const list=Array.from(new Set((Array.isArray(ips)?ips:[]).map(x=>trafficCanonIp(x)).filter(valid)));
-  const rawObj=clarityIpObj||{},obj={};
+  const rawObj=clarityIpObj||{},obj=Object.create(null);
   Object.keys(rawObj).forEach(k=>{const id=trafficNormalizeClarityId(k);if(!id)return;(obj[id]=obj[id]||[]).push(...(Array.isArray(rawObj[k])?rawObj[k]:[]));}); /* 같은 ID가 쿠키 꼬리만 달라 여러 키로 들어와도 하나로 합친다 */
   const cids=Array.from(new Set(((Array.isArray(clarityIds)&&clarityIds.length)?clarityIds:Object.keys(obj)).map(x=>trafficNormalizeClarityId(x)).filter(Boolean)));
   const nq=normalizeTrafficQuery(query);
@@ -6729,7 +6729,7 @@ async function renderTraffic(m){
     });
     arr.forEach(c=>{
       c._clarityIds=Array.from(c.clarityIds||[]);
-      c._clarityIpObj={};
+      c._clarityIpObj=Object.create(null);
       c.cidIpMap.forEach((set,id)=>{c._clarityIpObj[id]=Array.from(set);}); /* 이 묶음 안에서 실제 관측된 ID→IP만(다른 묶음·전체 기록에서 빌려오지 않음) */
       const cLoc=trafficFormatLoc(c.city,c.country);
       const ipLocs=c.ipArr.map(ip=>ipLocMap.get(ip)||'').filter(Boolean);
@@ -6923,7 +6923,7 @@ async function renderTraffic(m){
   const ltRowsData=ltAll.map(r=>{
     const ips=Array.from(new Set((Array.isArray(r.ips)?r.ips:[]).map(x=>trafficCanonIp(x)).filter(Boolean)));
     const dbMap=(r.clarity_ip_map&&typeof r.clarity_ip_map==='object')?r.clarity_ip_map:{};
-    const cmap={};Object.keys(dbMap).forEach(id0=>{const id=trafficNormalizeClarityId(id0);if(!id)return;const add=(Array.isArray(dbMap[id0])?dbMap[id0]:[]).map(x=>trafficCanonIp(x)).filter(Boolean);cmap[id]=Array.from(new Set([...(cmap[id]||[]),...add]));}); /* 쿠키 꼬리가 다른 같은 ID는 하나로 합친다 */
+    const cmap=Object.create(null);Object.keys(dbMap).forEach(id0=>{const id=trafficNormalizeClarityId(id0);if(!id)return;const add=(Array.isArray(dbMap[id0])?dbMap[id0]:[]).map(x=>trafficCanonIp(x)).filter(Boolean);cmap[id]=Array.from(new Set([...(cmap[id]||[]),...add]));}); /* 쿠키 꼬리가 다른 같은 ID는 하나로 합친다 */
     return Object.assign({},r,{ips,clarity_ip_map:cmap});
   });
   ltRowsData.forEach(r=>{
@@ -6937,7 +6937,7 @@ async function renderTraffic(m){
     /* 이 묶음의 ID→IP는 DB가 알려 준 값 중 이 행의 실제 IP에 속한 것만 쓴다(최근 7일 전체 기록이나 다른 기기에서 빌려오지 않음 → 미상이면 조작 차단) */
     const rowIpSet=new Set(ips.map(x=>String(x||'').trim()).filter(x=>x&&x!=='-'&&x!=='unknown'));
     const dbMap=(r.clarity_ip_map&&typeof r.clarity_ip_map==='object')?r.clarity_ip_map:{};
-    r._clarityIpObj={};
+    r._clarityIpObj=Object.create(null);
     Object.keys(dbMap).forEach(id=>{r._clarityIpObj[id]=(Array.isArray(dbMap[id])?dbMap[id]:[]).map(x=>String(x||'').trim()).filter(x=>rowIpSet.has(x));});
     r._sharedFp=!!(r.shared_fp||(r.device_fp&&sharedFpSet.has(r.device_fp)));
     const rowLoc=trafficFormatLoc(r.city,r.country);
