@@ -7191,6 +7191,7 @@ async function renderTraffic(m){
       ? `<div class="tblwrap"><table><thead><tr><th>위험도</th><th>IP / 지역 · 기기 · Clarity</th><th>방문·일수</th><th>의심 사유 / 딱지</th><th>관리</th></tr></thead><tbody>${watchRows}</tbody></table></div>`
       : (noMatchMsg||'<div class="empty">아직 감시 대상(3점 이상)으로 잡힌 의심 IP·기기가 없습니다. 아래 최근 기록에서 직접 「🕵️ 감시」를 지정할 수도 있습니다.</div>')}
   </div>
+  ${jevWatchPanelHtml({report:jevWatchReport(SETTINGS),config:jevWatchConfig(SETTINGS),isOwner:ME.role==='owner',labelMap})}
   <div class="card">
     <h2>채널별 요약</h2>
     <div class="tblwrap"><table><thead><tr><th>구분</th><th>방문</th><th>평균 체류</th><th>카톡 클릭</th><th>상담 접수</th><th>단기이탈</th></tr></thead><tbody>${K.chRows}</tbody></table></div>
@@ -7260,6 +7261,307 @@ async function saveAicostSettings(){
   SETTINGS.aicost_config=value;setStatus('saved');await render();$('#aiSettingsMsg').textContent=c.texts.saved;
 }
 /* aicost-platform:test-end */
+/* jev-visitor-watch:test-start */
+const JEV_WATCH_DEFAULT_REGIONS=[
+  {id:'asan',label_ko:'아산시',enabled:true,aliases:['아산','아산시','asan','onyang']},
+  {id:'cheonan',label_ko:'천안시',enabled:true,aliases:['천안','천안시','cheonan','chonan']},
+  {id:'pyeongtaek',label_ko:'평택시',enabled:true,aliases:['평택','평택시','pyeongtaek','pyongtaek']},
+  {id:'yesan',label_ko:'예산군',enabled:true,aliases:['예산','예산군','yesan']},
+  {id:'dangjin',label_ko:'당진시',enabled:true,aliases:['당진','당진시','dangjin','tangjin']},
+  {id:'hongseong',label_ko:'홍성군',enabled:true,aliases:['홍성','홍성군','hongseong','hongsong']},
+  {id:'gongju',label_ko:'공주시',enabled:true,aliases:['공주','공주시','gongju','kongju']}
+];
+const JEV_WATCH_DEFAULT_CONFIG={
+  version:1,
+  target_regions:JEV_WATCH_DEFAULT_REGIONS,
+  thresholds:{fits_high:0.70,fits_low:0.30,intensity_high:2.0,periodic_monthly_visits:4,deep_recon_sections:3,out_desktop_min_visits:2,out_desktop_min_sections:2,out_desktop_min_dwell_sec:20,lookback_days:90,recent_days:30},
+  messages:{immediate_title:'🚨 [방문자 감시관] 의심 정찰·외부 접속 감지',digest_title:'📋 [방문자 감시관] 21:00 일일 요약',hub_url:'https://jung-plant.com/hr.html#traffic',footer_guide:'자동 차단 없음 — 관제 화면에서 원장 확인 후 1클릭 처리'}
+};
+function jevJsArg(v){
+  return esc(String(v==null?'':v).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r/g,'').replace(/\n/g,' '));
+}
+function jevWatchCloneRegions(list){
+  return (list||[]).map(r=>({
+    id:String(r&&r.id||'').trim(),
+    label_ko:String(r&&r.label_ko||'').trim(),
+    enabled:r&&r.enabled!==false,
+    aliases:Array.isArray(r&&r.aliases)?r.aliases.map(a=>String(a||'').trim()).filter(Boolean):[]
+  })).filter(r=>r.label_ko);
+}
+function jevWatchSlugId(label,existingIds){
+  const ascii=String(label||'').toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'');
+  let base=ascii||('r_'+Array.from(String(label||'r')).map(c=>c.codePointAt(0).toString(16)).join('').slice(0,12));
+  let id=base,n=2;
+  while(existingIds&&existingIds.has(id)){id=`${base}_${n}`;n++;}
+  return id;
+}
+function jevWatchConfig(settingsObj){
+  const def=JEV_WATCH_DEFAULT_CONFIG;
+  let parsed=null;
+  try{
+    const raw=settingsObj&&settingsObj['visitor_watch.config'];
+    parsed=typeof raw==='string'?(raw.trim()?JSON.parse(raw):null):(raw&&typeof raw==='object'?raw:null);
+  }catch(_){parsed=null;}
+  const rawRegions=parsed&&Array.isArray(parsed.target_regions)?jevWatchCloneRegions(parsed.target_regions):[];
+  const usedIds=new Set();
+  const regions=(rawRegions.length?rawRegions:jevWatchCloneRegions(def.target_regions)).map(r=>{
+    const id=r.id&&!usedIds.has(r.id)?r.id:jevWatchSlugId(r.label_ko,usedIds);
+    usedIds.add(id);
+    return {id,label_ko:r.label_ko,enabled:r.enabled!==false,aliases:r.aliases.length?r.aliases:[r.label_ko]};
+  });
+  const tIn=(parsed&&parsed.thresholds&&typeof parsed.thresholds==='object')?parsed.thresholds:{};
+  const mIn=(parsed&&parsed.messages&&typeof parsed.messages==='object')?parsed.messages:{};
+  return {
+    version:1,
+    target_regions:regions,
+    thresholds:{...def.thresholds,...tIn},
+    messages:{...def.messages,...mIn}
+  };
+}
+function jevWatchValidateConfig(cfg){
+  const cleanRegions=jevWatchCloneRegions(cfg&&cfg.target_regions);
+  if(!cleanRegions.length)return {ok:false,error:'감시 진료권은 최소 1곳 이상이어야 합니다.'};
+  const ids=new Set();
+  const normRegions=cleanRegions.map(r=>{
+    const id=r.id&&!ids.has(r.id)?r.id:jevWatchSlugId(r.label_ko,ids);
+    ids.add(id);
+    const aliases=Array.from(new Set((r.aliases.length?r.aliases:[r.label_ko]).map(a=>String(a||'').trim()).filter(Boolean)));
+    return {id,label_ko:r.label_ko,enabled:r.enabled!==false,aliases:aliases.length?aliases:[r.label_ko]};
+  });
+  const t={...JEV_WATCH_DEFAULT_CONFIG.thresholds,...((cfg&&cfg.thresholds)||{})};
+  const fitsHigh=Number(t.fits_high),fitsLow=Number(t.fits_low),intHigh=Number(t.intensity_high);
+  if(!Number.isFinite(fitsLow)||fitsLow<=0||fitsLow>=1)return {ok:false,error:'요약 하한(fits_low)은 0보다 크고 1보다 작아야 합니다.'};
+  if(!Number.isFinite(fitsHigh)||fitsHigh<=fitsLow||fitsHigh>1)return {ok:false,error:'즉시 보고 상한(fits_high)은 요약 하한보다 크고 1 이하이어야 합니다.'};
+  if(!Number.isFinite(intHigh)||intHigh<0||intHigh>3)return {ok:false,error:'심각도 상한(intensity_high)은 0~3 사이여야 합니다.'};
+  const msgs={...JEV_WATCH_DEFAULT_CONFIG.messages,...((cfg&&cfg.messages)||{})};
+  msgs.immediate_title=String(msgs.immediate_title||JEV_WATCH_DEFAULT_CONFIG.messages.immediate_title).trim();
+  msgs.digest_title=String(msgs.digest_title||JEV_WATCH_DEFAULT_CONFIG.messages.digest_title).trim();
+  return {
+    ok:true,
+    error:'',
+    config:{
+      version:1,
+      target_regions:normRegions,
+      thresholds:{...t,fits_high:Number(fitsHigh.toFixed(2)),fits_low:Number(fitsLow.toFixed(2)),intensity_high:Number(intHigh.toFixed(2))},
+      messages:msgs
+    }
+  };
+}
+function jevWatchReport(settingsObj){
+  try{
+    const raw=settingsObj&&settingsObj['visitor_watch.latest_report'];
+    if(!raw)return null;
+    const p=typeof raw==='string'?(raw.trim()?JSON.parse(raw):null):(typeof raw==='object'?raw:null);
+    if(!p||typeof p!=='object'||Array.isArray(p))return null;
+    return {
+      generated_at:String(p.generated_at||''),
+      mode:String(p.mode||'all'),
+      dry_run:Boolean(p.dry_run),
+      jev_disabled:Boolean(p.jev_disabled),
+      summary:(p.summary&&typeof p.summary==='object')?p.summary:{},
+      items:Array.isArray(p.items)?p.items:[]
+    };
+  }catch(_){return null;}
+}
+function jevWatchSuspectLabel(t){
+  return ({
+    organic_competitor_spy:'자연유입 정탐',
+    periodic_monitor:'반복 감시',
+    ad_click_fraud:'광고 부정클릭',
+    automated_bot:'자동 봇',
+    code_only:'코드거름'
+  })[t]||String(t||'-');
+}
+function jevWatchLiveLabel(item,labelMap){
+  if(labelMap&&typeof labelMap.get==='function'){
+    const ips=Array.isArray(item&&item.ips)?item.ips:(item&&item.ip?[item.ip]:[]);
+    for(const ip of ips){
+      const hit=ip?labelMap.get('ip:'+ip):null;
+      if(hit&&hit.label)return hit.label;
+    }
+    if(item&&item.fp&&item.fp!=='fp_unknown'){
+      const fpHit=labelMap.get('fp:'+item.fp);
+      if(fpHit&&fpHit.label)return fpHit.label;
+    }
+  }
+  return String((item&&item.existing_label)||'');
+}
+function jevWatchRegionRowHtml(r,isOwner){
+  const aliasStr=(r.aliases||[]).join(', ');
+  if(!isOwner){
+    return `<span class="mini" style="opacity:${r.enabled?1:.55}">${r.enabled?'🟢':'⚪'} ${esc(r.label_ko)}</span>`;
+  }
+  return `<div class="rowflex" data-jw-row="1" data-jw-id="${esc(r.id)}" style="align-items:center;gap:6px;padding:6px 8px;background:var(--panel);border:1px solid var(--line);border-radius:8px;margin-bottom:6px">
+    <label style="display:flex;align-items:center;gap:5px;min-width:95px"><input type="checkbox" class="jw-reg-on" ${r.enabled?'checked':''}><input type="text" class="jw-reg-ko" value="${esc(r.label_ko)}" style="width:80px;padding:4px 6px" aria-label="진료권 이름"></label>
+    <input type="text" class="jw-reg-aliases" value="${esc(aliasStr)}" placeholder="별칭 (쉼표 구분)" style="flex:1;min-width:160px;padding:4px 7px" aria-label="지역 별칭">
+    <button type="button" class="mini rej" onclick="jevWatchDelRegion(this)">삭제</button>
+  </div>`;
+}
+function jevWatchPanelHtml({report,config,isOwner,labelMap}={}){
+  const cfg=config||jevWatchConfig({});
+  const rep=report||null;
+  const s=(rep&&rep.summary)||{};
+  const items=(rep&&Array.isArray(rep.items))?rep.items:[];
+  const repRows=items.map(it=>{
+    const ip=String(it.ip||(Array.isArray(it.ips)&&it.ips[0])||'');
+    const fp=String(it.fp||'');
+    const key=ip?('ip:'+ip):(fp&&fp!=='fp_unknown'?('fp:'+fp):'');
+    const cities=Array.isArray(it.cities)?it.cities.filter(Boolean).join(', '):'';
+    const liveLbl=jevWatchLiveLabel(it,labelMap);
+    const lblBadge=liveLbl==='banned'?'<span class="b no">🚫 영구차단</span>'
+      :liveLbl==='competitor'?'<span class="b wait">🕵️ 경쟁감시</span>'
+      :liveLbl==='clinic_ignore'?'<span class="b ok">🏥 병원제외</span>':'';
+    const actBadge=it.action==='immediate_alert'?'<span class="b no">🚨 즉시</span>'
+      :it.action==='fallback_code_only'?'<span class="b mid">⚙️ 코드거름</span>'
+      :'<span class="b wait">📋 요약</span>';
+    const botBadge=(it.country&&it.country!=='KR'&&it.isp_type==='cloud_datacenter')?'<span class="b mid">🤖 해외봇</span>':'';
+    const fitsTxt=it.fits!=null?Number(it.fits).toFixed(2):'-';
+    const intTxt=it.intensity!=null?Number(it.intensity).toFixed(2):'-';
+    const memo=`Jev ${jevWatchSuspectLabel(it.suspect_type)} (${cities||it.country||'-'})`;
+    const extraIps=Array.isArray(it.ips)&&it.ips.length>1?` <span class="sub">+${it.ips.length-1}</span>`:'';
+    const btns=[];
+    if(isOwner&&ip&&liveLbl!=='banned'){
+      btns.push(`<button type="button" class="mini" style="border-color:#ff4d4f;color:#ff7875" onclick="banVisitorPermanently('${jevJsArg(ip)}','${jevJsArg(fp)}','${jevJsArg(memo)}')">🚫 영구차단</button>`);
+    }
+    if(key&&liveLbl!=='competitor'&&liveLbl!=='banned'){
+      btns.push(`<button type="button" class="mini" onclick="setVisitorLabel('${jevJsArg(key)}','competitor','${jevJsArg(memo)}')">🕵️ 감시</button>`);
+    }
+    if(key&&liveLbl!=='clinic_ignore'&&liveLbl!=='banned'){
+      btns.push(`<button type="button" class="mini" onclick="setVisitorLabel('${jevJsArg(key)}','clinic_ignore','${jevJsArg(memo)}')">🏥 병원제외</button>`);
+    }
+    if(key&&liveLbl&&(liveLbl!=='banned'||isOwner)){
+      btns.push(`<button type="button" class="mini" onclick="setVisitorLabel('${jevJsArg(key)}','')">해제</button>`);
+    }
+    return `<tr>
+      <td>${actBadge} ${botBadge}<div>${lblBadge}</div></td>
+      <td><b>${esc(ip||it.cluster_id||'-')}</b>${extraIps}<div class="sub">${esc(cities||'-')} (${esc(it.country||'-')}) · ${esc(it.device_type||'-')} · ${esc(it.isp_type||'-')} · ${esc(it.traffic_source||'-')}</div></td>
+      <td><b>${Number(it.visits_30d||0)}회</b> / ${Number(it.section_count||0)}구역<div class="sub">${Number(it.total_dwell_sec||0)}초 · ${esc(it.service_area_match||'-')}</div></td>
+      <td>의심 <b>${esc(fitsTxt)}</b> · 심각 <b>${esc(intTxt)}</b><div class="sub">${esc(jevWatchSuspectLabel(it.suspect_type))}</div></td>
+      <td style="white-space:nowrap"><div class="chips">${btns.join('')||'<span class="sub">-</span>'}</div></td>
+    </tr>`;
+  }).join('');
+  const regionHtml=cfg.target_regions.map(r=>jevWatchRegionRowHtml(r,isOwner)).join('');
+  const repStatusTags=[
+    rep&&rep.dry_run?'<span class="b wait">모의점검</span>':'',
+    rep&&rep.jev_disabled?'<span class="b mid">코드전용(Jev꺼짐)</span>':'',
+    rep&&rep.generated_at?`<span class="sub">${esc(rep.generated_at.replace('T',' ').slice(0,16))}</span>`:''
+  ].filter(Boolean).join(' ');
+  const configBody=isOwner?`
+    <div id="jevWatchRegionRows">${regionHtml}</div>
+    <div class="rowflex" style="gap:6px;align-items:center;margin:8px 0">
+      <input type="text" id="jevWatchNewLabel" placeholder="새 진료권 (예: 세종시)" style="width:150px" aria-label="새 진료권 이름">
+      <input type="text" id="jevWatchNewAliases" placeholder="영문·별칭 쉼표 구분 (예: 세종, sejong)" style="flex:1;min-width:180px" aria-label="새 진료권 별칭">
+      <button type="button" class="mini" onclick="jevWatchAddRegion()">➕ 진료권 추가</button>
+    </div>
+    <div class="rowflex" style="gap:10px;align-items:center;margin:8px 0">
+      <label class="sub">즉시보고 상한 <input type="number" step="0.05" min="0.1" max="1" id="jevWatchFitsHigh" value="${esc(cfg.thresholds.fits_high)}" style="width:74px"></label>
+      <label class="sub">요약 하한 <input type="number" step="0.05" min="0.05" max="0.95" id="jevWatchFitsLow" value="${esc(cfg.thresholds.fits_low)}" style="width:74px"></label>
+      <label class="sub">심각도 상한 <input type="number" step="0.1" min="0" max="3" id="jevWatchIntensityHigh" value="${esc(cfg.thresholds.intensity_high)}" style="width:74px"></label>
+    </div>
+    <div class="rowflex" style="gap:8px;align-items:center;margin:8px 0">
+      <label class="sub" style="flex:1;min-width:220px">즉시 알림 제목 <input type="text" id="jevWatchMsgImmediate" value="${esc(cfg.messages.immediate_title)}" style="width:100%;margin-top:3px"></label>
+      <label class="sub" style="flex:1;min-width:220px">21:00 요약 제목 <input type="text" id="jevWatchMsgDigest" value="${esc(cfg.messages.digest_title)}" style="width:100%;margin-top:3px"></label>
+    </div>
+    <div class="rowflex" style="gap:8px;align-items:center;margin-top:8px">
+      <button type="button" class="hbtn pri" onclick="saveJevWatchConfig()">💾 진료권·설정 저장</button>
+      <span id="jevWatchSaveMsg" class="sub"></span>
+    </div>`
+    :`<div class="chips" style="margin:6px 0">${regionHtml}</div>
+      <div class="hint">기준: 즉시보고 ≥ ${esc(cfg.thresholds.fits_high)} · 일일요약 ≥ ${esc(cfg.thresholds.fits_low)} · 심각도 ≥ ${esc(cfg.thresholds.intensity_high)} (원장 전용 편집 항목)</div>`;
+  return `<div id="jevWatchPanel">
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <h2 style="margin:0">🤖 Jev 의심 리포트 <span class="sub">(원장 1클릭 처리 · 자동 차단 없음)</span></h2>
+        <div class="chips">${repStatusTags}</div>
+      </div>
+      ${rep?`<div class="hint" style="margin:6px 0 10px">전체 방문군 <b>${Number(s.total_clusters||0)}</b>명 → 코드 거름 <b>${Number(s.candidates||0)}</b>명 · 🚨 즉시 보고 <b>${Number(s.immediate_count||0)}</b>건 · 📋 21:00 요약 <b>${Number(s.digest_count||0)}</b>건 · 정상 제외 <b>${Number(s.dropped_count||0)}</b>건</div>`:''}
+      ${repRows
+        ?`<div class="tblwrap"><table><thead><tr><th>판정</th><th>IP / 지역·기기</th><th>방문·구역</th><th>Jev 점수·유형</th><th>1클릭 조치</th></tr></thead><tbody>${repRows}</tbody></table></div>`
+        :'<div class="empty">아직 저장된 Jev 판정 리포트가 없습니다. 감시 스크립트 실행 후 즉시 보고·21:00 요약 후보가 이곳에 표시됩니다.</div>'}
+    </div>
+    <div class="card">
+      <h2>📍 Jev 감시 진료권 (${cfg.target_regions.filter(r=>r.enabled).length}/${cfg.target_regions.length}곳 활성)</h2>
+      <div class="hint" style="margin-bottom:8px">우리 병원 진료권 밖 접속·반복 정탐을 가릴 때 쓰는 기준 지역입니다. 추가·삭제·끄고 켜기는 즉시 설정에 반영됩니다.</div>
+      ${configBody}
+    </div>
+  </div>`;
+}
+function jevWatchReadRowsFromDom(root){
+  const host=root||document;
+  return Array.from(host.querySelectorAll('#jevWatchRegionRows [data-jw-row]')).map(row=>({
+    id:row.getAttribute('data-jw-id')||'',
+    label_ko:(row.querySelector('.jw-reg-ko')&&row.querySelector('.jw-reg-ko').value||'').trim(),
+    enabled:Boolean(row.querySelector('.jw-reg-on')&&row.querySelector('.jw-reg-on').checked),
+    aliases:String(row.querySelector('.jw-reg-aliases')&&row.querySelector('.jw-reg-aliases').value||'').split(',').map(x=>x.trim()).filter(Boolean)
+  })).filter(r=>r.label_ko);
+}
+function jevWatchAddRegion(root){
+  if(typeof ME==='undefined'||ME.role!=='owner')return;
+  const host=root||document;
+  const lblEl=host.querySelector('#jevWatchNewLabel');
+  const alEl=host.querySelector('#jevWatchNewAliases');
+  const rowsWrap=host.querySelector('#jevWatchRegionRows');
+  const label=lblEl?lblEl.value.trim():'';
+  if(!label){const m=host.querySelector('#jevWatchSaveMsg');if(m)m.textContent='진료권 이름을 입력하세요.';return;}
+  const existing=new Set(jevWatchReadRowsFromDom(host).map(r=>r.id));
+  const id=jevWatchSlugId(label,existing);
+  const aliases=String(alEl?alEl.value:'').split(',').map(x=>x.trim()).filter(Boolean);
+  if(!aliases.includes(label))aliases.unshift(label);
+  if(rowsWrap)rowsWrap.insertAdjacentHTML('beforeend',jevWatchRegionRowHtml({id,label_ko:label,enabled:true,aliases},true));
+  if(lblEl)lblEl.value='';
+  if(alEl)alEl.value='';
+}
+function jevWatchDelRegion(btn,root){
+  if(typeof ME==='undefined'||ME.role!=='owner')return;
+  const host=root||document;
+  const row=btn&&btn.closest?btn.closest('[data-jw-row]'):null;
+  if(!row)return;
+  if(host.querySelectorAll('#jevWatchRegionRows [data-jw-row]').length<=1){
+    const m=host.querySelector('#jevWatchSaveMsg');
+    if(m)m.textContent='감시 진료권은 최소 1곳 이상이어야 합니다.';
+    return;
+  }
+  row.remove();
+}
+async function saveJevWatchConfig(root){
+  if(typeof ME==='undefined'||ME.role!=='owner')return;
+  const host=root||document;
+  const base=jevWatchConfig(SETTINGS);
+  const rows=jevWatchReadRowsFromDom(host);
+  const fhEl=host.querySelector('#jevWatchFitsHigh');
+  const flEl=host.querySelector('#jevWatchFitsLow');
+  const ihEl=host.querySelector('#jevWatchIntensityHigh');
+  const miEl=host.querySelector('#jevWatchMsgImmediate');
+  const mdEl=host.querySelector('#jevWatchMsgDigest');
+  const next={
+    ...base,
+    target_regions:rows,
+    thresholds:{
+      ...base.thresholds,
+      fits_high:fhEl?Number(fhEl.value):base.thresholds.fits_high,
+      fits_low:flEl?Number(flEl.value):base.thresholds.fits_low,
+      intensity_high:ihEl?Number(ihEl.value):base.thresholds.intensity_high
+    },
+    messages:{
+      ...base.messages,
+      immediate_title:miEl?miEl.value.trim():base.messages.immediate_title,
+      digest_title:mdEl?mdEl.value.trim():base.messages.digest_title
+    }
+  };
+  const v=jevWatchValidateConfig(next);
+  const msgEl=host.querySelector('#jevWatchSaveMsg');
+  if(!v.ok){if(msgEl)msgEl.textContent=v.error;return;}
+  setStatus('saving');
+  const value=JSON.stringify(v.config);
+  const {error}=await sb.from('app_settings').upsert({key:'visitor_watch.config',value},{onConflict:'key'});
+  if(error){if(msgEl)msgEl.textContent='저장 실패: '+error.message;setStatus('error');return;}
+  SETTINGS['visitor_watch.config']=value;
+  setStatus('saved');
+  await render();
+  const afterMsg=root?root.querySelector('#jevWatchSaveMsg'):(typeof document!=='undefined'?document.querySelector('#jevWatchSaveMsg'):null);
+  if(afterMsg)afterMsg.textContent='저장됨';
+}
+/* jev-visitor-watch:test-end */
 let AICOST_MONTH='';
 function setAicostMonth(v){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(v))return;AICOST_MONTH=v;BILLING_EXPORT_DATA={};render();}
 function aicostPlatformLabel(p){if(SETTINGS.aicost_config)return (aicostConfig().platforms.find(x=>x.key===p)||{}).label||p;const m=h7L('list.ai_billing_platforms',Object.fromEntries(AICOST_PLATFORMS.map(function(x){return [x,x];})));return Object.hasOwn(m,p)?m[p]:p;}
