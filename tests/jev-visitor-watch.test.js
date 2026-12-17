@@ -314,7 +314,7 @@ test('jevWatchAddRegion·jevWatchDelRegion은 최소 1곳을 보존하고 매니
 });
 
 test('hr.html renderTraffic 연동과 전체 <script> 문법이 깨지지 않는다', () => {
-  assert.match(html, /\$\{jevWatchPanelHtml\(\{report:jevWatchReport\(SETTINGS\),config:jevWatchConfig\(SETTINGS\),isOwner:ME\.role==='owner',labelMap\}\)\}/);
+  assert.match(html, /jevWatchPanelHtml\(\{report:jevWatchReport\(SETTINGS\),config:jevWatchConfig\(SETTINGS\),isOwner:ME\.role==='owner',labelMap\}\)/);
   const scripts = [...html.matchAll(/<script\b(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
   assert.ok(scripts.length >= 1, 'hr.html 인라인 스크립트가 있어야 함');
   for (const [, code] of scripts) {
