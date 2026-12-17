@@ -121,6 +121,10 @@ test('리포트 렌더링은 즉시·요약·해외봇 배지와 실시간 딱�
           fits: 0.79,
           intensity: 2.03,
           suspect_type: 'organic_competitor_spy',
+          clarity_id: 'u123456',
+          clarity_session_id: 's987654',
+          clarity_player_url: 'https://clarity.microsoft.com/player/ztdrdbe1m8/u123456/s987654',
+          clarity_recordings_url: 'https://clarity.microsoft.com/projects/view/ztdrdbe1m8/impressions',
         },
         {
           cluster_id: 'ip:118.42.10.55',
@@ -140,6 +144,8 @@ test('리포트 렌더링은 즉시·요약·해외봇 배지와 실시간 딱�
           fits: 0.88,
           intensity: 2.65,
           suspect_type: 'hostile_reporter_or_ex_staff',
+          clarity_id: 'olduser99',
+          clarity_recordings_url: 'https://clarity.microsoft.com/projects/view/ztdrdbe1m8/impressions',
         },
         {
           cluster_id: "ip:1.2.3.4'\"<img src=x>",
@@ -168,6 +174,10 @@ test('리포트 렌더링은 즉시·요약·해외봇 배지와 실시간 딱�
   const ownerHtml = ctx.jevWatchPanelHtml({ report: rep, config: ctx.jevWatchConfig({}), isOwner: true, labelMap });
   assert.match(ownerHtml, /🚨 즉시/);
   assert.match(ownerHtml, /🎯 신고·퇴사자/);
+  assert.match(ownerHtml, /🎥 영상 바로 보기/);
+  assert.match(ownerHtml, /https:\/\/clarity\.microsoft\.com\/player\/ztdrdbe1m8\/u123456\/s987654/);
+  assert.match(ownerHtml, /📋 ID 복사/);
+  assert.match(ownerHtml, /🎥 녹화 목록/);
   assert.match(ownerHtml, /🚫 영구차단/);
   assert.match(ownerHtml, /banVisitorPermanently\('220\.70\.161\.175'/);
   assert.match(ownerHtml, /id="jevWatchNewLabel"/);

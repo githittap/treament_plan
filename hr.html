@@ -7420,6 +7420,15 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap}={}){
     const memo=`Jev ${jevWatchSuspectLabel(it.suspect_type)} (${cities||it.country||'-'})`;
     const extraIps=Array.isArray(it.ips)&&it.ips.length>1?` <span class="sub">+${it.ips.length-1}</span>`:'';
     const btns=[];
+    const playerUrl=typeof it.clarity_player_url==='string'&&/^https:\/\/clarity\.microsoft\.com\/player\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(it.clarity_player_url)?it.clarity_player_url:'';
+    const recUrl=typeof it.clarity_recordings_url==='string'&&/^https:\/\/clarity\.microsoft\.com\/projects\/view\/[A-Za-z0-9_-]+\/impressions$/.test(it.clarity_recordings_url)?it.clarity_recordings_url:'';
+    const cid=typeof it.clarity_id==='string'&&/^[A-Za-z0-9_-]{4,64}$/.test(it.clarity_id)?it.clarity_id:'';
+    if(playerUrl){
+      btns.push(`<a class="mini stamp" href="${esc(playerUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 영상 바로 보기</a>`);
+    }else if(cid){
+      btns.push(`<button type="button" class="mini" onclick="jevWatchCopyCid('${jevJsArg(cid)}')">📋 ID 복사</button>`);
+      if(recUrl)btns.push(`<a class="mini" href="${esc(recUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 녹화 목록</a>`);
+    }
     if(isOwner&&ip&&liveLbl!=='banned'){
       btns.push(`<button type="button" class="mini" style="border-color:#ff4d4f;color:#ff7875" onclick="banVisitorPermanently('${jevJsArg(ip)}','${jevJsArg(fp)}','${jevJsArg(memo)}')">🚫 영구차단</button>`);
     }
@@ -7485,6 +7494,12 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap}={}){
       ${configBody}
     </div>
   </div>`;
+}
+function jevWatchCopyCid(cid){
+  if(!cid)return;
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(cid).then(()=>alert('Clarity 사용자 ID('+cid+')를 복사했습니다.\n녹화 목록 필터에 붙여넣기 하세요.')).catch(()=>prompt('Clarity 사용자 ID를 복사하세요:',cid));
+  }else{prompt('Clarity 사용자 ID를 복사하세요:',cid);}
 }
 function jevWatchReadRowsFromDom(root){
   const host=root||document;
