@@ -20,7 +20,7 @@ function loadTrafficHelpers(role = 'owner') {
   const ctx = { ME: { role } };
   vm.createContext(ctx);
   vm.runInContext(
-    `${escLine}\n${block}\nthis.h={TRAFFIC_CLARITY_PROJECTS,normalizeTrafficQuery,trafficNormalizeIp,trafficNet6Of,trafficNormalizeNet6,trafficIsExactIpQuery,trafficRowMatchesQuery,trafficFormatLoc,trafficBuildIpLocMap,trafficIpLinesHtml,trafficClarityLinksHtml,trafficClarityBadgesHtml,trafficResolveRowActionTarget,applyTrafficRoleMask};`,
+    `${escLine}\n${block}\nthis.h={TRAFFIC_CLARITY_PROJECTS,normalizeTrafficQuery,trafficNormalizeIp,trafficCanonIp,trafficNet6Of,trafficNormalizeNet6,trafficIsExactIpQuery,trafficRowMatchesQuery,trafficFormatLoc,trafficBuildIpLocMap,trafficIpLinesHtml,trafficClarityLinksHtml,trafficClarityBadgesHtml,trafficResolveRowActionTarget,applyTrafficRoleMask};`,
     ctx
   );
   return ctx.h;
@@ -57,6 +57,7 @@ function loadFullTrafficModule(opts = {}) {
   const deletes = [];
   const confirms = [];
   const prompts = [];
+  const updates = [];
   const sb = {
     from(table) {
       const q = {
@@ -64,13 +65,18 @@ function loadFullTrafficModule(opts = {}) {
         gte() { return q; },
         order() { return q; },
         limit() { return q; },
+        update(vals) {
+          const conds = [];
+          const chain = { eq(c, v) { conds.push([c, v]); return chain; }, select() { updates.push({ vals, conds }); return Promise.resolve(opts.updateResult || { data: [{ key: (conds[0] || [])[1] }], error: null }); } };
+          return chain;
+        },
         upsert(rows) { upserts.push(rows); return Promise.resolve(opts.upsertResult || { error: null }); },
         delete() { return { eq(col, key) { deletes.push(key); return { select() { return Promise.resolve(opts.deleteResult || { data: [{ key: 'x' }], error: null }); } }; } }; },
         then(res, rej) {
           const out = table === 'landing_events'
             ? { data: opts.events || [], error: null }
             : table === 'visitor_ip_labels'
-              ? { data: opts.labels || [], error: null }
+              ? (opts.labelsError ? { data: null, error: opts.labelsError } : { data: opts.labels || [], error: null })
               : { data: [], error: null };
           return Promise.resolve(out).then(res, rej);
         }
@@ -114,7 +120,7 @@ function loadFullTrafficModule(opts = {}) {
     `${escLine}\n${slice}\nthis.api={renderTraffic,onTrafficSearchInput,clearTrafficSearch,copyTrafficClarityId,runTrafficServerSearch,trafficBanBtn,trafficLabelBtn,trafficMemoBtn,setVisitorLabel,banManualIp,banVisitorPermanently,editVisitorMemo,getQuery:()=>TRAFFIC_QUERY};`,
     ctx
   );
-  return { ctx, api: ctx.api, elements, copied, timers, alerts, rpcCalls, upserts, deletes, confirms, prompts };
+  return { ctx, api: ctx.api, elements, copied, timers, alerts, rpcCalls, upserts, deletes, confirms, prompts, updates };
 }
 
 test('hr.html 모든 <script> 블록 구문 오류 0건', () => {
@@ -756,20 +762,24 @@ test('R4-03: 기기 키로만 차단된 행의 「해제」는 그 기기 키를
   const lt = sectionOf(elements.get('trafficTablesWrap').innerHTML, '장기·주기 정찰', '단기 의심 IP');
   assert.match(lt, /data-lbl-key="fp:fp_ban_only" data-lbl-val="">해제</);
   assert.doesNotMatch(lt, /data-lbl-key="ip:192\.0\.2\.77" data-lbl-val="">해제</);
-  // IP는 병원제외, 기기는 영구차단
+  // IP가 병원제외면 기기가 영구차단이어도 병원 보호가 먼저(홈페이지 서버·ban-check와 같음) → 병원 기록으로 숨고 서버 카드도 병원 기록으로 안내
   const d = { site: 'homepage', device_fp: 'fp_cbx01', vid: 'vc', path: '/' };
   const events = [ev(320, 'sCx', '192.0.2.78', { detail: d })];
   const labels2 = [{ key: 'ip:192.0.2.78', label: 'clinic_ignore', memo: '병원', updated_at: NOW() }, { key: 'fp:fp_cbx01', label: 'banned', memo: '기기 차단', updated_at: NOW() }];
-  const searchRows = [{ session_id: 'sCx', ip: '192.0.2.78', city: 'Seoul', country: 'KR', device_fp: 'fp_cbx01', vid: 'vc', clarity_ids: [], site_ko: '공식 홈', path: '/', visit_count: 1, stay_sec: 1, first_seen: NOW(), last_seen: NOW(), label: 'banned', memo: '기기 차단', shared_fp: false, total_matches: 1 }];
+  const searchRows = [{ session_id: 'sCx', ip: '192.0.2.78', city: 'Seoul', country: 'KR', device_fp: 'fp_cbx01', vid: 'vc', clarity_ids: [], site_ko: '공식 홈', path: '/', visit_count: 1, stay_sec: 1, first_seen: NOW(), last_seen: NOW(), label: 'clinic_ignore', memo: '병원', shared_fp: false, total_matches: 1 }];
   const own = loadFullTrafficModule({ events, labels: labels2, searchRows });
   await own.api.renderTraffic({ innerHTML: '' });
   const w1 = own.elements.get('trafficTablesWrap');
-  assert.match(sectionOf(w1.innerHTML, '최근 방문자 IP'), /192\.0\.2\.78[\s\S]*영구 차단됨/);
+  assert.doesNotMatch(sectionOf(w1.innerHTML, '최근 방문자 IP'), /192\.0\.2\.78/);
   own.api.onTrafficSearchInput('192.0.2.78');
   await own.api.runTrafficServerSearch();
-  assert.doesNotMatch(w1.innerHTML, /우리병원\(제외\) 기록/);
-  assert.match(sectionOf(w1.innerHTML, '서버 전체 직접 검색', '영구 차단 목록'), /영구 차단됨/);
-  const mgr = loadFullTrafficModule({ role: 'manager', events, labels: labels2, searchRows });
+  assert.match(w1.innerHTML, /우리병원\(제외\) 기록 1건이 숨겨져 있습니다/);
+  // 병원이 아닌 IP 딱지(경쟁)+기기 영구차단이면 차단됨, 매니저는 원장 차단 항목
+  const labels3 = [{ key: 'ip:192.0.2.78', label: 'competitor', memo: '경쟁', updated_at: NOW() }, { key: 'fp:fp_cbx01', label: 'banned', memo: '기기 차단', updated_at: NOW() }];
+  const o2 = loadFullTrafficModule({ events, labels: labels3 });
+  await o2.api.renderTraffic({ innerHTML: '' });
+  assert.match(sectionOf(o2.elements.get('trafficTablesWrap').innerHTML, '최근 방문자 IP'), /192\.0\.2\.78[\s\S]*영구 차단됨/);
+  const mgr = loadFullTrafficModule({ role: 'manager', events, labels: labels3 });
   await mgr.api.renderTraffic({ innerHTML: '' });
   assert.match(sectionOf(mgr.elements.get('trafficTablesWrap').innerHTML, '최근 방문자 IP'), /원장 차단 항목/);
 });
@@ -795,7 +805,7 @@ test('R4-05: IP 정규화 — IPv4 포함 IPv6·풀어 쓴 IPv6·접두어를 �
   const h = loadTrafficHelpers();
   assert.equal(h.trafficNormalizeIp('192.0.2.1'), '192.0.2.1');
   assert.equal(h.trafficNormalizeIp('192.0.2'), '');
-  assert.equal(h.trafficNormalizeIp('::ffff:192.0.2.10'), '::ffff:192.0.2.10');
+  assert.equal(h.trafficNormalizeIp('::ffff:192.0.2.10'), '192.0.2.10');
   assert.equal(h.trafficNormalizeIp('2001:0db8:0001:0000:0000:0000:0000:0001'), '2001:db8:1::1');
   assert.equal(h.trafficNormalizeIp('2001:DB8:1::1'), '2001:db8:1::1');
   assert.equal(h.trafficNormalizeIp('2001:db8:1'), '');
@@ -811,8 +821,8 @@ test('R4-05: IP 정규화 — IPv4 포함 IPv6·풀어 쓴 IPv6·접두어를 �
   const wrap = elements.get('trafficTablesWrap');
   api.onTrafficSearchInput('::ffff:192.0.2.10');
   let recent = sectionOf(wrap.innerHTML, '최근 방문자 IP');
-  assert.match(recent, /data-ban-ip="::ffff:192\.0\.2\.10"/);
-  assert.doesNotMatch(recent, /::ffff:192\.0\.2\.100/);
+  assert.match(recent, /data-ban-ip="192\.0\.2\.10"/);
+  assert.doesNotMatch(recent, /192\.0\.2\.100/);
   api.onTrafficSearchInput('2001:0db8:0001:0000:0000:0000:0000:0001');
   recent = sectionOf(wrap.innerHTML, '최근 방문자 IP');
   assert.match(recent, /data-ban-ip="2001:db8:1::1"/);
@@ -871,13 +881,16 @@ test('R5-B2: 기기 키(fp:)로만 차단된 행의 「메모」는 그 기기 �
   assert.ok(m, '메모 단추가 있어야 함');
   assert.equal(m[1], 'fp:fp_ban_only');
   await h.api.trafficMemoBtn({ dataset: { lblKey: 'fp:fp_ban_only', lblVal: 'banned', lblMemo: '기기' } });
-  assert.equal(JSON.stringify(h.upserts.map(r => r.map(x => x.key))), JSON.stringify([['fp:fp_ban_only']]));
-  assert.equal(h.upserts[0][0].label, 'banned');
-  assert.equal(h.upserts[0][0].memo, '새 메모');
+  // 차단 메모는 DB에서 지금도 차단인 그 행(key·label=banned 조건)만 update 하고, upsert(새 차단 생성)는 하지 않는다
+  assert.equal(h.upserts.length, 0);
+  assert.equal(h.updates.length, 1);
+  assert.equal(h.updates[0].vals.memo, '새 메모');
+  assert.equal(JSON.stringify(h.updates[0].conds), JSON.stringify([['key', 'fp:fp_ban_only'], ['label', 'banned']]));
   assert.equal(h.confirms.length, 0);
   // 저장돼 있지 않은 키로 「차단 상태 메모 수정」이 들어와도 새 차단을 만들지 않는다
   await h.api.editVisitorMemo('ip:192.0.2.83', 'banned', '기기');
-  assert.equal(h.upserts.length, 1);
+  assert.equal(h.upserts.length, 0);
+  assert.equal(h.updates.length, 1);
   assert.equal(h.prompts.length, 1);
 });
 
@@ -899,15 +912,17 @@ test('R5-B3: 공유 기기 판정이 서버 검색에서 처음 확인되면 의
   const lt = sectionOf(html, '장기·주기 정찰', '단기 의심 IP');
   assert.match(lt, /192\.0\.2\.91/);
   assert.doesNotMatch(lt, /우리병원\(제외\)/);
-  // IP는 병원제외, 기기는 영구 차단 → 의심 표에서도 차단됨
+  // IP 딱지가 병원이 아니면(경쟁) 기기 영구 차단이 의심 표에도 차단됨으로 보이고, IP가 병원제외면 병원 보호가 먼저라 의심 표에서 빠진다
   const d2 = { site: 'homepage', device_fp: 'fp_k6', vid: 'vK6', path: '/price.php' };
   const ev2 = [0, 1].map(k => ev(560 + k, 'sJ' + k, '192.0.2.92', { detail: d2, country: 'US', click_ids: { n_media: 'x' }, stay_sec: 2, created_at: dayAgo(k) }));
-  const labels2 = [{ key: 'ip:192.0.2.92', label: 'clinic_ignore', memo: '병원', updated_at: NOW() }, { key: 'fp:fp_k6', label: 'banned', memo: '기기 차단', updated_at: NOW() }];
-  const h2 = loadFullTrafficModule({ events: ev2, labels: labels2 });
-  await h2.api.renderTraffic({ innerHTML: '' });
-  const watch2 = sectionOf(h2.elements.get('trafficTablesWrap').innerHTML, '단기 의심 IP', '채널별 요약');
+  const comp = loadFullTrafficModule({ events: ev2, labels: [{ key: 'ip:192.0.2.92', label: 'competitor', memo: '경쟁', updated_at: NOW() }, { key: 'fp:fp_k6', label: 'banned', memo: '기기 차단', updated_at: NOW() }] });
+  await comp.api.renderTraffic({ innerHTML: '' });
+  const watch2 = sectionOf(comp.elements.get('trafficTablesWrap').innerHTML, '단기 의심 IP', '채널별 요약');
   assert.match(watch2, /192\.0\.2\.92/);
   assert.match(watch2, /영구 차단됨/);
+  const clin = loadFullTrafficModule({ events: ev2, labels: [{ key: 'ip:192.0.2.92', label: 'clinic_ignore', memo: '병원', updated_at: NOW() }, { key: 'fp:fp_k6', label: 'banned', memo: '기기 차단', updated_at: NOW() }] });
+  await clin.api.renderTraffic({ innerHTML: '' });
+  assert.doesNotMatch(sectionOf(clin.elements.get('trafficTablesWrap').innerHTML, '단기 의심 IP', '채널별 요약'), /192\.0\.2\.92/);
 });
 
 test('R5-B4: IPv6는 풀어 쓴 표기로 직접 차단해도 축약 표기(실제 접속 주소 모양)로 저장되고, 옛 표기 차단 키도 화면·검색·해제에서 같은 주소로 인식된다', async () => {
@@ -967,4 +982,72 @@ test('R6: 장기 행의 IP 일부만 병원제외면 그 행을 병원으로 숨
   const lt = sectionOf(elements.get('trafficTablesWrap').innerHTML, '장기·주기 정찰', '단기 의심 IP');
   assert.match(lt, /192\.0\.2\.182/);
   assert.doesNotMatch(lt, /192\.0\.2\.183/);
+});
+
+
+/* ───── Sol 6차 결함 재현 시험 (R6-01 병원 보호 우선 · R6-02 혼합 표기 IPv6 · R6-03 열린 탭 차단 메모 · R6-05 딱지 조회 실패) ───── */
+test('R6-01: 병원 IPv6 망(net6)에 속한 IP는 차단 목록에 있어도 병원 보호가 먼저라 화면에서 병원 기록으로 숨고, IPv4 내장 IPv6는 IPv4와 같은 주소로 본다', async () => {
+  const d = { site: 'homepage', path: '/price.php' };
+  const events = [0, 1].map(k => ev(600 + k, 'sN' + k, '2001:db8:1:0::12', { detail: d, country: 'US', click_ids: { n_media: 'x' }, stay_sec: 2, created_at: dayAgo(k) }));
+  const labels = [{ key: 'net6:2001:db8:1:0', label: 'clinic_ignore', memo: '병원 망', updated_at: NOW() }, { key: 'ip:2001:db8:1::12', label: 'banned', memo: '차단 목록에도 있음', updated_at: NOW() }];
+  const h = loadFullTrafficModule({ events, labels });
+  await h.api.renderTraffic({ innerHTML: '' });
+  const html = h.elements.get('trafficTablesWrap').innerHTML;
+  assert.doesNotMatch(sectionOf(html, '단기 의심 IP', '채널별 요약'), /2001:db8:1::12/);
+  assert.doesNotMatch(sectionOf(html, '최근 방문자 IP'), /2001:db8:1::12/);
+  // 같은 주소: ::ffff:192.0.2.10 ↔ 192.0.2.10
+  const e2 = [ev(610, 'sM1', '::ffff:192.0.2.10', { detail: d }), ev(611, 'sM2', '192.0.2.10', { detail: d, created_at: dayAgo(1) })];
+  const g = loadFullTrafficModule({ events: e2, labels: [{ key: 'ip:192.0.2.10', label: 'banned', memo: 'x', updated_at: NOW() }] });
+  await g.api.renderTraffic({ innerHTML: '' });
+  const rec = sectionOf(g.elements.get('trafficTablesWrap').innerHTML, '최근 방문자 IP');
+  assert.equal((rec.match(/data-ban-ip=|원장 차단 항목|영구 차단됨/g) || []).length > 0, true);
+  assert.doesNotMatch(rec, /::ffff:/);
+});
+
+test('R6-02: 같은 IPv6가 풀어 쓴 표기와 축약 표기로 섞여 들어와도 한 주소로 세어 단추가 막히지 않고 2일 관측이 인정된다', async () => {
+  const d = { site: 'homepage', device_fp: 'fp_x0000001', vid: 'vx', clarity_id: 'cidMix', path: '/price.php' };
+  const events = [
+    ev(620, 'sX1', '2001:0DB8:0009:0000:0000:0000:0000:0001', { detail: d, click_ids: { n_media: 'x' }, stay_sec: 2, created_at: dayAgo(0) }),
+    ev(621, 'sX2', '2001:db8:9::1', { detail: d, click_ids: { n_media: 'x' }, stay_sec: 2, created_at: dayAgo(1) })
+  ];
+  const longterm = [ltRow({ cluster_key: 'fp:fp_x0000001', primary_key: 'ip:2001:0DB8:0009:0000:0000:0000:0000:0001', device_fp: 'fp_x0000001', ips: ['2001:0DB8:0009:0000:0000:0000:0000:0001', '2001:db8:9::1'], clarity_ids: ['cidMix'], clarity_ip_map: { cidMix: ['2001:0DB8:0009:0000:0000:0000:0000:0001', '2001:db8:9::1'] } })];
+  const { api, elements } = loadFullTrafficModule({ events, longterm });
+  await api.renderTraffic({ innerHTML: '' });
+  const wrap = elements.get('trafficTablesWrap');
+  api.onTrafficSearchInput('2001:db8:9::1');
+  const html = wrap.innerHTML;
+  const tb = tbodiesOf(html);
+  assert.doesNotMatch(tb, /IP 2개/);
+  assert.match(tb, /data-ban-ip="2001:db8:9::1"/);
+  assert.equal((html.match(/data-ips-csv="([^"]*)"/) || [, 'x'])[1], '2001:db8:9::1');
+});
+
+test('R6-03: 다른 탭에서 이미 해제된 기기 차단은 메모 저장으로 되살아나지 않고, 이미 해제됐다고 알린다', async () => {
+  const events = [0, 1].map(k => ev(640 + k, 'sF' + k, '192.0.2.84', { detail: { site: 'homepage', device_fp: 'fp_ban_only', vid: 'vF', path: '/price.php' }, click_ids: { n_media: 'x' }, stay_sec: 2, created_at: dayAgo(k) }));
+  const labels = [{ key: 'fp:fp_ban_only', label: 'banned', memo: '기기', updated_at: NOW() }];
+  const h = loadFullTrafficModule({ events, labels, promptValue: '새 메모', updateResult: { data: [], error: null } });
+  await h.api.renderTraffic({ innerHTML: '' });
+  await h.api.editVisitorMemo('fp:fp_ban_only', 'banned', '기기');
+  assert.equal(h.upserts.length, 0);
+  assert.equal(h.updates.length, 1);
+  assert.match(h.alerts.join('|'), /이미 해제된 차단 항목/);
+  // setVisitorLabel 로는 영구 차단을 만들 수 없다
+  await h.api.setVisitorLabel('ip:192.0.2.84', 'banned', 'x');
+  assert.equal(h.upserts.length, 0);
+});
+
+test('R6-05: 딱지 조회만 실패하면 오류를 알리고 차단 중인 서버 검색 행은 차단됨으로 두며 모든 차단·딱지·복사 조작을 잠근다', async () => {
+  const events = [0, 1].map(k => ev(660 + k, 'sL' + k, '192.0.2.85', { detail: { site: 'homepage', vid: 'vL', path: '/price.php' }, click_ids: { n_media: 'x' }, stay_sec: 2, created_at: dayAgo(k) }));
+  const searchRows = [{ session_id: 'sL0', ip: '192.0.2.85', city: 'Seoul', country: 'KR', device_fp: '', vid: 'vL', clarity_ids: [], site_ko: '공식 홈', path: '/', visit_count: 1, stay_sec: 1, first_seen: NOW(), last_seen: NOW(), label: 'banned', memo: '차단', shared_fp: false, total_matches: 1 }];
+  const { api, elements } = loadFullTrafficModule({ events, labelsError: { message: 'labels down' }, searchRows });
+  await api.renderTraffic({ innerHTML: '' });
+  const wrap = elements.get('trafficTablesWrap');
+  api.onTrafficSearchInput('192.0.2.85');
+  await api.runTrafficServerSearch();
+  const html = wrap.innerHTML;
+  assert.match(html, /딱지·차단 목록을 불러오지 못했습니다: labels down/);
+  assert.match(sectionOf(html, '서버 전체 직접 검색', '영구 차단 목록'), /영구 차단됨/);
+  assert.doesNotMatch(html, /data-ban-ip=|trafficLabelBtn|trafficMemoBtn|manualBanIp/);
+  assert.equal((html.match(/data-ips-csv="([^"]*)"/) || [, 'x'])[1], '');
+  assert.match(html, /딱지 조회 실패 — 새로고침 후 조작/);
 });

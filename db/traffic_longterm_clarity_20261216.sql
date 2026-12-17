@@ -1,8 +1,52 @@
 -- 장기·주기 정찰 추적 확장판 get_longterm_scouts_v2(24칸: Clarity ID 목록 clarity_ids·ID별 실제 IP clarity_ip_map·공유기기 표시 shared_fp) + 서버 전체 검색 RPC(search_traffic_by_query)
 -- 기존 get_longterm_scouts(integer)(21칸)는 건드리지 않는다 → DB를 먼저 바꿔도 구 허브·이미 열린 화면의 동작(기본 차단 대상 IP 등)이 그대로다.
--- IP 딱지는 IPv4·IPv6 표기가 달라도(축약·풀어 쓰기·대소문자) 같은 주소로 맞춰 찾고, 묶음 안 IP 중 하나라도 영구 차단이면 banned가 이긴다.
+-- IP는 집계 전에 표준 표기로 맞춘다(축약·풀어 쓰기·대소문자, IPv4 내장 IPv6 ::ffff:a.b.c.d 는 IPv4로) → 같은 주소가 두 표기로 섞여도 한 주소로 묶인다.
+-- 딱지 우선순위는 홈페이지 서버 동기화(/api/ban-list)·브라우저 차단 조회(/api/ban-check)와 같다: 병원 보호(ip·net6 clinic_ignore)가 영구 차단보다 먼저, 그 다음 영구 차단.
 -- 기존 규칙 유지: 원장·매니저만 호출(owner_only 예외) · security definer · #variable_conflict use_column
 begin;
+
+-- 도우미(순수 함수): 허브·API와 같은 표준 표기. 외부(API)에 노출하지 않는다.
+create or replace function public.traffic_norm_ip(p_ip text)
+ returns text
+ language sql
+ stable
+ set search_path to 'public', 'pg_temp'
+as $$
+  select case
+    when btrim(coalesce(p_ip, '')) = '' then ''
+    when position('/' in btrim(p_ip)) = 0
+         and (btrim(p_ip) ~ '^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$' or position(':' in btrim(p_ip)) > 0)
+         and pg_input_is_valid(btrim(p_ip), 'inet')
+    then regexp_replace(host(btrim(p_ip)::inet), '^::ffff:', '')
+    else '' end
+$$;
+
+create or replace function public.traffic_net6_of_ip(p_ip text)
+ returns text
+ language sql
+ stable
+ set search_path to 'public', 'pg_temp'
+as $$
+  select case when public.traffic_norm_ip(p_ip) like '%:%'
+    then nullif(host(network(set_masklen(public.traffic_norm_ip(p_ip)::inet, 64))), '::') end
+$$;
+
+create or replace function public.traffic_norm_net6(p_key text)
+ returns text
+ language sql
+ stable
+ set search_path to 'public', 'pg_temp'
+as $$
+  select case
+    when btrim(coalesce(p_key, '')) ~ '^[0-9a-fA-F]{1,4}(:[0-9a-fA-F]{1,4}){3}$' then public.traffic_net6_of_ip(btrim(p_key) || '::')
+    when position('/' in btrim(coalesce(p_key, ''))) > 0 then
+      case when btrim(p_key) ~ '/64$' then public.traffic_net6_of_ip(regexp_replace(btrim(p_key), '/64$', '')) end
+    else public.traffic_net6_of_ip(btrim(coalesce(p_key, ''))) end
+$$;
+
+revoke all on function public.traffic_norm_ip(text) from public, anon, authenticated;
+revoke all on function public.traffic_net6_of_ip(text) from public, anon, authenticated;
+revoke all on function public.traffic_norm_net6(text) from public, anon, authenticated;
 
 drop function if exists public.search_traffic_by_query(text, integer);
 drop function if exists public.get_longterm_scouts_v2(integer);
@@ -31,7 +75,7 @@ begin
     select
       e.id,
       e.created_at,
-      coalesce(nullif(e.ip, ''), 'unknown') as ip,
+      coalesce(nullif(public.traffic_norm_ip(e.ip), ''), nullif(btrim(e.ip), ''), 'unknown') as ip,
       coalesce(e.city, '') as city,
       coalesce(e.country, '') as country,
       coalesce(nullif(e.session_id, ''), 'row_' || e.id::text) as sid,
@@ -97,27 +141,52 @@ begin
     select distinct on (z.k) z.k as ip_key_norm, z.label, z.memo
     from (
       select
-        case when position('/' in btrim(substr(l.key, 4))) = 0 and (btrim(substr(l.key, 4)) ~ '^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$' or position(':' in btrim(substr(l.key, 4))) > 0) and pg_input_is_valid(btrim(substr(l.key, 4)), 'inet') then host(btrim(substr(l.key, 4))::inet) else lower(btrim(substr(l.key, 4))) end as k,
+        coalesce(nullif(public.traffic_norm_ip(substr(l.key, 4)), ''), lower(btrim(substr(l.key, 4)))) as k,
         l.label, l.memo, l.key
       from public.visitor_ip_labels l
       where l.key like 'ip:%'
     ) z
-    order by z.k, (case when z.label = 'banned' then 0 else 1 end), z.key
+    order by z.k, (case when z.label = 'clinic_ignore' then 0 when z.label = 'banned' then 1 else 2 end), z.key
+  ),
+  net6_clinic as (
+    select distinct on (z.n6) z.n6, z.memo
+    from (
+      select public.traffic_norm_net6(substr(l.key, 6)) as n6, l.memo, l.key
+      from public.visitor_ip_labels l
+      where l.key like 'net6:%' and l.label = 'clinic_ignore'
+    ) z
+    where z.n6 is not null
+    order by z.n6, z.key
   ),
   cluster_ip_label as (
-    -- 묶음의 IP 딱지: banned가 하나라도 있으면 banned → 없으면 첫 비병원 딱지 → 묶음 안 모든 IP가 병원제외일 때만 병원제외(허브 화면의 ltRowLbl과 같은 규칙)
+    -- IP 하나의 딱지: 병원(ip·net6 clinic_ignore) > 영구 차단 > 기타.
+    -- 묶음의 딱지: 병원 보호가 아닌 영구 차단 IP가 하나라도 있으면 banned → 없으면 첫 비병원 딱지 → 묶음 안 모든 IP가 병원일 때만 병원제외(허브 화면 ltRowLbl과 같은 규칙)
     select c.ckey,
       (array_agg(c.label order by c.rk, c.pos))[1] as label,
       (array_agg(c.memo order by c.rk, c.pos))[1] as memo
     from (
-      select cr.ckey, il.label, il.memo, array_position(cr.ips, u.ip) as pos,
-        cardinality(cr.ips) as n_ips,
-        count(*) filter (where il.label = 'clinic_ignore') over (partition by cr.ckey) as n_clinic,
-        case when il.label = 'banned' then 0 when il.label <> 'clinic_ignore' then 1 else 2 end as rk
-      from cluster_raw cr
-      cross join lateral unnest(cr.ips) as u(ip)
-      join ip_labels il
-        on il.ip_key_norm = (case when position('/' in btrim(u.ip)) = 0 and (btrim(u.ip) ~ '^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$' or position(':' in btrim(u.ip)) > 0) and pg_input_is_valid(btrim(u.ip), 'inet') then host(btrim(u.ip)::inet) else lower(btrim(u.ip)) end)
+      select e.ckey, e.label, e.memo, e.pos, e.n_ips,
+        count(*) filter (where e.label = 'clinic_ignore') over (partition by e.ckey) as n_clinic,
+        case when e.label = 'banned' then 0 when e.label <> 'clinic_ignore' then 1 else 2 end as rk
+      from (
+        select cr.ckey, array_position(cr.ips, u.ip) as pos, cardinality(cr.ips) as n_ips, x.label, x.memo
+        from cluster_raw cr
+        cross join lateral unnest(cr.ips) as u(ip)
+        cross join lateral (
+          select z.label, z.memo
+          from (
+            select 0 as pr, 'clinic_ignore'::text as label, nc.memo
+            from net6_clinic nc
+            where nc.n6 = public.traffic_net6_of_ip(u.ip)
+            union all
+            select (case when il.label = 'clinic_ignore' then 0 when il.label = 'banned' then 1 else 2 end), il.label, il.memo
+            from ip_labels il
+            where il.ip_key_norm = u.ip
+          ) z
+          order by z.pr
+          limit 1
+        ) x
+      ) e
     ) c
     where c.rk < 2 or c.n_clinic = c.n_ips
     group by c.ckey
@@ -195,10 +264,10 @@ begin
     a.price_views,
     coalesce(a.sites, array[]::text[]) as sites,
     coalesce(a.top_paths, array[]::text[]) as top_paths,
-    case when l_ip.label = 'banned' then l_ip.label
+    case when l_ip.label in ('clinic_ignore', 'banned') then l_ip.label
          when l_fp.label = 'banned' then l_fp.label
          else coalesce(l_ip.label, l_fp.label, '') end as label,
-    case when l_ip.label = 'banned' then coalesce(l_ip.memo, '')
+    case when l_ip.label in ('clinic_ignore', 'banned') then coalesce(l_ip.memo, '')
          when l_fp.label = 'banned' then coalesce(l_fp.memo, '')
          else coalesce(nullif(l_ip.memo, ''), l_fp.memo, '') end as memo,
     coalesce(ca.clarity_ids, array[]::text[]) as clarity_ids,
@@ -257,12 +326,7 @@ begin
     return;
   end if;
   v_q_low := lower(v_q);
-  v_exact_ip_norm := null;
-  if position('/' in v_q_low) = 0
-     and (v_q_low ~ '^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$' or position(':' in v_q_low) > 0)
-     and pg_input_is_valid(v_q_low, 'inet') then
-    v_exact_ip_norm := host(v_q_low::inet);
-  end if;
+  v_exact_ip_norm := nullif(public.traffic_norm_ip(v_q_low), '');
   v_days := greatest(1, least(coalesce(p_days, 365), 365));
   v_pat := '%' || replace(replace(replace(v_q_low, '\', '\\'), '%', '\%'), '_', '\_') || '%';
 
@@ -271,11 +335,8 @@ begin
     select
       e.id,
       e.created_at,
-      coalesce(nullif(e.ip, ''), 'unknown') as ip,
-      case when position('/' in coalesce(e.ip, '')) = 0
-                and (coalesce(e.ip, '') ~ '^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$' or position(':' in coalesce(e.ip, '')) > 0)
-                and pg_input_is_valid(coalesce(e.ip, ''), 'inet')
-           then host(e.ip::inet) else '' end as ip_norm,
+      coalesce(nullif(public.traffic_norm_ip(e.ip), ''), nullif(btrim(e.ip), ''), 'unknown') as ip,
+      public.traffic_norm_ip(e.ip) as ip_norm,
       coalesce(e.city, '') as city,
       coalesce(e.country, '') as country,
       coalesce(nullif(e.session_id, ''), 'row_' || e.id::text) as sid,
@@ -301,12 +362,22 @@ begin
     select distinct on (z.k) z.k as ip_key_norm, z.label, z.memo
     from (
       select
-        case when position('/' in btrim(substr(l.key, 4))) = 0 and (btrim(substr(l.key, 4)) ~ '^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])$' or position(':' in btrim(substr(l.key, 4))) > 0) and pg_input_is_valid(btrim(substr(l.key, 4)), 'inet') then host(btrim(substr(l.key, 4))::inet) else lower(btrim(substr(l.key, 4))) end as k,
+        coalesce(nullif(public.traffic_norm_ip(substr(l.key, 4)), ''), lower(btrim(substr(l.key, 4)))) as k,
         l.label, l.memo, l.key
       from public.visitor_ip_labels l
       where l.key like 'ip:%'
     ) z
-    order by z.k, (case when z.label = 'banned' then 0 else 1 end), z.key
+    order by z.k, (case when z.label = 'clinic_ignore' then 0 when z.label = 'banned' then 1 else 2 end), z.key
+  ),
+  net6_clinic as (
+    select distinct on (z.n6) z.n6, z.memo
+    from (
+      select public.traffic_norm_net6(substr(l.key, 6)) as n6, l.memo, l.key
+      from public.visitor_ip_labels l
+      where l.key like 'net6:%' and l.label = 'clinic_ignore'
+    ) z
+    where z.n6 is not null
+    order by z.n6, z.key
   ),
   sess_ip as (
     select
@@ -377,16 +448,29 @@ begin
     r.stay_sec,
     r.first_seen,
     r.last_seen,
-    case when l_ip.label = 'banned' then l_ip.label
+    case when l_ip.label in ('clinic_ignore', 'banned') then l_ip.label
          when l_fp.label = 'banned' then l_fp.label
          else coalesce(l_ip.label, l_fp.label, '') end as label,
-    case when l_ip.label = 'banned' then coalesce(l_ip.memo, '')
+    case when l_ip.label in ('clinic_ignore', 'banned') then coalesce(l_ip.memo, '')
          when l_fp.label = 'banned' then coalesce(l_fp.memo, '')
          else coalesce(nullif(l_ip.memo, ''), l_fp.memo, '') end as memo,
     r.shared_fp,
     r.total_matches
   from ranked r
-  left join ip_labels l_ip on l_ip.ip_key_norm = coalesce(nullif(r.ip_norm, ''), lower(btrim(r.ip)))
+  left join lateral (
+    select z.label, z.memo
+    from (
+      select 0 as pr, 'clinic_ignore'::text as label, nc.memo
+      from net6_clinic nc
+      where nc.n6 = public.traffic_net6_of_ip(r.ip)
+      union all
+      select (case when il.label = 'clinic_ignore' then 0 when il.label = 'banned' then 1 else 2 end), il.label, il.memo
+      from ip_labels il
+      where il.ip_key_norm = r.ip
+    ) z
+    order by z.pr
+    limit 1
+  ) l_ip on true
   left join public.visitor_ip_labels l_fp on r.fp_key <> '' and (not r.shared_fp or l_fp.label = 'banned') and l_fp.key = 'fp:' || r.fp_key
   order by r.exact_rank asc, r.last_seen desc
   limit 50;

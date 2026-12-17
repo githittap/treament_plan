@@ -144,4 +144,3 @@ $function$;
 
 revoke all on function public.get_longterm_scouts(integer) from public, anon;
 grant execute on function public.get_longterm_scouts(integer) to authenticated, service_role;
-
