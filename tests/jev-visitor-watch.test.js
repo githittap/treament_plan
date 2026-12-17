@@ -123,23 +123,23 @@ test('리포트 렌더링은 즉시·요약·해외봇 배지와 실시간 딱�
           suspect_type: 'organic_competitor_spy',
         },
         {
-          cluster_id: 'ip:149.57.180.126',
+          cluster_id: 'ip:118.42.10.55',
           action: 'immediate_alert',
-          ip: '149.57.180.126',
-          ips: ['149.57.180.126'],
-          fp: 'fp_bot',
-          cities: ['New York City'],
-          country: 'US',
+          ip: '118.42.10.55',
+          ips: ['118.42.10.55'],
+          fp: 'fp_ex',
+          cities: ['Asan'],
+          country: 'KR',
           device_type: 'desktop',
-          isp_type: 'cloud_datacenter',
-          traffic_source: 'direct',
-          service_area_match: 'out',
-          visits_30d: 2,
-          section_count: 1,
-          total_dwell_sec: 6,
+          isp_type: 'kr_wired_broadband',
+          traffic_source: 'organic',
+          service_area_match: 'in',
+          visits_30d: 3,
+          section_count: 4,
+          total_dwell_sec: 210,
           fits: 0.88,
           intensity: 2.65,
-          suspect_type: 'automated_bot',
+          suspect_type: 'hostile_reporter_or_ex_staff',
         },
         {
           cluster_id: "ip:1.2.3.4'\"<img src=x>",
@@ -163,11 +163,11 @@ test('리포트 렌더링은 즉시·요약·해외봇 배지와 실시간 딱�
       ],
     }),
   });
-  const labelMap = new Map([['ip:149.57.180.126', { key: 'ip:149.57.180.126', label: 'banned' }]]);
+  const labelMap = new Map([['ip:118.42.10.55', { key: 'ip:118.42.10.55', label: 'banned' }]]);
 
   const ownerHtml = ctx.jevWatchPanelHtml({ report: rep, config: ctx.jevWatchConfig({}), isOwner: true, labelMap });
   assert.match(ownerHtml, /🚨 즉시/);
-  assert.match(ownerHtml, /🤖 해외봇/);
+  assert.match(ownerHtml, /🎯 신고·퇴사자/);
   assert.match(ownerHtml, /🚫 영구차단/);
   assert.match(ownerHtml, /banVisitorPermanently\('220\.70\.161\.175'/);
   assert.match(ownerHtml, /id="jevWatchNewLabel"/);
@@ -179,7 +179,7 @@ test('리포트 렌더링은 즉시·요약·해외봇 배지와 실시간 딱�
   assert.doesNotMatch(mgrHtml, /banVisitorPermanently/);
   assert.doesNotMatch(mgrHtml, /saveJevWatchConfig/);
   assert.doesNotMatch(mgrHtml, /jevWatchAddRegion/);
-  assert.doesNotMatch(mgrHtml, /setVisitorLabel\('ip:149\.57\.180\.126',''\)/);
+  assert.doesNotMatch(mgrHtml, /setVisitorLabel\('ip:118\.42\.10\.55',''\)/);
   assert.match(mgrHtml, /🕵️ 감시/);
   assert.match(mgrHtml, /원장 전용 편집 항목/);
 });

@@ -7275,7 +7275,7 @@ const JEV_WATCH_DEFAULT_CONFIG={
   version:1,
   target_regions:JEV_WATCH_DEFAULT_REGIONS,
   thresholds:{fits_high:0.70,fits_low:0.30,intensity_high:2.0,periodic_monthly_visits:4,deep_recon_sections:3,out_desktop_min_visits:2,out_desktop_min_sections:2,out_desktop_min_dwell_sec:20,lookback_days:90,recent_days:30},
-  messages:{immediate_title:'🚨 [방문자 감시관] 의심 정찰·외부 접속 감지',digest_title:'📋 [방문자 감시관] 21:00 일일 요약',hub_url:'https://jung-plant.com/hr.html#traffic',footer_guide:'자동 차단 없음 — 관제 화면에서 원장 확인 후 1클릭 처리'}
+  messages:{immediate_title:'🚨 [방문자 감시관] 신고수집·퇴사자·경쟁 정탐 의심 감지',digest_title:'📋 [방문자 감시관] 21:00 일일 요약',hub_url:'https://jung-plant.com/hr.html#traffic',footer_guide:'자동 차단 없음 — 관제 화면에서 원장 확인 후 1클릭 처리'}
 };
 function jevJsArg(v){
   return esc(String(v==null?'':v).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r/g,'').replace(/\n/g,' '));
@@ -7365,10 +7365,10 @@ function jevWatchReport(settingsObj){
 }
 function jevWatchSuspectLabel(t){
   return ({
-    organic_competitor_spy:'자연유입 정탐',
+    hostile_reporter_or_ex_staff:'신고·퇴사자 의심',
+    organic_competitor_spy:'경쟁사 정탐',
     periodic_monitor:'반복 감시',
     ad_click_fraud:'광고 부정클릭',
-    automated_bot:'자동 봇',
     code_only:'코드거름'
   })[t]||String(t||'-');
 }
@@ -7414,7 +7414,7 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap}={}){
     const actBadge=it.action==='immediate_alert'?'<span class="b no">🚨 즉시</span>'
       :it.action==='fallback_code_only'?'<span class="b mid">⚙️ 코드거름</span>'
       :'<span class="b wait">📋 요약</span>';
-    const botBadge=(it.country&&it.country!=='KR'&&it.isp_type==='cloud_datacenter')?'<span class="b mid">🤖 해외봇</span>':'';
+    const typeBadge=it.suspect_type==='hostile_reporter_or_ex_staff'?'<span class="b no">🎯 신고·퇴사자</span>':'';
     const fitsTxt=it.fits!=null?Number(it.fits).toFixed(2):'-';
     const intTxt=it.intensity!=null?Number(it.intensity).toFixed(2):'-';
     const memo=`Jev ${jevWatchSuspectLabel(it.suspect_type)} (${cities||it.country||'-'})`;
@@ -7433,7 +7433,7 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap}={}){
       btns.push(`<button type="button" class="mini" onclick="setVisitorLabel('${jevJsArg(key)}','')">해제</button>`);
     }
     return `<tr>
-      <td>${actBadge} ${botBadge}<div>${lblBadge}</div></td>
+      <td>${actBadge} ${typeBadge}<div>${lblBadge}</div></td>
       <td><b>${esc(ip||it.cluster_id||'-')}</b>${extraIps}<div class="sub">${esc(cities||'-')} (${esc(it.country||'-')}) · ${esc(it.device_type||'-')} · ${esc(it.isp_type||'-')} · ${esc(it.traffic_source||'-')}</div></td>
       <td><b>${Number(it.visits_30d||0)}회</b> / ${Number(it.section_count||0)}구역<div class="sub">${Number(it.total_dwell_sec||0)}초 · ${esc(it.service_area_match||'-')}</div></td>
       <td>의심 <b>${esc(fitsTxt)}</b> · 심각 <b>${esc(intTxt)}</b><div class="sub">${esc(jevWatchSuspectLabel(it.suspect_type))}</div></td>
