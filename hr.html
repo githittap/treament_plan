@@ -6229,8 +6229,14 @@ function trafficClarityLinksHtml(siteKeys){
   const hasHome=arr.some(s=>s==='homepage'||s==='공식 홈');
   const hasLanding=arr.some(s=>s==='implant'||s==='ortho'||s==='임플란트 광고'||s==='교정 광고');
   const links=[];
-  if(hasHome||!hasLanding)links.push(`<a class="mini" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://clarity.microsoft.com/projects/view/${TRAFFIC_CLARITY_PROJECTS.homepage}/dashboard" target="_blank" rel="noopener noreferrer" title="홈페이지 Clarity 열기">🎥 홈페이지</a>`);
-  if(hasLanding||!hasHome)links.push(`<a class="mini" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://clarity.microsoft.com/projects/view/${TRAFFIC_CLARITY_PROJECTS.landing}/dashboard" target="_blank" rel="noopener noreferrer" title="랜딩 Clarity 열기">🎥 랜딩</a>`);
+  if(hasHome||!hasLanding){
+    links.push(`<a class="mini stamp" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://clarity.microsoft.com/projects/view/${TRAFFIC_CLARITY_PROJECTS.homepage}/impressions" target="_blank" rel="noopener noreferrer" title="홈페이지 Clarity 녹화 목록 열기">🎬 홈 녹화</a>`);
+    links.push(`<a class="mini" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://clarity.microsoft.com/projects/view/${TRAFFIC_CLARITY_PROJECTS.homepage}/dashboard" target="_blank" rel="noopener noreferrer" title="홈페이지 Clarity 대시보드 열기">🎥 홈페이지</a>`);
+  }
+  if(hasLanding||!hasHome){
+    links.push(`<a class="mini stamp" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://clarity.microsoft.com/projects/view/${TRAFFIC_CLARITY_PROJECTS.landing}/impressions" target="_blank" rel="noopener noreferrer" title="랜딩 Clarity 녹화 목록 열기">🎬 랜딩 녹화</a>`);
+    links.push(`<a class="mini" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://clarity.microsoft.com/projects/view/${TRAFFIC_CLARITY_PROJECTS.landing}/dashboard" target="_blank" rel="noopener noreferrer" title="랜딩 Clarity 대시보드 열기">🎥 랜딩</a>`);
+  }
   return links.join(' ');
 }
 function trafficClarityBadgesHtml(clarityIds,siteKeys,query){
@@ -7167,6 +7173,7 @@ async function renderTraffic(m){
       ? `<div class="tblwrap"><table><thead><tr><th>차단 대상 (IP / 기기)</th><th>사유 메모</th><th>차단 시각</th><th>관리</th></tr></thead><tbody>${bannedRowsHtml}</tbody></table></div>`
       : (noMatchMsg||'<div class="empty">현재 영구 차단된 IP·기기가 없습니다. 아래 감시반이나 최근 기록에서 「🚫 영구차단」 버튼을 누르면 즉시 적용됩니다.</div>')}
   </div>
+  ${typeof jevWatchPanelHtml==='function'?jevWatchPanelHtml({report:jevWatchReport(SETTINGS),config:jevWatchConfig(SETTINGS),isOwner:ME.role==='owner',labelMap}):''}
   <div class="card">
     <div class="rowflex" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
       <h2 style="margin:0">🔭 장기·주기 정찰 추적 <span class="sub">(서버 전체 누적 집계 · 즐겨찾기/주기적 감시자 포착)</span></h2>
@@ -7191,7 +7198,6 @@ async function renderTraffic(m){
       ? `<div class="tblwrap"><table><thead><tr><th>위험도</th><th>IP / 지역 · 기기 · Clarity</th><th>방문·일수</th><th>의심 사유 / 딱지</th><th>관리</th></tr></thead><tbody>${watchRows}</tbody></table></div>`
       : (noMatchMsg||'<div class="empty">아직 감시 대상(3점 이상)으로 잡힌 의심 IP·기기가 없습니다. 아래 최근 기록에서 직접 「🕵️ 감시」를 지정할 수도 있습니다.</div>')}
   </div>
-  ${typeof jevWatchPanelHtml==='function'?jevWatchPanelHtml({report:jevWatchReport(SETTINGS),config:jevWatchConfig(SETTINGS),isOwner:ME.role==='owner',labelMap}):''}
   <div class="card">
     <h2>채널별 요약</h2>
     <div class="tblwrap"><table><thead><tr><th>구분</th><th>방문</th><th>평균 체류</th><th>카톡 클릭</th><th>상담 접수</th><th>단기이탈</th></tr></thead><tbody>${K.chRows}</tbody></table></div>
