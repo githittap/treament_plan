@@ -7590,7 +7590,7 @@ const MKSTAT_DEFAULT_CONFIG={
   show_device_group:true,
   show_legacy_match:true,
   show_clarity_badge:true,
-  show_fp:true,
+  show_fp:true,show_geo:true,show_channel:true,
   consent_enabled:true,
   consent_label:'알림 동의',
   feed_max_days:90
@@ -7616,7 +7616,7 @@ function mkstatConfig(settingsObj){
     show_device_group:mkstatBool(r.show_device_group,MKSTAT_DEFAULT_CONFIG.show_device_group),
     show_legacy_match:mkstatBool(r.show_legacy_match,MKSTAT_DEFAULT_CONFIG.show_legacy_match),
     show_clarity_badge:mkstatBool(r.show_clarity_badge,MKSTAT_DEFAULT_CONFIG.show_clarity_badge),
-    show_fp:mkstatBool(r.show_fp,MKSTAT_DEFAULT_CONFIG.show_fp),
+    show_fp:mkstatBool(r.show_fp,MKSTAT_DEFAULT_CONFIG.show_fp),show_geo:mkstatBool(r.show_geo,MKSTAT_DEFAULT_CONFIG.show_geo),show_channel:mkstatBool(r.show_channel,MKSTAT_DEFAULT_CONFIG.show_channel),
     consent_enabled:mkstatBool(r.consent_enabled,MKSTAT_DEFAULT_CONFIG.consent_enabled),
     consent_label:clabel,
     feed_max_days:Math.min(180,Math.max(7,fmax))
@@ -7636,7 +7636,7 @@ function mkstatValidateConfig(raw){
       show_device_group:mkstatBool(raw.show_device_group,true),
       show_legacy_match:mkstatBool(raw.show_legacy_match,true),
       show_clarity_badge:mkstatBool(raw.show_clarity_badge,true),
-      show_fp:mkstatBool(raw.show_fp,true),
+      show_fp:mkstatBool(raw.show_fp,true),show_geo:mkstatBool(raw.show_geo,true),show_channel:mkstatBool(raw.show_channel,true),
       consent_enabled:mkstatBool(raw.consent_enabled,true),
       consent_label:clabel,
       feed_max_days:fmax
@@ -7658,7 +7658,7 @@ function mkstatSettingsCardHtml({config,isOwner}){
     cfg.show_device_group?'같은 기기 묶음':'',
     cfg.show_legacy_match?'기존 관제 매칭':'',
     cfg.show_clarity_badge?'Clarity 영상 배지':'',
-    cfg.show_fp?'기기지문':''
+    cfg.show_fp?'기기지문':'',cfg.show_geo?'지역·기기':'',cfg.show_channel?'유입 경로':''
   ].filter(Boolean);
   const body=isOwner?`
     <div class="rowflex" style="gap:12px;align-items:center;flex-wrap:wrap;margin:8px 0">
@@ -7670,6 +7670,8 @@ function mkstatSettingsCardHtml({config,isOwner}){
       <label class="sub" style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="mkstatShowLegacyMatch" ${cfg.show_legacy_match?'checked':''}> 기존 관제 매칭</label>
       <label class="sub" style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="mkstatShowClarityBadge" ${cfg.show_clarity_badge?'checked':''}> Clarity 영상 배지</label>
       <label class="sub" style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="mkstatShowFp" ${cfg.show_fp?'checked':''}> 기기지문 표시</label>
+      <label class="sub" style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="mkstatShowGeo" ${cfg.show_geo?'checked':''}> 지역·기기 표시</label>
+      <label class="sub" style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="mkstatShowChannel" ${cfg.show_channel?'checked':''}> 유입 경로 표시</label>
     </div>
     <div class="rowflex" style="gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0">
       <label class="sub" style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="mkstatConsentEnabled" ${cfg.consent_enabled?'checked':''}> 알림 동의 표시</label>
@@ -7697,7 +7699,7 @@ async function saveMkstatConfig(root){
     show_device_group:Boolean(q('mkstatShowDeviceGroup')&&q('mkstatShowDeviceGroup').checked),
     show_legacy_match:Boolean(q('mkstatShowLegacyMatch')&&q('mkstatShowLegacyMatch').checked),
     show_clarity_badge:Boolean(q('mkstatShowClarityBadge')&&q('mkstatShowClarityBadge').checked),
-    show_fp:Boolean(q('mkstatShowFp')&&q('mkstatShowFp').checked),
+    show_fp:Boolean(q('mkstatShowFp')&&q('mkstatShowFp').checked),show_geo:Boolean(q('mkstatShowGeo')&&q('mkstatShowGeo').checked),show_channel:Boolean(q('mkstatShowChannel')&&q('mkstatShowChannel').checked),
     consent_enabled:Boolean(q('mkstatConsentEnabled')&&q('mkstatConsentEnabled').checked),
     consent_label:q('mkstatConsentLabel')?q('mkstatConsentLabel').value:MKSTAT_DEFAULT_CONFIG.consent_label
   };
@@ -9039,6 +9041,6 @@ function check(){sig().then(function(v){if(!v)return;if(base===null){base=v;retu
 window.addEventListener('load',check);setInterval(check,300000);document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')check();});})();</script>
 <script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});}</script>
 <!-- 방문 통계 위젯(마케팅 분석) -->
-<script src="https://jungplantdental.co.kr/plugin/track/panel.js?k=86399d0f88b0895e2a340f0a1006d6bf&v=20261218f" defer></script>
+<script src="https://jungplantdental.co.kr/plugin/track/panel.js?k=86399d0f88b0895e2a340f0a1006d6bf&v=20261218g" defer></script>
 </body>
 </html>

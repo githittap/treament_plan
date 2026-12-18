@@ -40,6 +40,8 @@ test('기본 설정값은 보관 90일·조회 상한 90일·표시 4종 활성�
   assert.equal(cfg.show_legacy_match, true);
   assert.equal(cfg.show_clarity_badge, true);
   assert.equal(cfg.show_fp, true);
+  assert.equal(cfg.show_geo, true);
+  assert.equal(cfg.show_channel, true);
   assert.equal(cfg.consent_enabled, true);
   assert.equal(cfg.consent_label, '알림 동의');
 });
@@ -52,6 +54,8 @@ test('파싱 실패·범위 이탈 입력을 안전하게 복구·클램프한�
       retention_days: 999,
       feed_max_days: 2,
       show_fp: false,
+      show_geo: 0,
+      show_channel: 'false',
       consent_enabled: 0,
       consent_label: '   ',
     }),
@@ -59,6 +63,8 @@ test('파싱 실패·범위 이탈 입력을 안전하게 복구·클램프한�
   assert.equal(clamped.retention_days, 180);
   assert.equal(clamped.feed_max_days, 7);
   assert.equal(clamped.show_fp, false);
+  assert.equal(clamped.show_geo, false);
+  assert.equal(clamped.show_channel, false);
   assert.equal(clamped.consent_enabled, false);
   assert.equal(clamped.consent_label, '알림 동의');
 });
@@ -76,10 +82,14 @@ test('유효성 검사는 보관 기간(30~180)·조회 상한(7~180) 범위 밖
     show_legacy_match: false,
     show_clarity_badge: false,
     show_fp: true,
+    show_geo: false,
+    show_channel: true,
     consent_enabled: true,
     consent_label: '알림 구독',
   });
   assert.equal(ok.ok, true);
+  assert.equal(ok.config.show_geo, false);
+  assert.equal(ok.config.show_channel, true);
   assert.equal(ok.config.retention_days, 120);
   assert.equal(ok.config.feed_max_days, 60);
   assert.equal(ok.config.consent_label, '알림 구독');
@@ -95,6 +105,8 @@ test('방문 통계 설정 카드는 원장에게만 편집 UI와 저장 버튼�
   assert.match(ownerHtml, /mkstatShowLegacyMatch/);
   assert.match(ownerHtml, /mkstatShowClarityBadge/);
   assert.match(ownerHtml, /mkstatShowFp/);
+  assert.match(ownerHtml, /mkstatShowGeo/);
+  assert.match(ownerHtml, /mkstatShowChannel/);
   assert.match(ownerHtml, /mkstatConsentEnabled/);
   assert.match(ownerHtml, /mkstatConsentLabel/);
   assert.match(ownerHtml, /saveMkstatConfig\(\)/);
@@ -103,6 +115,8 @@ test('방문 통계 설정 카드는 원장에게만 편집 UI와 저장 버튼�
   assert.doesNotMatch(mgrHtml, /saveMkstatConfig/);
   assert.doesNotMatch(mgrHtml, /<input/);
   assert.match(mgrHtml, /원장 전용 편집 항목/);
+  assert.match(mgrHtml, /지역·기기/);
+  assert.match(mgrHtml, /유입 경로/);
 });
 
 test('saveMkstatConfig는 매니저를 차단하고 원장 저장 시 app_settings + config.php 동기화 + 위젯 갱신을 호출한다', async () => {
@@ -116,6 +130,8 @@ test('saveMkstatConfig는 매니저를 차단하고 원장 저장 시 app_settin
     '#mkstatShowLegacyMatch': { checked: true },
     '#mkstatShowClarityBadge': { checked: false },
     '#mkstatShowFp': { checked: true },
+    '#mkstatShowGeo': { checked: false },
+    '#mkstatShowChannel': { checked: true },
     '#mkstatConsentEnabled': { checked: true },
     '#mkstatConsentLabel': { value: '알림 수신' },
     '#mkstatSaveMsg': { textContent: '' },
@@ -159,6 +175,8 @@ test('saveMkstatConfig는 매니저를 차단하고 원장 저장 시 app_settin
   assert.equal(fetchCalls[0].opts.headers['X-Mkstat-Token'], 'TESTTOK123');
   assert.equal(refreshedCfg.retention_days, 120);
   assert.equal(refreshedCfg.show_clarity_badge, false);
+  assert.equal(refreshedCfg.show_geo, false);
+  assert.equal(refreshedCfg.show_channel, true);
   assert.match(mockEls['#mkstatSaveMsg'].textContent, /저장됨/);
 });
 
