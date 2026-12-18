@@ -6,6 +6,8 @@
 <meta name="robots" content="noindex, nofollow">
 <title>AI 모델 지표 · 아산정플란트치과</title>
 <meta name="description" content="Artificial Analysis 벤치마크 기반 AI 모델 지표 — 코딩·장문추론·시각추론·비환각률·실무·고난도추론">
+<style id="tool-auth-hide">html:not(.tool-authed) body > *:not(#toolAuthGate){display:none!important;}</style>
+<script src="tool-auth.js"></script>
 <style>
   :root{
     --bg:#070c0e;
@@ -155,8 +157,9 @@
     .hero h1{font-size:24px;}
     .bar{width:64px;}
   }
+  @media print{html,body{background:#fff!important;color:#111!important;}}
 </style>
-</head>
+<style id="link-hl-v1">a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card){color:#450606;background:#a08e4a;border-bottom:2px solid #991b1b;padding:1px 5px;border-radius:4px;font-weight:700;text-decoration:none}a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card):hover{background:#a39252;color:#3b0505}@media print{a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card){color:#991b1b;background:#f3e5ab;border-bottom:1.5px solid #b91c1c;padding:0 4px;border-radius:3px}}</style></head>
 <body>
   <div class="wrap">
 
@@ -288,15 +291,22 @@ function render(payload){
   }).join('');
 }
 
-fetch('aa-metrics.json', {cache:'no-store'})
-  .then(r=>{ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
-  .then(render)
-  .catch(e=>{
-    const el = document.getElementById('err');
-    el.innerHTML = '데이터를 불러오지 못했습니다 (' + esc(e.message) + '). ' +
-      'GitHub Pages에 <code>aa-metrics.json</code>이 배포되어 있는지 확인하세요. (로컬 file://로 열면 브라우저 보안상 막힐 수 있어 GitHub Pages 주소로 확인하세요.)';
-    el.classList.remove('hide');
-  });
+function loadMetrics(){
+  fetch('aa-metrics.json', {cache:'no-store'})
+    .then(r=>{ if(!r.ok) throw new Error('HTTP '+r.status); return r.json(); })
+    .then(render)
+    .catch(e=>{
+      const el = document.getElementById('err');
+      el.innerHTML = '데이터를 불러오지 못했습니다 (' + esc(e.message) + '). ' +
+        'GitHub Pages에 <code>aa-metrics.json</code>이 배포되어 있는지 확인하세요. (로컬 file://로 열면 브라우저 보안상 막힐 수 있어 GitHub Pages 주소로 확인하세요.)';
+      el.classList.remove('hide');
+    });
+}
+if(window.ClinicAuth&&window.ClinicAuth.onAuthed){
+  window.ClinicAuth.onAuthed(loadMetrics);
+} else {
+  loadMetrics();
+}
 </script>
 </body>
 </html>

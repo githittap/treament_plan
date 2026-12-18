@@ -6,6 +6,8 @@
 <meta name="robots" content="noindex, nofollow">
 <title>치과 소식 · 아산정플란트치과</title>
 <meta name="description" content="치과 뉴스, 치과 건강보험, 의료 판결 소식을 한눈에.">
+<style id="tool-auth-hide">html:not(.tool-authed) body > *:not(#toolAuthGate){display:none!important;}</style>
+<script src="tool-auth.js"></script>
 <style>
   :root{
     --bg:#070c0e; --ink:#e8f6f4; --gray:#8fb2ae;
@@ -80,8 +82,9 @@
     to{opacity:1;transform:translateY(0) scale(1);}}
   @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
   @media (max-width:560px){.topbar h1{font-size:18px;} .tab{flex:1 1 100%;}}
+  @media print{html,body{background:#fff!important;color:#111!important;}}
 </style>
-</head>
+<style id="link-hl-v1">a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card){color:#450606;background:#a08e4a;border-bottom:2px solid #991b1b;padding:1px 5px;border-radius:4px;font-weight:700;text-decoration:none}a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card):hover{background:#a39252;color:#3b0505}@media print{a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card){color:#991b1b;background:#f3e5ab;border-bottom:1.5px solid #b91c1c;padding:0 4px;border-radius:3px}}</style></head>
 <body>
 <div class="wrap">
 
@@ -221,7 +224,11 @@
     load(b.dataset.cat);
   });
 
-  load('dental');
+  if(window.ClinicAuth&&window.ClinicAuth.onAuthed){
+    window.ClinicAuth.onAuthed(function(){ load('dental'); });
+  } else {
+    load('dental');
+  }
 })();
 </script>
 </body>

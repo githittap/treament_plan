@@ -7,6 +7,9 @@
 <title>설명덱 제작기 · 코딩 없이 클릭 발표 만들기</title>
 <link rel="preconnect" href="https://cdn.jsdelivr.net">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.css">
+<style id="tool-auth-hide">html:not(.tool-authed) body > *:not(#toolAuthGate){display:none!important;}</style>
+<script>window.__TOOL_AUTH_ALLOW_FILE__=true;</script>
+<script src="tool-auth.js"></script>
 <style>
   /* 기본 = 어둡게(눈이 덜 피로함). 머리줄 「밝게」 단추로 <html data-theme="light"> 가 되면 아래 밝은 값 */
   :root{
@@ -294,8 +297,9 @@
     .col-preview{display:none;}
     #pvOn, #pvFold{display:none;}
   }
+  @media print{html,body{background:white!important;color:#111!important;}}
 </style>
-</head>
+<style id="link-hl-v1">a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card){color:#450606;background:#a08e4a;border-bottom:2px solid #991b1b;padding:1px 5px;border-radius:4px;font-weight:700;text-decoration:none}a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card):hover{background:#a39252;color:#3b0505}@media print{a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card){color:#991b1b;background:#f3e5ab;border-bottom:1.5px solid #b91c1c;padding:0 4px;border-radius:3px}}</style></head>
 <body>
   <div class="app">
     <header class="topbar">

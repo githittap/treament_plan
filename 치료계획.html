@@ -33,6 +33,8 @@
 <meta property="og:image:height" content="630">
 <meta property="og:url" content="https://githittap.github.io/treament_plan/치료계획.html">
 <meta name="theme-color" content="#1a7272">
+<style id="tool-auth-hide">html:not(.tool-authed) body > *:not(#toolAuthGate){display:none!important;}</style>
+<script src="tool-auth.js"></script>
 
 <style>
   :root{
@@ -596,8 +598,9 @@
     .clinic-header{flex-wrap:wrap;padding:12px 14px;}
     h1{font-size:17px;}
   }
+  @media print{html,body{background:#fff!important;color:#111!important;}}
 </style>
-</head>
+<style id="link-hl-v1">a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card){color:#450606;background:#a08e4a;border-bottom:2px solid #991b1b;padding:1px 5px;border-radius:4px;font-weight:700;text-decoration:none}a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card):hover{background:#a39252;color:#3b0505}@media print{a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card){color:#991b1b;background:#f3e5ab;border-bottom:1.5px solid #b91c1c;padding:0 4px;border-radius:3px}}</style></head>
 <body>
 <div class="app">
   <div class="clinic-header">
@@ -3817,21 +3820,28 @@ window.ImplantRecorder = ImplantRecorder;
     }).then(function(t){var it=parseRss(t); if(!it.length) throw 0; return it;})
      .catch(function(){return fetchWithProxies(rssUrl(c.q)).then(parseRss);});
   }
-  Promise.all(CATS.map(function(c){
-    return fetchCat(c).then(function(it){return {label:c.label,items:it.slice(0,2)};})
-      .catch(function(){return {label:c.label,items:[]};});
-  })).then(function(groups){
-    var html='';
-    groups.forEach(function(g){
-      g.items.forEach(function(n){
-        html+='<a href="'+esc(n.link)+'" target="_blank" rel="noopener noreferrer" '
-          +'style="display:block;text-decoration:none;color:var(--ink);line-height:1.4;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,0.03);">'
-          +'<span style="font-size:10px;color:var(--teal-light);font-weight:700;">['+g.label+']</span> '
-          +'<span style="font-size:11.5px;">'+esc(n.title)+'</span></a>';
+  function loadSideNews(){
+    Promise.all(CATS.map(function(c){
+      return fetchCat(c).then(function(it){return {label:c.label,items:it.slice(0,2)};})
+        .catch(function(){return {label:c.label,items:[]};});
+    })).then(function(groups){
+      var html='';
+      groups.forEach(function(g){
+        g.items.forEach(function(n){
+          html+='<a href="'+esc(n.link)+'" target="_blank" rel="noopener noreferrer" '
+            +'style="display:block;text-decoration:none;color:var(--ink);line-height:1.4;padding:6px 8px;border:1px solid var(--line);border-radius:8px;background:rgba(255,255,255,0.03);">'
+            +'<span style="font-size:10px;color:var(--teal-light);font-weight:700;">['+g.label+']</span> '
+            +'<span style="font-size:11.5px;">'+esc(n.title)+'</span></a>';
+        });
       });
+      box.innerHTML=html||'<div style="color:var(--gray);font-size:11.5px;padding:4px 0;">표시할 소식이 없습니다.</div>';
     });
-    box.innerHTML=html||'<div style="color:var(--gray);font-size:11.5px;padding:4px 0;">표시할 소식이 없습니다.</div>';
-  });
+  }
+  if(window.ClinicAuth&&window.ClinicAuth.onAuthed){
+    window.ClinicAuth.onAuthed(loadSideNews);
+  } else {
+    loadSideNews();
+  }
 })();
 </script>
 </body>

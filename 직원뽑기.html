@@ -6,6 +6,8 @@
 <meta name="robots" content="noindex, nofollow">
 <title>직원 뽑기 · 사다리 · 아산정플란트치과</title>
 <meta name="description" content="직원 명단으로 랜덤 뽑기 또는 사다리타기로 선물·당번을 정하는 도구.">
+<style id="tool-auth-hide">html:not(.tool-authed) body > *:not(#toolAuthGate){display:none!important;}</style>
+<script src="tool-auth.js"></script>
 <style>
   :root{
     --bg:#070c0e; --ink:#e8f6f4; --gray:#8fb2ae;
@@ -110,8 +112,9 @@
   @keyframes pop{from{opacity:0;transform:scale(.7);}to{opacity:1;transform:scale(1);}}
   @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;}}
   @media (max-width:560px){.topbar h1{font-size:18px;} .slot{font-size:24px;}}
+  @media print{html,body{background:#fff!important;color:#111!important;}}
 </style>
-</head>
+<style id="link-hl-v1">a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card){color:#450606;background:#a08e4a;border-bottom:2px solid #991b1b;padding:1px 5px;border-radius:4px;font-weight:700;text-decoration:none}a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card):hover{background:#a39252;color:#3b0505}@media print{a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card){color:#991b1b;background:#f3e5ab;border-bottom:1.5px solid #b91c1c;padding:0 4px;border-radius:3px}}</style></head>
 <body>
 <div class="wrap">
 
@@ -128,7 +131,7 @@
     <div class="add-row">
       <input id="addName" placeholder="이름 입력 후 Enter 또는 +추가" maxlength="12">
       <button class="ghost" id="addBtn">+ 추가</button>
-      <button class="ghost" id="resetBtn">기본 명단</button>
+      <button class="ghost" id="resetBtn">재직 명단 불러오기</button>
     </div>
   </div>
 
@@ -173,12 +176,10 @@
 <script>
 (function(){
   'use strict';
-  var DEFAULT=['은쑥','소연','수연','영애','은영','수란','보영','지훈','동광','지윤','혜민','진주','주옥','메림'];
-  var BOSS='은쑥';
   var LS_KEY='clinic_roster_v1';
 
   function esc(s){return String(s).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
-  function loadRoster(){try{var s=localStorage.getItem(LS_KEY);if(s){var a=JSON.parse(s);if(a&&a.length)return a;}}catch(e){}return DEFAULT.slice();}
+  function loadRoster(){try{var s=localStorage.getItem(LS_KEY);if(s){var a=JSON.parse(s);if(Array.isArray(a)&&a.length)return a;}}catch(e){}return [];}
   function saveRoster(){try{localStorage.setItem(LS_KEY,JSON.stringify(roster));}catch(e){}}
 
   var roster=loadRoster();
@@ -186,11 +187,15 @@
   // ---------- 명단 ----------
   var chipsEl=document.getElementById('chips');
   var rosterCount=document.getElementById('rosterCount');
+  var resetBtn=document.getElementById('resetBtn');
   function renderChips(){
     rosterCount.textContent='('+roster.length+'명)';
+    if(!roster.length){
+      chipsEl.innerHTML='<span class="hint">명단이 비어 있습니다. 이름을 추가하거나 "재직 명단 불러오기"를 누르세요.</span>';
+      return;
+    }
     chipsEl.innerHTML=roster.map(function(nm,i){
-      var b=(nm===BOSS);
-      return '<span class="chip'+(b?' boss':'')+'">'+(b?'👑 ':'')+esc(nm)+(b?' <span style="font-size:11px;opacity:.85">실장님</span>':'')
+      return '<span class="chip">'+esc(nm)
         +'<span class="x" data-i="'+i+'" title="삭제">✕</span></span>';
     }).join('');
   }
@@ -205,12 +210,41 @@
     if(roster.indexOf(v)!==-1){addName.value='';return;}
     roster.push(v); saveRoster(); renderChips(); addName.value=''; addName.focus();
   }
+  async function loadStaffFromSupabase(silent){
+    if(!window.ClinicAuth||!window.ClinicAuth.getClient) return;
+    resetBtn.disabled=true;
+    try{
+      var sb=await window.ClinicAuth.getClient();
+      var names=[];
+      var res=await sb.from('schedule_people').select('name').eq('active',true).order('sort_order').order('name');
+      if(!res.error&&Array.isArray(res.data)){
+        names=res.data.map(function(r){return String(r.name||'').trim();}).filter(Boolean);
+      }
+      if(!names.length){
+        var pRes=await sb.from('profiles').select('name').eq('active',true).eq('approved',true).order('name');
+        if(!pRes.error&&Array.isArray(pRes.data)){
+          names=pRes.data.map(function(r){return String(r.name||'').trim();}).filter(Boolean);
+        }
+      }
+      names=names.filter(function(v,idx,arr){return arr.indexOf(v)===idx;});
+      if(names.length){
+        roster=names; saveRoster(); renderChips();
+      } else if(!silent){
+        alert('불러올 재직 명단이 없습니다. 직접 이름을 추가해 주세요.');
+      }
+    }catch(e){
+      if(!silent) alert('명단을 불러오지 못했습니다. 직접 이름을 추가해 주세요.');
+    }finally{
+      resetBtn.disabled=false;
+    }
+  }
   document.getElementById('addBtn').addEventListener('click',addPerson);
   addName.addEventListener('keydown',function(e){if(e.key==='Enter')addPerson();});
-  document.getElementById('resetBtn').addEventListener('click',function(){
-    roster=DEFAULT.slice(); saveRoster(); renderChips();
-  });
+  resetBtn.addEventListener('click',function(){ loadStaffFromSupabase(false); });
   renderChips();
+  if(window.ClinicAuth&&window.ClinicAuth.onAuthed){
+    window.ClinicAuth.onAuthed(function(){ if(!roster.length) loadStaffFromSupabase(true); });
+  }
 
   // ---------- 탭 ----------
   document.querySelector('.tabs').addEventListener('click',function(e){
@@ -246,8 +280,7 @@
     slot.classList.remove('spinning');
     slot.innerHTML='<span class="small">'+(count===1?'🎉 당첨!':'🎉 '+count+'명 당첨!')+'</span>';
     winnersEl.innerHTML=winners.map(function(w){
-      var b=(w===BOSS);
-      return '<div class="win'+(b?' boss':'')+'">'+(b?'👑 ':'')+esc(w)+(b?' 실장님':'')+'</div>';
+      return '<div class="win">'+esc(w)+'</div>';
     }).join('');
     pickBtn.disabled=false;
     if(window.ClinicDB)ClinicDB.logEntry('picker',null,{roster:names,count:count,winners:winners});
@@ -338,9 +371,8 @@
     // 라벨
     ctx.textAlign='center'; ctx.font='700 13px system-ui,sans-serif';
     for(var t=0;t<L.cols;t++){
-      var boss=(L.parts[t]===BOSS);
-      ctx.fillStyle=boss?'#ffd36b':'#e8f6f4';
-      ctx.fillText((boss?'👑':'')+L.parts[t],L.colX(t),L.topLine-13);
+      ctx.fillStyle='#e8f6f4';
+      ctx.fillText(L.parts[t],L.colX(t),L.topLine-13);
     }
     ctx.font='600 12.5px system-ui,sans-serif'; ctx.fillStyle='#8fb2ae';
     for(var o=0;o<L.cols;o++){ctx.fillText(L.outs[o],L.colX(o),L.bottomLine+24);}
@@ -382,10 +414,10 @@
   }
   function showResult(col,end,color){
     if(!L||L.shown[col])return; L.shown[col]=true;
-    var nm=L.parts[col],out=L.outs[end],boss=(nm===BOSS);
+    var nm=L.parts[col],out=L.outs[end];
     var div=document.createElement('div');
-    div.className='lr'+(boss?' boss':'');
-    div.innerHTML='<b>'+(boss?'👑 ':'')+esc(nm)+(boss?' 실장님':'')+'</b> &nbsp;→&nbsp; '+esc(out);
+    div.className='lr';
+    div.innerHTML='<b>'+esc(nm)+'</b> &nbsp;→&nbsp; '+esc(out);
     ladderResult.appendChild(div);
   }
   canvas.addEventListener('click',function(e){
