@@ -7422,6 +7422,19 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap}={}){
       :it.action==='fallback_code_only'?'<span class="b mid">⚙️ 코드거름</span>'
       :'<span class="b wait">📋 요약</span>';
     const typeBadge=it.suspect_type==='hostile_reporter_or_ex_staff'?'<span class="b no">🎯 신고·퇴사자</span>':'';
+    const trigs=Array.isArray(it.triggers)?it.triggers:[];
+    const v5Badges=[
+      it.banned_device_reentry?'<span class="b no">🔄 차단기기 재접속</span>':'',
+      trigs.includes('high_action_density')?'<span class="b no">⚡ 행동밀도</span>':'',
+      trigs.includes('feature_probing')?'<span class="b wait">🔍 기능탐색</span>':'',
+      it.weekly_revisit?'<span class="b mid">📅 주간재방문</span>':''
+    ].filter(Boolean).join(' ');
+    const reentrySub=it.banned_device_reentry&&Array.isArray(it.matched_banned_ips)&&it.matched_banned_ips.length
+      ?`<div class="sub" style="color:#ff9c9e">과거 차단IP: ${esc(it.matched_banned_ips.join(', '))}</div>`:'';
+    const densitySub=(Number(it.total_events||0)>0)
+      ?` · 행동 ${Number(it.total_events)}건${Number(it.fast_full_scans||0)>0?` · 고속스캔 ${Number(it.fast_full_scans)}회`:''}`:'';
+    const fp2Tag=(typeof it.fp2==='string'&&/^fp2_[0-9a-f]{8,16}$/i.test(it.fp2))
+      ?` · 지문v2 ${esc(it.fp2.slice(0,12))}`:'';
     const fitsTxt=it.fits!=null?Number(it.fits).toFixed(2):'-';
     const intTxt=it.intensity!=null?Number(it.intensity).toFixed(2):'-';
     const memo=`Jev ${jevWatchSuspectLabel(it.suspect_type)} (${cities||it.country||'-'})`;
@@ -7449,9 +7462,9 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap}={}){
       btns.push(`<button type="button" class="mini" onclick="setVisitorLabel('${jevJsArg(key)}','')">해제</button>`);
     }
     return `<tr>
-      <td>${actBadge} ${typeBadge}<div>${lblBadge}</div></td>
-      <td><b>${esc(ip||it.cluster_id||'-')}</b>${extraIps}<div class="sub">${esc(cities||'-')} (${esc(it.country||'-')}) · ${esc(it.device_type||'-')} · ${esc(it.isp_type||'-')} · ${esc(it.traffic_source||'-')}</div></td>
-      <td><b>${Number(it.visits_30d||0)}회</b> / ${Number(it.section_count||0)}구역<div class="sub">${Number(it.total_dwell_sec||0)}초 · ${esc(it.service_area_match||'-')}</div></td>
+      <td>${actBadge} ${typeBadge}<div>${v5Badges} ${lblBadge}</div></td>
+      <td><b>${esc(ip||it.cluster_id||'-')}</b>${extraIps}${reentrySub}<div class="sub">${esc(cities||'-')} (${esc(it.country||'-')}) · ${esc(it.device_type||'-')} · ${esc(it.isp_type||'-')} · ${esc(it.traffic_source||'-')}${fp2Tag}</div></td>
+      <td><b>${Number(it.visits_30d||0)}회</b> / ${Number(it.section_count||0)}구역<div class="sub">${Number(it.total_dwell_sec||0)}초 · ${esc(it.service_area_match||'-')}${densitySub}</div></td>
       <td>의심 <b>${esc(fitsTxt)}</b> · 심각 <b>${esc(intTxt)}</b><div class="sub">${esc(jevWatchSuspectLabel(it.suspect_type))}</div></td>
       <td style="white-space:nowrap"><div class="chips">${btns.join('')||'<span class="sub">-</span>'}</div></td>
     </tr>`;
