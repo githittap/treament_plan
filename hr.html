@@ -7174,6 +7174,7 @@ async function renderTraffic(m){
       : (noMatchMsg||'<div class="empty">현재 영구 차단된 IP·기기가 없습니다. 아래 감시반이나 최근 기록에서 「🚫 영구차단」 버튼을 누르면 즉시 적용됩니다.</div>')}
   </div>
   ${typeof jevWatchPanelHtml==='function'?jevWatchPanelHtml({report:jevWatchReport(SETTINGS),config:jevWatchConfig(SETTINGS),isOwner:ME.role==='owner',labelMap}):''}
+  ${typeof mkstatSettingsCardHtml==='function'?mkstatSettingsCardHtml({config:mkstatConfig(SETTINGS),isOwner:ME.role==='owner'}):''}
   <div class="card">
     <div class="rowflex" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
       <h2 style="margin:0">🔭 장기·주기 정찰 추적 <span class="sub">(서버 전체 누적 집계 · 즐겨찾기/주기적 감시자 포착)</span></h2>
@@ -7583,6 +7584,152 @@ async function saveJevWatchConfig(root){
   if(afterMsg)afterMsg.textContent='저장됨';
 }
 /* jev-visitor-watch:test-end */
+/* mkstat-config:test-start */
+const MKSTAT_DEFAULT_CONFIG={
+  retention_days:90,
+  show_device_group:true,
+  show_legacy_match:true,
+  show_clarity_badge:true,
+  show_fp:true,
+  consent_enabled:true,
+  consent_label:'알림 동의',
+  feed_max_days:90
+};
+function mkstatBool(v,def){
+  if(typeof v==='boolean')return v;
+  if(v===1||v==='1'||v==='true')return true;
+  if(v===0||v==='0'||v==='false')return false;
+  return Boolean(def);
+}
+function mkstatConfig(settingsObj){
+  let parsed=null;
+  try{
+    const raw=settingsObj&&settingsObj['mkstat.config'];
+    parsed=typeof raw==='string'?JSON.parse(raw):(raw&&typeof raw==='object'?raw:null);
+  }catch(_){parsed=null;}
+  const r=parsed&&typeof parsed==='object'?parsed:{};
+  const ret=Number.isFinite(Number(r.retention_days))?Math.round(Number(r.retention_days)):MKSTAT_DEFAULT_CONFIG.retention_days;
+  const fmax=Number.isFinite(Number(r.feed_max_days))?Math.round(Number(r.feed_max_days)):MKSTAT_DEFAULT_CONFIG.feed_max_days;
+  const clabel=String(r.consent_label==null?MKSTAT_DEFAULT_CONFIG.consent_label:r.consent_label).replace(/[\r\n\t]+/g,' ').trim().slice(0,30)||MKSTAT_DEFAULT_CONFIG.consent_label;
+  return {
+    retention_days:Math.min(180,Math.max(30,ret)),
+    show_device_group:mkstatBool(r.show_device_group,MKSTAT_DEFAULT_CONFIG.show_device_group),
+    show_legacy_match:mkstatBool(r.show_legacy_match,MKSTAT_DEFAULT_CONFIG.show_legacy_match),
+    show_clarity_badge:mkstatBool(r.show_clarity_badge,MKSTAT_DEFAULT_CONFIG.show_clarity_badge),
+    show_fp:mkstatBool(r.show_fp,MKSTAT_DEFAULT_CONFIG.show_fp),
+    consent_enabled:mkstatBool(r.consent_enabled,MKSTAT_DEFAULT_CONFIG.consent_enabled),
+    consent_label:clabel,
+    feed_max_days:Math.min(180,Math.max(7,fmax))
+  };
+}
+function mkstatValidateConfig(raw){
+  if(!raw||typeof raw!=='object')return {ok:false,error:'설정 형식이 올바르지 않습니다.'};
+  const ret=Number(raw.retention_days);
+  if(!Number.isInteger(ret)||ret<30||ret>180)return {ok:false,error:'보관 기간은 30~180일 사이의 정수여야 합니다.'};
+  const fmax=Number(raw.feed_max_days);
+  if(!Number.isInteger(fmax)||fmax<7||fmax>180)return {ok:false,error:'조회 기간 상한은 7~180일 사이의 정수여야 합니다.'};
+  const clabel=String(raw.consent_label==null?'':raw.consent_label).replace(/[\r\n\t]+/g,' ').trim().slice(0,30)||MKSTAT_DEFAULT_CONFIG.consent_label;
+  return {
+    ok:true,
+    config:{
+      retention_days:ret,
+      show_device_group:mkstatBool(raw.show_device_group,true),
+      show_legacy_match:mkstatBool(raw.show_legacy_match,true),
+      show_clarity_badge:mkstatBool(raw.show_clarity_badge,true),
+      show_fp:mkstatBool(raw.show_fp,true),
+      consent_enabled:mkstatBool(raw.consent_enabled,true),
+      consent_label:clabel,
+      feed_max_days:fmax
+    }
+  };
+}
+function mkstatPanelToken(){
+  try{
+    if(typeof document==='undefined')return '';
+    const sc=document.querySelector('script[src*="/plugin/track/panel.js"]');
+    const src=(sc&&sc.getAttribute('src'))||'';
+    const m=/[?&]k=([A-Za-z0-9_-]+)/.exec(src);
+    return m?m[1]:'';
+  }catch(_){return '';}
+}
+function mkstatSettingsCardHtml({config,isOwner}){
+  const cfg=config||mkstatConfig({});
+  const flags=[
+    cfg.show_device_group?'같은 기기 묶음':'',
+    cfg.show_legacy_match?'기존 관제 매칭':'',
+    cfg.show_clarity_badge?'Clarity 영상 배지':'',
+    cfg.show_fp?'기기지문':''
+  ].filter(Boolean);
+  const body=isOwner?`
+    <div class="rowflex" style="gap:12px;align-items:center;flex-wrap:wrap;margin:8px 0">
+      <label class="sub">보관 기간 <input type="number" id="mkstatRetentionDays" min="30" max="180" step="1" value="${esc(cfg.retention_days)}" style="width:74px"> 일 <span style="opacity:.7">(30~180)</span></label>
+      <label class="sub">일별 조회 상한 <input type="number" id="mkstatFeedMaxDays" min="7" max="180" step="1" value="${esc(cfg.feed_max_days)}" style="width:74px"> 일 <span style="opacity:.7">(7~180)</span></label>
+    </div>
+    <div class="rowflex" style="gap:12px;align-items:center;flex-wrap:wrap;margin:8px 0">
+      <label class="sub" style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="mkstatShowDeviceGroup" ${cfg.show_device_group?'checked':''}> 같은 기기 묶음</label>
+      <label class="sub" style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="mkstatShowLegacyMatch" ${cfg.show_legacy_match?'checked':''}> 기존 관제 매칭</label>
+      <label class="sub" style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="mkstatShowClarityBadge" ${cfg.show_clarity_badge?'checked':''}> Clarity 영상 배지</label>
+      <label class="sub" style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="mkstatShowFp" ${cfg.show_fp?'checked':''}> 기기지문 표시</label>
+    </div>
+    <div class="rowflex" style="gap:10px;align-items:center;flex-wrap:wrap;margin:8px 0">
+      <label class="sub" style="display:flex;align-items:center;gap:5px"><input type="checkbox" id="mkstatConsentEnabled" ${cfg.consent_enabled?'checked':''}> 알림 동의 표시</label>
+      <label class="sub" style="flex:1;min-width:200px;max-width:340px">표시 문구 <input type="text" id="mkstatConsentLabel" maxlength="30" value="${esc(cfg.consent_label)}" placeholder="알림 동의" style="width:180px;margin-left:4px"></label>
+    </div>
+    <div class="rowflex" style="gap:8px;align-items:center;margin-top:8px">
+      <button type="button" class="hbtn pri" onclick="saveMkstatConfig()">💾 방문 통계 설정 저장</button>
+      <span id="mkstatSaveMsg" class="sub"></span>
+    </div>`
+    :`<div class="hint">보관 ${esc(cfg.retention_days)}일 · 조회 상한 ${esc(cfg.feed_max_days)}일 · 표시: ${esc(flags.join(', ')||'없음')} · 알림 동의: ${cfg.consent_enabled?esc(cfg.consent_label):'숨김'} (원장 전용 편집 항목)</div>`;
+  return `<div class="card" id="mkstatSettingsCard">
+    <h2>⚙️ 방문 통계 설정 <span class="sub">(원장 전용 · 마케팅 분석)</span></h2>
+    <div class="hint" style="margin-bottom:8px">공식 홈페이지 방문 통계(방문자 반응 통계 카드 · 관리 화면 · 보관/조회 기간)를 한곳에서 바꿉니다. 저장하면 직원허브와 홈페이지 서버에 함께 반영됩니다.</div>
+    ${body}
+  </div>`;
+}
+async function saveMkstatConfig(root){
+  if(typeof ME==='undefined'||ME.role!=='owner')return;
+  const host=root||document;
+  const q=id=>host.querySelector('#'+id);
+  const msgEl=q('mkstatSaveMsg');
+  const next={
+    retention_days:Number(q('mkstatRetentionDays')?q('mkstatRetentionDays').value:MKSTAT_DEFAULT_CONFIG.retention_days),
+    feed_max_days:Number(q('mkstatFeedMaxDays')?q('mkstatFeedMaxDays').value:MKSTAT_DEFAULT_CONFIG.feed_max_days),
+    show_device_group:Boolean(q('mkstatShowDeviceGroup')&&q('mkstatShowDeviceGroup').checked),
+    show_legacy_match:Boolean(q('mkstatShowLegacyMatch')&&q('mkstatShowLegacyMatch').checked),
+    show_clarity_badge:Boolean(q('mkstatShowClarityBadge')&&q('mkstatShowClarityBadge').checked),
+    show_fp:Boolean(q('mkstatShowFp')&&q('mkstatShowFp').checked),
+    consent_enabled:Boolean(q('mkstatConsentEnabled')&&q('mkstatConsentEnabled').checked),
+    consent_label:q('mkstatConsentLabel')?q('mkstatConsentLabel').value:MKSTAT_DEFAULT_CONFIG.consent_label
+  };
+  const v=mkstatValidateConfig(next);
+  if(!v.ok){if(msgEl)msgEl.textContent=v.error;return;}
+  setStatus('saving');
+  const value=JSON.stringify(v.config);
+  const {error}=await sb.from('app_settings').upsert({key:'mkstat.config',value},{onConflict:'key'});
+  if(error){if(msgEl)msgEl.textContent='저장 실패: '+error.message;setStatus('error');return;}
+  SETTINGS['mkstat.config']=value;
+  let syncErr='';
+  const token=mkstatPanelToken();
+  if(token&&typeof fetch==='function'){
+    try{
+      const r=await fetch('https://jungplantdental.co.kr/plugin/track/config.php',{
+        method:'POST',
+        headers:{'Content-Type':'application/json','X-Mkstat-Token':token},
+        body:value
+      });
+      const j=await r.json().catch(()=>null);
+      if(!r.ok||!j||!j.ok)syncErr=(j&&j.error)||('HTTP '+r.status);
+    }catch(e){syncErr=String((e&&e.message)||e);}
+  }
+  setStatus(syncErr?'error':'saved');
+  if(typeof window!=='undefined'&&typeof window.__mkFeedRefreshConfig==='function'){
+    try{window.__mkFeedRefreshConfig(v.config);}catch(_){}
+  }
+  await render();
+  const afterMsg=root?root.querySelector('#mkstatSaveMsg'):(typeof document!=='undefined'?document.querySelector('#mkstatSaveMsg'):null);
+  if(afterMsg)afterMsg.textContent=syncErr?('허브 저장됨 · 서버 동기화 실패: '+syncErr):'저장됨 (허브·서버 반영 완료)';
+}
+/* mkstat-config:test-end */
 let AICOST_MONTH='';
 function setAicostMonth(v){if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(v))return;AICOST_MONTH=v;BILLING_EXPORT_DATA={};render();}
 function aicostPlatformLabel(p){if(SETTINGS.aicost_config)return (aicostConfig().platforms.find(x=>x.key===p)||{}).label||p;const m=h7L('list.ai_billing_platforms',Object.fromEntries(AICOST_PLATFORMS.map(function(x){return [x,x];})));return Object.hasOwn(m,p)?m[p]:p;}
