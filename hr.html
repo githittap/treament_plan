@@ -7423,16 +7423,29 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap}={}){
       :'<span class="b wait">📋 요약</span>';
     const typeBadge=it.suspect_type==='hostile_reporter_or_ex_staff'?'<span class="b no">🎯 신고·퇴사자</span>':'';
     const trigs=Array.isArray(it.triggers)?it.triggers:[];
+    const mk=(it.mkstat&&typeof it.mkstat==='object')?it.mkstat:null;
+    const mkCapture=!!(mk&&(Number(mk.copy_count||0)>0||Number(mk.print_count||0)>0||Number(mk.rightclick_count||0)>=2));
     const v5Badges=[
       it.banned_device_reentry?'<span class="b no">🔄 차단기기 재접속</span>':'',
       trigs.includes('high_action_density')?'<span class="b no">⚡ 행동밀도</span>':'',
       trigs.includes('feature_probing')?'<span class="b wait">🔍 기능탐색</span>':'',
-      it.weekly_revisit?'<span class="b mid">📅 주간재방문</span>':''
+      it.weekly_revisit?'<span class="b mid">📅 주간재방문</span>':'',
+      mkCapture?'<span class="b no">📋 복사/인쇄</span>':'',
+      mk&&mk.tz_mismatch?'<span class="b wait">🌐 시간대불일치</span>':'',
+      mk&&mk.ip_kind_vpn_or_dc?'<span class="b no">🛡️ VPN/DC</span>':'',
+      mk&&Number(mk.tab_switch_count||0)>=4?`<span class="b mid">🔁 탭전환 ${Number(mk.tab_switch_count)}</span>`:''
     ].filter(Boolean).join(' ');
+    const mkParts=[];
+    if(mk){
+      if(Number(mk.copy_count||0)>0)mkParts.push(`복사 ${Number(mk.copy_count)}`);
+      if(Number(mk.print_count||0)>0)mkParts.push(`인쇄 ${Number(mk.print_count)}`);
+      if(Number(mk.rightclick_count||0)>0)mkParts.push(`우클릭 ${Number(mk.rightclick_count)}`);
+    }
+    const mkDetailSub=mkParts.length?` · ${mkParts.join(' · ')}`:'';
     const reentrySub=it.banned_device_reentry&&Array.isArray(it.matched_banned_ips)&&it.matched_banned_ips.length
       ?`<div class="sub" style="color:#ff9c9e">과거 차단IP: ${esc(it.matched_banned_ips.join(', '))}</div>`:'';
     const densitySub=(Number(it.total_events||0)>0)
-      ?` · 행동 ${Number(it.total_events)}건${Number(it.fast_full_scans||0)>0?` · 고속스캔 ${Number(it.fast_full_scans)}회`:''}`:'';
+      ?` · 행동 ${Number(it.total_events)}건${Number(it.fast_full_scans||0)>0?` · 고속스캔 ${Number(it.fast_full_scans)}회`:''}${mkDetailSub}`:mkDetailSub;
     const fp2Tag=(typeof it.fp2==='string'&&/^fp2_[0-9a-f]{8,16}$/i.test(it.fp2))
       ?` · 지문v2 ${esc(it.fp2.slice(0,12))}`:'';
     const fitsTxt=it.fits!=null?Number(it.fits).toFixed(2):'-';
