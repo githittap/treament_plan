@@ -17,7 +17,9 @@ const LOCKED_TOOLS = [
   '사주.html',
   'contract-preview.html',
   'make-og.html',
-  'docs/marketing-expenses-macrodroid-guide.html'
+  'docs/marketing-expenses-macrodroid-guide.html',
+  'tests/manual/ai-assistants-preview.html',
+  'tests/manual/hub-texts-preview.html'
 ];
 
 const REMOVED_NAMES = ['은쑥', '소연', '수연', '영애', '은영', '수란', '보영', '지훈', '동광', '지윤', '혜민', '진주', '주옥', '메림'];
@@ -27,7 +29,7 @@ test('모든 비로그인 공개 도구 HTML에 tool-auth 잠금과 사전 숨�
     const html = fs.readFileSync(path.join(root, rel), 'utf8');
     assert.match(html, /id="tool-auth-hide"/, `${rel}에 tool-auth-hide 스타일이 있어야 한다`);
     assert.match(html, /html:not\(\.tool-authed\) body > \*:not\(#toolAuthGate\)\{display:none!important;\}/, `${rel}에 비로그인 본문 숨김 규칙이 있어야 한다`);
-    assert.match(html, /<script src="(?:\.\.\/)?tool-auth\.js"/, `${rel}에 tool-auth.js가 포함되어야 한다`);
+    assert.match(html, /<script src="(?:\.\.\/)*tool-auth\.js"/, `${rel}에 tool-auth.js가 포함되어야 한다`);
     assert.match(html, /<meta name="robots" content="noindex, nofollow">/, `${rel}에 noindex 메타가 유지되어야 한다`);
   }
 });

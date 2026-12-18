@@ -5,7 +5,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
 <title>허브 설정 미리보기</title>
+<style id="tool-auth-hide">html:not(.tool-authed) body > *:not(#toolAuthGate){display:none!important;}</style>
+<script src="../../tool-auth.js" data-hub-href="../../hr.html"></script>
 <style>
 :root{
   --bg:#0d1715; --card:#14201d; --panel:#182823; --ink:#e6f2ef; --gray:#8fa5a0; --line:#24332f;
@@ -35,8 +38,9 @@ header .ttl{font-weight:800;font-size:15px}
 header a{color:var(--blue);text-decoration:none;font-size:12.5px;margin-left:auto}
 main{max-width:900px;margin:14px auto;padding:0 14px}
 pre.db{white-space:pre-wrap;font-size:11.5px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px}
+@media print{html,body{background:#fff!important;color:#111!important;}}
 </style>
-</head>
+<style id="link-hl-v1">a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card){color:#450606;background:#a08e4a;border-bottom:2px solid #991b1b;padding:1px 5px;border-radius:4px;font-weight:700;text-decoration:none}a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card):hover{background:#a39252;color:#3b0505}@media print{a[href]:not(.btn):not(.no-hl):not(.doc-card):not(.card){color:#991b1b;background:#f3e5ab;border-bottom:1.5px solid #b91c1c;padding:0 4px;border-radius:3px}}</style></head>
 <body>
 <header>
   <span class="ttl">⚙️ 허브 설정 미리보기</span>
