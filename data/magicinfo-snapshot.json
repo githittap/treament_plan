@@ -1,0 +1,312 @@
+{
+  "schemaVersion": 1,
+  "version": 59,
+  "playlistName": "플레이리스트 수정_디오라마",
+  "totalSec": 236,
+  "contentCount": 32,
+  "syncedAt": "2026-12-19T22:05:02+09:00",
+  "sourceLabel": "매직인포CLI 읽기 전용 스냅샷",
+  "slots": [
+    {
+      "idx": 0,
+      "key": "slot1_A",
+      "title": "디오라마 시안 A",
+      "short": "시안A",
+      "kind": "영상",
+      "cat": "diorama",
+      "dur": 16,
+      "start": 0,
+      "end": 16,
+      "desc": "겨울 집 디오라마 · 따뜻한 연말, 프라이빗 진료",
+      "raw": "시안A_DID_01~04",
+      "dids": [
+        "시안A_DID_01",
+        "시안A_DID_02",
+        "시안A_DID_03",
+        "시안A_DID_04"
+      ],
+      "isThumbSquare": false,
+      "img": "assets/magicinfo/slot1_A.jpg"
+    },
+    {
+      "idx": 1,
+      "key": "slot2_B",
+      "title": "디오라마 시안 B",
+      "short": "시안B",
+      "kind": "영상",
+      "cat": "diorama",
+      "dur": 40,
+      "start": 16,
+      "end": 56,
+      "desc": "구름 위 비행기 디오라마 · 따뜻한 연말, 프라이빗 진료",
+      "raw": "시안B_DID_01~04",
+      "dids": [
+        "시안B_DID_01",
+        "시안B_DID_02",
+        "시안B_DID_03",
+        "시안B_DID_04"
+      ],
+      "isThumbSquare": false,
+      "img": "assets/magicinfo/slot2_B.jpg"
+    },
+    {
+      "idx": 2,
+      "key": "slot3_10k",
+      "title": "1만회 식립 배너",
+      "short": "1만회",
+      "kind": "이미지",
+      "cat": "banner",
+      "dur": 30,
+      "start": 56,
+      "end": 86,
+      "desc": "01·03 돌파2 / 02·04 초안 2종 교차 구성",
+      "raw": "1만회식립-돌파2 / (초안)",
+      "dids": [
+        "1만회식립-돌파2",
+        "1만회식립(초안)",
+        "1만회식립-돌파2",
+        "1만회식립(초안)"
+      ],
+      "isThumbSquare": true,
+      "img": "assets/magicinfo/slot3_10k.jpg"
+    },
+    {
+      "idx": 3,
+      "key": "slot4_20k",
+      "title": "2만립 배너 (DID_03 불일치)",
+      "short": "2만립⚠",
+      "kind": "이미지",
+      "cat": "mismatch",
+      "dur": 30,
+      "start": 86,
+      "end": 116,
+      "desc": "01·02·04는 4행-내부사이니지-2만립 · 03만 1만회식립-돌파",
+      "raw": "4행-내부사이니지-2만립 / 03:1만회식립-돌파",
+      "dids": [
+        "4행-내부사이니지-2만립_01",
+        "4행-내부사이니지-2만립_02",
+        "1만회식립-돌파",
+        "4행-내부사이니지-2만립_04"
+      ],
+      "isThumbSquare": true,
+      "img": "assets/magicinfo/slot4_20k.jpg"
+    },
+    {
+      "idx": 4,
+      "key": "slot5_consult",
+      "title": "상담마감 배너",
+      "short": "상담마감",
+      "kind": "이미지",
+      "cat": "banner",
+      "dur": 30,
+      "start": 116,
+      "end": 146,
+      "desc": "상담예약이 곧 마감됩니다 · 1:1 맞춤 분석 안내",
+      "raw": "상담마감-배너_01~04",
+      "dids": [
+        "상담마감-배너_01",
+        "상담마감-배너_02",
+        "상담마감-배너_03",
+        "상담마감-배너_04"
+      ],
+      "isThumbSquare": false,
+      "img": "assets/magicinfo/slot5_consult.jpg"
+    },
+    {
+      "idx": 5,
+      "key": "slot6_wait",
+      "title": "진료 대기 배너",
+      "short": "진료대기",
+      "kind": "이미지",
+      "cat": "banner",
+      "dur": 30,
+      "start": 146,
+      "end": 176,
+      "desc": "예약 환자 우선 진료 안내 배너",
+      "raw": "진료-대기-배너_01~04",
+      "dids": [
+        "진료-대기-배너_01",
+        "진료-대기-배너_02",
+        "진료-대기-배너_03",
+        "진료-대기-배너_04"
+      ],
+      "isThumbSquare": true,
+      "img": "assets/magicinfo/slot6_wait.jpg"
+    },
+    {
+      "idx": 6,
+      "key": "slot7_led",
+      "title": "치과계 명의 LED 배너",
+      "short": "명의LED",
+      "kind": "이미지",
+      "cat": "banner",
+      "dur": 30,
+      "start": 176,
+      "end": 206,
+      "desc": "2025 한국을 빛낸 치과계 명의 선정 배너",
+      "raw": "LED배너-사이니지2_01~04",
+      "dids": [
+        "LED배너-사이니지2_01",
+        "LED배너-사이니지2_02",
+        "LED배너-사이니지2_03",
+        "LED배너-사이니지2_04"
+      ],
+      "isThumbSquare": false,
+      "img": "assets/magicinfo/slot7_led.jpg"
+    },
+    {
+      "idx": 7,
+      "key": "slot8_ortho",
+      "title": "투명교정 배너",
+      "short": "투명교정",
+      "kind": "이미지",
+      "cat": "banner",
+      "dur": 30,
+      "start": 206,
+      "end": 236,
+      "desc": "티 안 나는 투명교정 안내 (SureSmile)",
+      "raw": "투명교정-매직인포_01~04",
+      "dids": [
+        "투명교정-매직인포_01",
+        "투명교정-매직인포_02",
+        "투명교정-매직인포_03",
+        "투명교정-매직인포_04"
+      ],
+      "isThumbSquare": true,
+      "img": "assets/magicinfo/slot8_ortho.jpg"
+    }
+  ],
+  "events": [
+    {
+      "id": "monfri",
+      "label": "평일 기본",
+      "days": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "start": 570,
+      "end": 1200,
+      "prio": 2,
+      "name": "플레이리스트 수정_디오라마",
+      "len": "3분 56초",
+      "kind": "dio"
+    },
+    {
+      "id": "sat",
+      "label": "토요일 기본",
+      "days": [
+        6
+      ],
+      "start": 570,
+      "end": 1020,
+      "prio": 3,
+      "name": "플레이리스트 수정_디오라마",
+      "len": "3분 56초",
+      "kind": "dio"
+    },
+    {
+      "id": "sun",
+      "label": "일요일 기본",
+      "days": [
+        0
+      ],
+      "start": 570,
+      "end": 900,
+      "prio": 5,
+      "name": "플레이리스트 수정_디오라마",
+      "len": "3분 56초",
+      "kind": "dio"
+    },
+    {
+      "id": "lunch",
+      "label": "점심 덮어쓰기",
+      "days": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "start": 780,
+      "end": 840,
+      "prio": 6,
+      "name": "점심시간 수정",
+      "len": "2분 10초",
+      "kind": "lunch"
+    },
+    {
+      "id": "eve",
+      "label": "저녁 덮어쓰기",
+      "days": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ],
+      "start": 1080,
+      "end": 1110,
+      "prio": 4,
+      "name": "저녁시간 수정",
+      "len": "2분 10초",
+      "kind": "eve"
+    },
+    {
+      "id": "future",
+      "label": "2028 잠복 일정",
+      "days": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "start": 570,
+      "end": 690,
+      "prio": 1,
+      "name": "[New Playlist] 2025-09-07 01:03:19",
+      "len": "30초",
+      "kind": "future",
+      "inactive": true
+    }
+  ],
+  "alerts": [
+    {
+      "code": "A1",
+      "sev": "warn",
+      "title": "3분 배너 공백 (76.3%)",
+      "detail": "236초 중 디오라마는 56초(A 16초+B 40초)뿐이고 나머지 180초가 정지 배너 6장임. 4번 중 3번은 배너가 보임."
+    },
+    {
+      "code": "A2",
+      "sev": "info",
+      "title": "토요일 17시 종료 + 점심 덮어쓰기",
+      "detail": "매일 13:00~14:00은 우선순위 6 「점심시간 수정」이, 평일 18:00~18:30은 우선순위 4 「저녁시간 수정」이 디오라마를 덮어씀."
+    },
+    {
+      "code": "A3",
+      "sev": "warn",
+      "title": "4대 실화면 박자 미검증 · DID_01 점유 이력",
+      "detail": "서버 설정은 동기화 재생이지만 12-17 오전 sync-check 시간 초과(사진 0장), 12-17 저녁·12-18 오전 DID_01 원격 팝업 미개방 상태임."
+    },
+    {
+      "code": "A4",
+      "sev": "crit",
+      "title": "DID_03 슬롯 4 이미지 불일치",
+      "detail": "1:26~1:56 구간에서 DID_01·02·04는 4행-내부사이니지-2만립인데 DID_03만 1만회식립-돌파가 편성돼 화면이 어긋남."
+    },
+    {
+      "code": "A5",
+      "sev": "muted",
+      "title": "미래 잠복 일정 (2028-07-18~)",
+      "detail": "우선순위 1 [New Playlist] 2025-09-07 01:03:19가 매일 09:30~11:30으로 걸려 있음. 현재 미실행이나 정리 대상임."
+    }
+  ]
+}

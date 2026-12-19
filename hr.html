@@ -468,6 +468,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
 <script src="hub-intro.js?v=2026120101"></script>
 <script>window.HUB_RECALL_CATALOG=true;</script>
 <script src="card-ledger-ui.js?v=2026101110"></script>
+<script src="magicinfo-ui.js?v=2026121901"></script>
 <script src="payroll-bonus.js?v=2026101110"></script>
 <script src="payroll-ledger-extra.js?v=2026101004"></script>
 <script src="payroll-reply.js?v=2026112301"></script>
@@ -1007,7 +1008,7 @@ function employmentTermAlertRows(terms,contracts){
 function tabVisible(t){if(ME.role==='deputy')return t.key==='contract';if(t.key==='aicost'&&ME.role==='manager')return (typeof hubSettingBoolean!=='function'||hubSettingBoolean('marketing.manager_view_enabled',true))&&(TAB_OVERRIDES[ME.id]||{}).aicost!==false;return ME.role==='owner'
     ?t.roles.includes('owner')&&(!t.needsConfid||ME.confidAccess)
     :(()=>{const ov=(TAB_OVERRIDES[ME.id]||{})[t.key],base=(TAB_ROLES[t.key]||t.roles).includes(ME.role),shown=ov===true?true:ov===false?false:base;return t.key!=='owner'&&t.key!=='ownerboards'&&t.key!=='actlog'&&shown&&(!t.needsConfid||ME.confidAccess);})();}
-function visibleTabKeys(){return new Set(TABS.filter(tabVisible).filter(t=>!['hubset','ledger'].includes(t.key)||ME.role==='owner').filter(t=>t.key!=='tools'||typeof toolsAnyVisible!=='function'||toolsAnyVisible(ME.role)).map(t=>t.key));} /* ⚙️ 허브 설정은 원장에게만 — 탭 노출 설정·사람별 예외로 열어 줘도 직원에게 안 보인다 */
+function visibleTabKeys(){return new Set(TABS.filter(tabVisible).filter(t=>!['hubset','ledger','magicinfo'].includes(t.key)||ME.role==='owner').filter(t=>t.key!=='tools'||typeof toolsAnyVisible!=='function'||toolsAnyVisible(ME.role)).map(t=>t.key));} /* ⚙️ 허브 설정은 원장에게만 — 탭 노출 설정·사람별 예외로 열어 줘도 직원에게 안 보인다 */
 function tabLabel(k){if(k==='tools')return typeof hubText==='function'?hubText('tools.tab','🧰 도구'):'🧰 도구';if(k==='actlog')return typeof hubText==='function'?hubText('actlog.title','👁 사용 기록'):'👁 사용 기록';if(k==='aicost'&&ME.role==='manager')return typeof hubText==='function'?hubText('mkt.title','📣 마케팅비'):'📣 마케팅비';const t=TABS.find(x=>x.key===k);return t?(typeof hubText==='function'?hubText('tab.'+k,t.label):t.label):k;}
 function menuGroupLabel(e){if(e.key==='g-owner'&&ME.role==='manager'&&typeof visibleTabKeys==='function'&&!visibleTabKeys().has('aicost'))return typeof hubText==='function'?hubText('tab.traffic','📡 방문자 관제'):'📡 방문자 관제'; /* 마케팅비가 꺼진 매니저는 관제만 보임 */
   if(e.key==='g-owner'&&ME.role==='manager')return typeof hubText==='function'?hubText('mkt.title','📣 마케팅비'):'📣 마케팅비';return typeof hubText==='function'?hubText('menu.'+String(e.key).replace(/-/g,'_'),e.label):e.label;}
@@ -1157,6 +1158,7 @@ async function render(){
     else if(TAB==='aicost')await renderAicost(m);
     else if(TAB==='traffic')await renderTraffic(m);
     else if(TAB==='ledger')await CardLedgerUi.render(m,{sb,me:ME,fetchAll:billingFetchAll,isActive:()=>TAB==='ledger'&&ME.role==='owner'});
+    else if(TAB==='magicinfo'){if(window.MagicInfoUi)await window.MagicInfoUi.render(m,{sb,me:ME,isActive:()=>TAB==='magicinfo'&&ME.role==='owner'});else m.innerHTML='<div class="card"><div class="empty">매직인포 현황판을 불러오지 못했습니다. 새로고침해 주세요.</div></div>';}
     else if(TAB==='ownerboards')await renderOwnerBoards(m);
     else if(TAB==='actlog'){if(window.HubActivity)await window.HubActivity.render(m,{sb,me:ME,profiles:PROFILES});}
     else if(TAB==='hubset'){if(window.HubUi)await window.HubUi.renderSettings(m,{sb,me:ME});else m.innerHTML='<div class="card"><div class="empty">허브 설정을 불러오지 못했습니다. 새로고침해 주세요.</div></div>';if(ME.role==='owner')m.insertAdjacentHTML('beforeend',leaveManagerSettingsCard());}
@@ -8181,6 +8183,12 @@ function installCardLedgerTab(tabs,menu){
   const group=menu.find(e=>e.key==='g-owner');if(group&&!group.children.includes('ledger'))group.children.push('ledger');
 }
 if(typeof TABS!=='undefined'&&typeof MENU!=='undefined')installCardLedgerTab(TABS,MENU);
+function installMagicinfoTab(tabs,menu){
+  if(tabs.some(t=>t.key==='magicinfo'))return;
+  tabs.push({key:'magicinfo',label:'📺 매직인포',roles:['owner']});
+  const group=menu.find(e=>e.key==='g-owner');if(group&&!group.children.includes('magicinfo'))group.children.push('magicinfo');
+}
+if(typeof TABS!=='undefined'&&typeof MENU!=='undefined')installMagicinfoTab(TABS,MENU);
 async function saveAicost(i){
   if(ME.role!=='owner'||!AICOST_PLATFORMS[i])return;
   const amount=Number($('#aiAmount-'+i).value)||0,note=$('#aiNote-'+i).value.trim()||null;
