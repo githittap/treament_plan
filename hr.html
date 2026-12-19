@@ -6228,12 +6228,16 @@ function trafficIpLinesHtml(ips,ipLocMap,fallbackLoc){
 }
 function trafficClarityLinksHtml(siteKeys){
   const arr=Array.isArray(siteKeys)?siteKeys:Array.from(siteKeys||[]);
-  const hasHome=arr.some(s=>s==='homepage'||s==='공식 홈');
+  const hasRu=arr.some(s=>s==='homepage_ru'||s==='러시아 홈');
+  const hasHome=hasRu||arr.some(s=>s==='homepage'||s==='공식 홈');
   const hasLanding=arr.some(s=>s==='implant'||s==='ortho'||s==='임플란트 광고'||s==='교정 광고');
   const links=[];
   if(hasHome||!hasLanding){
     links.push(`<a class="mini stamp" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://clarity.microsoft.com/projects/view/${TRAFFIC_CLARITY_PROJECTS.homepage}/impressions" target="_blank" rel="noopener noreferrer" title="홈페이지 Clarity 녹화 목록 열기">🎬 홈 녹화</a>`);
     links.push(`<a class="mini" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://clarity.microsoft.com/projects/view/${TRAFFIC_CLARITY_PROJECTS.homepage}/dashboard" target="_blank" rel="noopener noreferrer" title="홈페이지 Clarity 대시보드 열기">🎥 홈페이지</a>`);
+  }
+  if(hasRu){
+    links.push(`<a class="mini stamp" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://metrica.yandex.com/dashboard?id=115215416" target="_blank" rel="noopener noreferrer" title="러시아 홈페이지 Yandex Metrica 녹화·히트맵 열기">🇷🇺 Yandex</a>`);
   }
   if(hasLanding||!hasHome){
     links.push(`<a class="mini stamp" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://clarity.microsoft.com/projects/view/${TRAFFIC_CLARITY_PROJECTS.landing}/impressions" target="_blank" rel="noopener noreferrer" title="랜딩 Clarity 녹화 목록 열기">🎬 랜딩 녹화</a>`);
@@ -6624,14 +6628,20 @@ async function renderTraffic(m){
   ((ltRes&&!ltRes.error&&Array.isArray(ltRes.data))?ltRes.data:[]).forEach(r=>{if(r.shared_fp===true&&r.device_fp)sharedFpSet.add(r.device_fp);});
   const isSharedFp=(fp,flag)=>!!(flag||(fp&&sharedFpSet.has(fp))); /* 서버 검색에서 새로 알게 된 공유 기기도 같은 Set에 넣어 화면 전체가 한 기준을 쓴다 */
   const SHARED_BADGE='<span class="b no" style="margin-left:4px" title="같은 기종을 여러 사람이 쓰는 기기 흔적이라 기기 흔적은 차단에 넣지 않고 IP만 차단합니다">공유 기기</span>';
+  const isRuHomeRow=r=>{
+    const d=r.detail||{};
+    const lg=String(d.page_lang||'').toLowerCase();
+    const pt=String(d.path||'').toLowerCase();
+    return lg==='ru'||pt.includes('index_rs')||pt.includes('price_rs')||pt.includes('doctor_rs')||pt.startsWith('/ru/');
+  };
   const normSite=r=>{
     const ad=String(r.ad||'').toLowerCase();
     const dSite=String((r.detail&&r.detail.site)||'').toLowerCase();
-    if(ad==='homepage'||dSite==='homepage')return 'homepage';
+    if(ad==='homepage'||dSite==='homepage')return isRuHomeRow(r)?'homepage_ru':'homepage';
     if(ad==='ortho')return 'ortho';
     return 'implant';
   };
-  const siteName=s=>s==='homepage'?'공식 홈':s==='ortho'?'교정 광고':'임플란트 광고';
+  const siteName=s=>s==='homepage_ru'?'러시아 홈':s==='homepage'?'공식 홈':s==='ortho'?'교정 광고':'임플란트 광고';
   const filtered=TRAFFIC_SITE==='all'?allRows:allRows.filter(r=>normSite(r)===TRAFFIC_SITE);
 
   const sessMap=new Map(),logicalMap=new Map();
@@ -6639,7 +6649,7 @@ async function renderTraffic(m){
     sid, site:normSite(r), ip:ipv, city:r.city||'', country:r.country||'',
     fp:fpv, vid:det.vid||'', clarityIds:new Set(),
     visitCount:r.visit_count||1, maxStay:0, maxDepth:0, human:false,
-    kakao:false, lead:false, formStep:'', suspectBounce:false, priceView:false, isPaid:false,
+    kakao:false, telegram:false, phone:false, ruBrowser:null, lead:false, formStep:'', suspectBounce:false, priceView:false, isPaid:false,
     firstAt:r.created_at, lastAt:r.created_at, day:String(r.created_at||'').slice(0,10)
   });
   const updSess=(s,r,det)=>{
@@ -6651,8 +6661,11 @@ async function renderTraffic(m){
     if(r.human_active)s.human=true;
     if(!s.city&&r.city)s.city=r.city;
     if(!s.country&&r.country)s.country=r.country;
-    if(r.event_type==='kakao_click')s.kakao=true;
-    if(r.event_type==='lead_submit')s.lead=true;
+    if(r.event_type==='kakao_click'||(r.event_type==='click'&&det.channel==='kakao'))s.kakao=true;
+    if(r.event_type==='telegram_click'||(r.event_type==='click'&&(det.channel==='telegram'||/t\.me\/|telegram\.me\/|tg:\/\//i.test(String(det.href||'')))))s.telegram=true;
+    if(r.event_type==='phone_click'||(r.event_type==='click'&&(det.channel==='phone'||/^tel:/i.test(String(det.href||'')))))s.phone=true;
+    if(typeof det.is_ru_browser==='boolean')s.ruBrowser=det.is_ru_browser;
+    if(r.event_type==='lead_submit'||r.event_type==='consult_submit')s.lead=true;
     if(r.event_type==='form_input'&&!s.lead)s.formStep='입력중이탈';
     if(det.suspect_bounce)s.suspectBounce=true;
     if(det.last_form_step&&det.last_form_step!=='none'&&!s.lead)s.formStep='입력중이탈';
@@ -6716,7 +6729,7 @@ async function renderTraffic(m){
         if(L.isPaid&&L.maxStay<5)c.shortPaid++;
         if(L.priceView)c.priceHits++;
         if(L.lead)c.leads++;
-        if(L.kakao)c.kakaos++;
+        if(L.kakao||L.telegram||L.phone)c.kakaos++;
       }
       if(s.country&&s.country!=='KR')c.foreign=true;
       if(s.lastAt>c.lastAt)c.lastAt=s.lastAt;
@@ -6769,17 +6782,27 @@ async function renderTraffic(m){
     const totalSess=logicalSessions.length;
     const avgStay=totalSess?Math.round(logicalSessions.reduce((a,s)=>a+s.maxStay,0)/totalSess):0;
     const scroll50=totalSess?Math.round(logicalSessions.filter(s=>s.maxDepth>=50).length*100/totalSess):0;
-    const kakaoCnt=logicalSessions.filter(s=>s.kakao).length;
+    const kakaoCnt=logicalSessions.filter(s=>s.kakao||s.telegram).length;
     const leadCnt=logicalSessions.filter(s=>s.lead).length;
     const clinicHiddenCnt=logicalAll.length-logicalSessions.length;
-    const chRows=['implant','ortho','homepage'].map(k=>{
+    const chRows=['implant','ortho','homepage','homepage_ru'].map(k=>{
       const list=logicalSessions.filter(s=>s.site===k);
       const n=list.length;
       const avg=n?Math.round(list.reduce((a,s)=>a+s.maxStay,0)/n):0;
       const kk=list.filter(s=>s.kakao).length;
-      const ld=list.filter(s=>s.lead).length;
+      const tg=list.filter(s=>s.telegram).length;
+      const ld=list.filter(s=>s.lead||s.phone).length;
       const sp=list.filter(s=>s.suspectBounce).length;
-      return `<tr><td><b>${siteName(k)}</b></td><td>${n}명</td><td>${avg}초</td><td>${kk}건</td><td><b>${ld}건</b></td><td style="color:${sp?'var(--warn)':'var(--muted)'}">${sp}건</td></tr>`;
+      let extraLbl='';
+      if(k==='homepage_ru'){
+        const brKnown=list.filter(s=>typeof s.ruBrowser==='boolean');
+        if(brKnown.length){
+          const ruPct=Math.round(brKnown.filter(s=>s.ruBrowser===true).length*100/brKnown.length);
+          extraLbl=` <span class="sub">(RU브라우저 ${ruPct}%)</span>`;
+        }
+      }
+      const msgCell=k==='homepage_ru'?(tg?`✈️ ${tg}건`:'0건'):(tg?`${kk}건 · ✈️${tg}`:`${kk}건`);
+      return `<tr><td><b>${siteName(k)}</b>${extraLbl}</td><td>${n}명</td><td>${avg}초</td><td>${msgCell}</td><td><b>${ld}건</b></td><td style="color:${sp?'var(--warn)':'var(--muted)'}">${sp}건</td></tr>`;
     }).join('');
     return {totalSess,avgStay,scroll50,kakaoCnt,leadCnt,suspectCnt:watchCount,clinicHiddenCnt,chRows};
   };
@@ -6866,6 +6889,9 @@ async function renderTraffic(m){
     const flags=[];
     if(s.lead)flags.push('<span style="color:var(--ok);font-weight:700">📞 예약접수</span>');
     if(s.kakao)flags.push('<span style="color:var(--gold);font-weight:700">💬 카톡클릭</span>');
+    if(s.telegram)flags.push('<span style="color:#38bdf8;font-weight:700">✈️ 텔레그램</span>');
+    if(s.phone)flags.push('<span style="color:var(--ok);font-weight:700">☎️ 전화클릭</span>');
+    if(s.site==='homepage_ru'&&typeof s.ruBrowser==='boolean')flags.push(s.ruBrowser?'<span class="b ok">🇷🇺 RU</span>':'<span class="b warn">🇰🇷 비RU</span>');
     if(s.formStep&&!s.lead)flags.push('<span style="color:var(--warn)">✏️ 입력중이탈</span>');
     if(s.suspectBounce)flags.push('<span style="color:#ff6b6b;font-weight:700">⚠️ 단기무반응</span>');
     const lbl=getLbl(s.ip,s.fp);
@@ -7037,6 +7063,7 @@ async function renderTraffic(m){
     <div class="rowflex" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">
       <a class="mini stamp" href="https://clarity.microsoft.com/projects/view/ztdr9m0tp8/dashboard" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 랜딩 녹화·히트맵 (Clarity)</a>
       <a class="mini stamp" href="https://clarity.microsoft.com/projects/view/ztdrdbe1m8/dashboard" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 홈페이지 녹화·히트맵 (Clarity)</a>
+      <a class="mini stamp" href="https://metrica.yandex.com/dashboard?id=115215416" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🇷🇺 러시아 녹화·히트맵 (Yandex)</a>
       <a class="mini" href="https://analytics.google.com/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">📊 구글 애널리틱스</a>
       <a class="mini" href="https://analytics.naver.com/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🟢 네이버 애널리틱스</a>
     </div>
@@ -7049,6 +7076,7 @@ async function renderTraffic(m){
       <button class="mini ${TRAFFIC_SITE==='implant'?'stamp':''}" onclick="setTrafficSite('implant')">임플란트 광고</button>
       <button class="mini ${TRAFFIC_SITE==='ortho'?'stamp':''}" onclick="setTrafficSite('ortho')">교정 광고</button>
       <button class="mini ${TRAFFIC_SITE==='homepage'?'stamp':''}" onclick="setTrafficSite('homepage')">공식 홈</button>
+      <button class="mini ${TRAFFIC_SITE==='homepage_ru'?'stamp':''}" onclick="setTrafficSite('homepage_ru')">🇷🇺 러시아 홈</button>
     </div>
     <div class="rowflex" style="align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:14px">
       <input id="trafficSearch" type="search" value="${esc(TRAFFIC_QUERY)}" placeholder="Clarity ID (예: 4ldqae) 또는 IP·기기·지역 검색" style="flex:1;min-width:220px;max-width:420px;padding:6px 10px;font-size:13px" oninput="onTrafficSearchInput(this.value)" onkeydown="if(event.key==='Enter')runTrafficServerSearch()">
@@ -7203,7 +7231,7 @@ async function renderTraffic(m){
   </div>
   <div class="card">
     <h2>채널별 요약</h2>
-    <div class="tblwrap"><table><thead><tr><th>구분</th><th>방문</th><th>평균 체류</th><th>카톡 클릭</th><th>상담 접수</th><th>단기이탈</th></tr></thead><tbody>${K.chRows}</tbody></table></div>
+    <div class="tblwrap"><table><thead><tr><th>구분</th><th>방문</th><th>평균 체류</th><th>카톡·텔레그램</th><th>상담·전화</th><th>단기이탈</th></tr></thead><tbody>${K.chRows}</tbody></table></div>
   </div>
   <div class="card">
     <h2>최근 방문자 IP·행동 기록 <span class="sub">(${nq?`${sessFiltered.length}건 일치 · `:''}최신 50건)</span></h2>
