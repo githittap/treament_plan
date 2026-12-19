@@ -7404,16 +7404,67 @@ function jevWatchRegionRowHtml(r,isOwner){
     <button type="button" class="mini rej" onclick="jevWatchDelRegion(this)">삭제</button>
   </div>`;
 }
+function jevWatchFmtKst(iso){
+  if(!iso)return '';
+  const ms=Date.parse(String(iso));
+  if(!Number.isFinite(ms))return '';
+  const d=new Date(ms+9*3600*1000);
+  const mm=String(d.getUTCMonth()+1).padStart(2,'0');
+  const dd=String(d.getUTCDate()).padStart(2,'0');
+  const hh=String(d.getUTCHours()).padStart(2,'0');
+  const mi=String(d.getUTCMinutes()).padStart(2,'0');
+  return `${mm}-${dd} ${hh}:${mi}`;
+}
+function jevWatchSetView(filter,sort){
+  if(filter)window._jevWatchFilter=filter;
+  if(sort)window._jevWatchSort=sort;
+  const args=window._jevWatchLastArgs;
+  const el=document.getElementById('jevWatchPanel');
+  if(args&&el){
+    const wrap=document.createElement('div');
+    wrap.innerHTML=jevWatchPanelHtml(args);
+    if(wrap.firstElementChild)el.replaceWith(wrap.firstElementChild);
+  }
+}
 function jevWatchPanelHtml({report,config,isOwner,labelMap}={}){
+  if(typeof window!=='undefined'){
+    window._jevWatchLastArgs={report,config,isOwner,labelMap};
+    if(!window._jevWatchFilter)window._jevWatchFilter='24h';
+    if(!window._jevWatchSort)window._jevWatchSort='recent';
+  }
+  const activeFilter=(typeof window!=='undefined'&&window._jevWatchFilter)||'24h';
+  const activeSort=(typeof window!=='undefined'&&window._jevWatchSort)||'recent';
   const cfg=config||jevWatchConfig({});
   const rep=report||null;
   const s=(rep&&rep.summary)||{};
-  const items=(rep&&Array.isArray(rep.items))?rep.items:[];
+  const allItems=(rep&&Array.isArray(rep.items))?rep.items:[];
+  const refMs=(rep&&rep.generated_at&&Number.isFinite(Date.parse(rep.generated_at)))?Date.parse(rep.generated_at):Date.now();
+  const hasAnyTs=allItems.some(it=>it&&it.last_seen&&Number.isFinite(Date.parse(String(it.last_seen))));
+  const items24h=allItems.filter(it=>{
+    const ms=it&&it.last_seen?Date.parse(String(it.last_seen)):NaN;
+    return Number.isFinite(ms)&&(refMs-ms)<=24*3600*1000;
+  });
+  const effectiveFilter=hasAnyTs?activeFilter:'all';
+  const filteredItems=effectiveFilter==='24h'?items24h:allItems;
+  const actRank={immediate_alert:0,fallback_code_only:1,daily_digest:2};
+  const items=filteredItems.slice().sort((a,b)=>{
+    if(activeSort==='recent'&&hasAnyTs){
+      const ta=a&&a.last_seen&&Number.isFinite(Date.parse(String(a.last_seen)))?Date.parse(String(a.last_seen)):0;
+      const tb=b&&b.last_seen&&Number.isFinite(Date.parse(String(b.last_seen)))?Date.parse(String(b.last_seen)):0;
+      if(tb!==ta)return tb-ta;
+    }
+    const ra=actRank[a&&a.action]!=null?actRank[a.action]:9;
+    const rb=actRank[b&&b.action]!=null?actRank[b.action]:9;
+    if(ra!==rb)return ra-rb;
+    return Number((b&&b.fits)||0)-Number((a&&a.fits)||0);
+  });
   const repRows=items.map(it=>{
     const ip=String(it.ip||(Array.isArray(it.ips)&&it.ips[0])||'');
     const fp=String(it.fp||'');
     const key=ip?('ip:'+ip):(fp&&fp!=='fp_unknown'?('fp:'+fp):'');
     const cities=Array.isArray(it.cities)?it.cities.filter(Boolean).join(', '):'';
+    const seenTxt=jevWatchFmtKst(it.last_seen);
+    const seenBadge=seenTxt?`<div class="sub" style="color:#9fe6e9;margin-top:3px">🕒 ${esc(seenTxt)}</div>`:'';
     const liveLbl=jevWatchLiveLabel(it,labelMap);
     const lblBadge=liveLbl==='banned'?'<span class="b no">🚫 영구차단</span>'
       :liveLbl==='competitor'?'<span class="b wait">🕵️ 경쟁감시</span>'
@@ -7475,7 +7526,7 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap}={}){
       btns.push(`<button type="button" class="mini" onclick="setVisitorLabel('${jevJsArg(key)}','')">해제</button>`);
     }
     return `<tr>
-      <td>${actBadge} ${typeBadge}<div>${v5Badges} ${lblBadge}</div></td>
+      <td>${actBadge} ${typeBadge}${seenBadge}<div>${v5Badges} ${lblBadge}</div></td>
       <td><b>${esc(ip||it.cluster_id||'-')}</b>${extraIps}${reentrySub}<div class="sub">${esc(cities||'-')} (${esc(it.country||'-')}) · ${esc(it.device_type||'-')} · ${esc(it.isp_type||'-')} · ${esc(it.traffic_source||'-')}${fp2Tag}</div></td>
       <td><b>${Number(it.visits_30d||0)}회</b> / ${Number(it.section_count||0)}구역<div class="sub">${Number(it.total_dwell_sec||0)}초 · ${esc(it.service_area_match||'-')}${densitySub}</div></td>
       <td>의심 <b>${esc(fitsTxt)}</b> · 심각 <b>${esc(intTxt)}</b><div class="sub">${esc(jevWatchSuspectLabel(it.suspect_type))}</div></td>
@@ -7516,10 +7567,19 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap}={}){
         <h2 style="margin:0">🤖 Jev 의심 리포트 <span class="sub">(원장 1클릭 처리 · 자동 차단 없음)</span></h2>
         <div class="chips">${repStatusTags}</div>
       </div>
-      ${rep?`<div class="hint" style="margin:6px 0 10px">전체 방문군 <b>${Number(s.total_clusters||0)}</b>명 → 코드 거름 <b>${Number(s.candidates||0)}</b>명 · 🚨 즉시 보고 <b>${Number(s.immediate_count||0)}</b>건 · 📋 21:00 요약 <b>${Number(s.digest_count||0)}</b>건 · 정상 제외 <b>${Number(s.dropped_count||0)}</b>건</div>`:''}
+      ${rep?`<div class="hint" style="margin:6px 0 8px">전체 방문군 <b>${Number(s.total_clusters||0)}</b>명 → 코드 거름 <b>${Number(s.candidates||0)}</b>명 · 🚨 즉시 보고 <b>${Number(s.immediate_count||0)}</b>건 · 📋 21:00 요약 <b>${Number(s.digest_count||0)}</b>건 · 정상 제외 <b>${Number(s.dropped_count||0)}</b>건</div>`:''}
+      ${allItems.length?`<div class="rowflex" style="gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 10px">
+        <button type="button" class="mini${effectiveFilter==='24h'?' stamp':''}" onclick="jevWatchSetView('24h',null)">오늘(24시간) ${items24h.length}건</button>
+        <button type="button" class="mini${effectiveFilter==='all'?' stamp':''}" onclick="jevWatchSetView('all',null)">전체(90일) ${allItems.length}건</button>
+        <span class="sub" style="margin:0 4px">|</span>
+        <button type="button" class="mini${activeSort==='recent'?' stamp':''}" onclick="jevWatchSetView(null,'recent')">최신 접속순</button>
+        <button type="button" class="mini${activeSort==='score'?' stamp':''}" onclick="jevWatchSetView(null,'score')">의심 점수순</button>
+      </div>`:''}
       ${repRows
-        ?`<div class="tblwrap"><table><thead><tr><th>판정</th><th>IP / 지역·기기</th><th>방문·구역</th><th>Jev 점수·유형</th><th>1클릭 조치</th></tr></thead><tbody>${repRows}</tbody></table></div>`
-        :'<div class="empty">아직 저장된 Jev 판정 리포트가 없습니다. 감시 스크립트 실행 후 즉시 보고·21:00 요약 후보가 이곳에 표시됩니다.</div>'}
+        ?`<div class="tblwrap"><table><thead><tr><th>판정 / 최근 접속</th><th>IP / 지역·기기</th><th>방문·구역</th><th>Jev 점수·유형</th><th>1클릭 조치</th></tr></thead><tbody>${repRows}</tbody></table></div>`
+        :(allItems.length&&effectiveFilter==='24h'
+          ?'<div class="empty">최근 24시간 내 신규 의심 방문자가 없습니다. <button type="button" class="mini" style="margin-left:6px" onclick="jevWatchSetView(\'all\',null)">전체(90일) 보기</button></div>'
+          :'<div class="empty">아직 저장된 Jev 판정 리포트가 없습니다. 감시 스크립트 실행 후 즉시 보고·21:00 요약 후보가 이곳에 표시됩니다.</div>')}
     </div>
     <div class="card">
       <h2>📍 Jev 감시 진료권 (${cfg.target_regions.filter(r=>r.enabled).length}/${cfg.target_regions.length}곳 활성)</h2>
