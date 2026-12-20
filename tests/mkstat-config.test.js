@@ -146,13 +146,24 @@ test('saveMkstatConfig는 매니저를 차단하고 원장 저장 시 app_settin
   await mgrCtx.saveMkstatConfig(root);
   assert.equal(upsertCalls, 0);
 
+  // JWT 없음: config.php 호출 차단 및 오류 안내
+  let noJwtFetch = 0;
+  const noJwtCtx = makeSandbox({
+    ME: { role: 'owner' },
+    fetch: async () => { noJwtFetch++; return { ok: true, status: 200, json: async () => ({ ok: true }) }; },
+    sb: {
+      auth: { getSession: async () => ({ data: { session: null } }) },
+      from: () => ({ upsert: async () => ({ error: null }) }),
+    },
+  });
+  await noJwtCtx.saveMkstatConfig(root);
+  assert.equal(noJwtFetch, 0);
+  assert.match(mockEls['#mkstatSaveMsg'].textContent, /원장 로그인 세션 없음/);
+
   // 원장 저장
   let savedRow = null;
   const ownerCtx = makeSandbox({
     ME: { role: 'owner' },
-    document: {
-      querySelector: sel => sel.includes('panel.js') ? { getAttribute: () => 'https://jungplantdental.co.kr/plugin/track/panel.js?k=TESTTOK123&v=1' } : (mockEls[sel] || null),
-    },
     window: {
       __mkFeedRefreshConfig: c => { refreshedCfg = c; },
     },
@@ -161,6 +172,7 @@ test('saveMkstatConfig는 매니저를 차단하고 원장 저장 시 app_settin
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     },
     sb: {
+      auth: { getSession: async () => ({ data: { session: { access_token: 'TEST_OWNER_JWT_123' } } }) },
       from: table => ({
         upsert: async row => { upsertCalls++; savedRow = { table, row }; return { error: null }; },
       }),
@@ -172,7 +184,8 @@ test('saveMkstatConfig는 매니저를 차단하고 원장 저장 시 app_settin
   assert.equal(savedRow.row.key, 'mkstat.config');
   assert.equal(fetchCalls.length, 1);
   assert.equal(fetchCalls[0].url, 'https://jungplantdental.co.kr/plugin/track/config.php');
-  assert.equal(fetchCalls[0].opts.headers['X-Mkstat-Token'], 'TESTTOK123');
+  assert.equal(fetchCalls[0].opts.headers['X-Mkstat-Jwt'], 'TEST_OWNER_JWT_123');
+  assert.equal(fetchCalls[0].opts.headers['X-Mkstat-Token'], undefined);
   assert.equal(refreshedCfg.retention_days, 120);
   assert.equal(refreshedCfg.show_clarity_badge, false);
   assert.equal(refreshedCfg.show_geo, false);
@@ -180,7 +193,9 @@ test('saveMkstatConfig는 매니저를 차단하고 원장 저장 시 app_settin
   assert.match(mockEls['#mkstatSaveMsg'].textContent, /저장됨/);
 });
 
-test('hr.html 맨 아래 방문 통계 위젯 두 줄이 그대로 유지되어 있다', () => {
+test('hr.html 맨 아래 방문 통계 위젯 두 줄이 토큰 없이 유지되어 있다', () => {
   const tail = html.slice(-300);
-  assert.match(tail, /<!-- 방문 통계 위젯\(마케팅 분석\) -->\r?\n<script src="https:\/\/jungplantdental\.co\.kr\/plugin\/track\/panel\.js\?k=[^"]+" defer><\/script>/);
+  assert.match(tail, /<!-- 방문 통계 위젯\(마케팅 분석\) -->\r?\n<script src="https:\/\/jungplantdental\.co\.kr\/plugin\/track\/panel\.js\?v=[^"]+" defer><\/script>/);
+  assert.doesNotMatch(tail, /[?&]k=/);
+  assert.doesNotMatch(html, new RegExp('86399d0f' + '88b0895e' + '2a340f0a' + '1006d6bf'));
 });

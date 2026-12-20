@@ -468,3 +468,39 @@ test('feed.php 매칭 세션이 없으면 30일·90일 확장 조회 버튼과 �
   assert.match(out, /🔍 90일 전체 조회/);
   assert.match(out, /implant · price/);
 });
+
+test('jevWatchLoadMkFeed·jevWatchLoadSessionEvents는 원장에게만 X-Mkstat-Jwt 헤더로 호출하고 URL 토큰과 매니저 호출을 차단한다', async () => {
+  const calls = [];
+  const mkFetch = async (url, opts) => {
+    calls.push({ url, opts });
+    return {
+      ok: true,
+      status: 200,
+      json: async () => url.includes('&id=') ? { ok: true, events: [{ ev_type: 'pv' }] } : { ok: true, sessions: [{ mk_id: 's1' }] },
+    };
+  };
+
+  // 매니저 차단
+  const mgrCtx = makeSandbox({
+    ME: { role: 'manager' },
+    mkstatOwnerJwt: async () => 'SHOULD_NOT_BE_CALLED',
+    fetch: mkFetch,
+  });
+  await mgrCtx.jevWatchLoadMkFeed(7, true);
+  await mgrCtx.jevWatchLoadSessionEvents('s1', true);
+  assert.equal(calls.length, 0);
+
+  // 원장 정상 호출 (쿼리 token 없음 + X-Mkstat-Jwt 헤더)
+  const ownerCtx = makeSandbox({
+    ME: { role: 'owner' },
+    mkstatOwnerJwt: async () => 'OWNER_JWT_FOR_FEED',
+    fetch: mkFetch,
+  });
+  await ownerCtx.jevWatchLoadMkFeed(7, true);
+  await ownerCtx.jevWatchLoadSessionEvents('s1', true);
+  assert.equal(calls.length, 2);
+  for (const c of calls) {
+    assert.doesNotMatch(c.url, /[?&]token=/);
+    assert.equal(c.opts.headers['X-Mkstat-Jwt'], 'OWNER_JWT_FOR_FEED');
+  }
+});

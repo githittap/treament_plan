@@ -7788,16 +7788,11 @@ function jevWatchEnsureActiveEvents(){
   }
 }
 function jevWatchLoadMkFeed(days,force){
+  if(typeof ME==='undefined'||!ME||ME.role!=='owner')return Promise.resolve();
   if(typeof fetch!=='function')return Promise.resolve();
   const st=jevWatchMkState();
   const d=Math.max(1,Math.min(180,Number(days)||st.days||7));
   st.days=d;
-  const token=(typeof mkstatPanelToken==='function')?mkstatPanelToken():'';
-  if(!token){
-    st.errDays[d]='방문 통계 조회 토큰을 찾지 못했습니다.';
-    jevWatchRerenderDetailOnly();
-    return Promise.resolve();
-  }
   const now=Date.now();
   if(!force&&st.sessionsByDays[d]&&(now-(st.fetchedAt[d]||0)<60000)){
     jevWatchRerenderReport();
@@ -7808,12 +7803,19 @@ function jevWatchLoadMkFeed(days,force){
   st.loadingDays[d]=true;
   st.errDays[d]='';
   jevWatchRerenderDetailOnly();
-  const url=JEV_MKSTAT_FEED_API+'?token='+encodeURIComponent(token)+'&days='+encodeURIComponent(d)+'&_='+now;
-  return fetch(url,{cache:'no-store'}).then(r=>r.json().catch(()=>{throw new Error('HTTP '+r.status);})).then(j=>{
-    if(!j||!j.ok)throw new Error((j&&j.error)||'응답 오류');
-    st.sessionsByDays[d]=Array.isArray(j.sessions)?j.sessions:[];
-    st.fetchedAt[d]=Date.now();
-    st.errDays[d]='';
+  const getJwt=()=>Promise.resolve(typeof mkstatOwnerJwt==='function'?mkstatOwnerJwt():'').then(t=>t?String(t):'').catch(()=>'');
+  return getJwt().then(jwt=>{
+    if(!jwt){
+      st.errDays[d]='원장 로그인 세션을 확인하지 못했습니다.';
+      return;
+    }
+    const url=JEV_MKSTAT_FEED_API+'?days='+encodeURIComponent(d)+'&_='+now;
+    return fetch(url,{cache:'no-store',headers:{'X-Mkstat-Jwt':jwt}}).then(r=>r.json().catch(()=>{throw new Error('HTTP '+r.status);})).then(j=>{
+      if(!j||!j.ok)throw new Error((j&&j.error)||'응답 오류');
+      st.sessionsByDays[d]=Array.isArray(j.sessions)?j.sessions:[];
+      st.fetchedAt[d]=Date.now();
+      st.errDays[d]='';
+    });
   }).catch(e=>{
     st.errDays[d]=String((e&&e.message)||e);
   }).then(()=>{
@@ -7840,24 +7842,26 @@ function jevWatchEnsureMkFeed(){
   jevWatchLoadMkFeed(d,false);
 }
 function jevWatchLoadSessionEvents(mkId,force){
+  if(typeof ME==='undefined'||!ME||ME.role!=='owner')return Promise.resolve();
   if(typeof fetch!=='function'||!mkId)return Promise.resolve();
   const st=jevWatchMkState();
   const id=String(mkId);
   if(st.evBusy[id])return Promise.resolve();
   if(!force&&Array.isArray(st.evById[id]))return Promise.resolve();
-  const token=(typeof mkstatPanelToken==='function')?mkstatPanelToken():'';
-  if(!token){
-    st.evById[id]='방문 통계 조회 토큰을 찾지 못했습니다.';
-    jevWatchRerenderDetailOnly();
-    return Promise.resolve();
-  }
   st.evBusy[id]=true;
   delete st.evById[id];
   jevWatchRerenderDetailOnly();
-  const url=JEV_MKSTAT_FEED_API+'?token='+encodeURIComponent(token)+'&days='+encodeURIComponent(st.days||7)+'&id='+encodeURIComponent(id)+'&_='+Date.now();
-  return fetch(url,{cache:'no-store'}).then(r=>r.json().catch(()=>{throw new Error('HTTP '+r.status);})).then(j=>{
-    if(!j||!j.ok)throw new Error((j&&j.error)||'응답 오류');
-    st.evById[id]=Array.isArray(j.events)?j.events:[];
+  const getJwt=()=>Promise.resolve(typeof mkstatOwnerJwt==='function'?mkstatOwnerJwt():'').then(t=>t?String(t):'').catch(()=>'');
+  return getJwt().then(jwt=>{
+    if(!jwt){
+      st.evById[id]='원장 로그인 세션을 확인하지 못했습니다.';
+      return;
+    }
+    const url=JEV_MKSTAT_FEED_API+'?days='+encodeURIComponent(st.days||7)+'&id='+encodeURIComponent(id)+'&_='+Date.now();
+    return fetch(url,{cache:'no-store',headers:{'X-Mkstat-Jwt':jwt}}).then(r=>r.json().catch(()=>{throw new Error('HTTP '+r.status);})).then(j=>{
+      if(!j||!j.ok)throw new Error((j&&j.error)||'응답 오류');
+      st.evById[id]=Array.isArray(j.events)?j.events:[];
+    });
   }).catch(e=>{
     st.evById[id]=String((e&&e.message)||e);
   }).then(()=>{
@@ -8172,13 +8176,16 @@ function mkstatValidateConfig(raw){
     }
   };
 }
-function mkstatPanelToken(){
+async function mkstatOwnerJwt(){
   try{
-    if(typeof document==='undefined')return '';
-    const sc=document.querySelector('script[src*="/plugin/track/panel.js"]');
-    const src=(sc&&sc.getAttribute('src'))||'';
-    const m=/[?&]k=([A-Za-z0-9_-]+)/.exec(src);
-    return m?m[1]:'';
+    if(typeof ME==='undefined'||!ME||ME.role!=='owner')return '';
+    if(typeof sb!=='undefined'&&sb&&sb.auth&&typeof sb.auth.getSession==='function'){
+      const res=await sb.auth.getSession();
+      const tok=res&&res.data&&res.data.session&&res.data.session.access_token;
+      if(tok)return String(tok);
+    }
+    if(typeof hubActivityAccessToken==='string'&&hubActivityAccessToken)return hubActivityAccessToken;
+    return '';
   }catch(_){return '';}
 }
 function mkstatSettingsCardHtml({config,isOwner}){
@@ -8240,12 +8247,14 @@ async function saveMkstatConfig(root){
   if(error){if(msgEl)msgEl.textContent='저장 실패: '+error.message;setStatus('error');return;}
   SETTINGS['mkstat.config']=value;
   let syncErr='';
-  const token=mkstatPanelToken();
-  if(token&&typeof fetch==='function'){
+  const jwt=await mkstatOwnerJwt();
+  if(!jwt){
+    syncErr='원장 로그인 세션 없음';
+  }else if(typeof fetch==='function'){
     try{
       const r=await fetch('https://jungplantdental.co.kr/plugin/track/config.php',{
         method:'POST',
-        headers:{'Content-Type':'application/json','X-Mkstat-Token':token},
+        headers:{'Content-Type':'application/json','X-Mkstat-Jwt':jwt},
         body:value
       });
       const j=await r.json().catch(()=>null);
@@ -9576,6 +9585,6 @@ function check(){sig().then(function(v){if(!v)return;if(base===null){base=v;retu
 window.addEventListener('load',check);setInterval(check,300000);document.addEventListener('visibilitychange',function(){if(document.visibilityState==='visible')check();});})();</script>
 <script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});}</script>
 <!-- 방문 통계 위젯(마케팅 분석) -->
-<script src="https://jungplantdental.co.kr/plugin/track/panel.js?k=86399d0f88b0895e2a340f0a1006d6bf&v=20261219a" defer></script>
+<script src="https://jungplantdental.co.kr/plugin/track/panel.js?v=20261221a" defer></script>
 </body>
 </html>
