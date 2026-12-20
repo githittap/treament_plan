@@ -38,7 +38,7 @@ const ALL = ['staff', 'manager', 'chief', 'owner'];
 const TAB_ROLE_RULES = {
   home: ALL, ai: ALL, att: ALL, deposit: ALL, sched: ALL, leave: ALL, appr: ALL, notice: ALL,
   workdocs: ALL, tools: ALL, calendar: ALL, suggestions: ALL, onbo: ALL, confid: ALL, contract: ALL,
-  pay: ['owner'], aicost: ['owner'], actlog: ['owner'], traffic: ['owner', 'manager'], owner: ['owner'],
+  pay: ['owner'], aicost: ['owner'], actlog: ['owner'], traffic: ['owner'], owner: ['owner'],
   /* 원장 승인 2026-09-23(노션 댓글 "승인한다."): 통합 문의함을 메뉴로 꿄내면서
      상담일지도 같은 묶음에 올렸다. 권한은 consultationCanAccess(manager·owner) 그대로다. */
   inbox: ['staff', 'manager', 'chief', 'owner'], consult: ['manager', 'chief', 'owner']
@@ -46,7 +46,7 @@ const TAB_ROLE_RULES = {
 /* 재편 전 renderNav 의 노출 판정식 — 글자 하나도 바꾸지 않는다(공백만 무시해 비교). */
 const VISIBILITY_RULE = `ME.role==='owner'
     ?t.roles.includes('owner')&&(!t.needsConfid||ME.confidAccess)
-    :(()=>{const ov=(TAB_OVERRIDES[ME.id]||{})[t.key],base=(TAB_ROLES[t.key]||t.roles).includes(ME.role),shown=ov===true?true:ov===false?false:base;return t.key!=='owner'&&t.key!=='ownerboards'&&t.key!=='actlog'&&shown&&(!t.needsConfid||ME.confidAccess);})()`;
+    :(()=>{const ov=(TAB_OVERRIDES[ME.id]||{})[t.key],base=(TAB_ROLES[t.key]||t.roles).includes(ME.role),shown=ov===true?true:ov===false?false:base;return t.key!=='owner'&&t.key!=='ownerboards'&&t.key!=='actlog'&&t.key!=='traffic'&&shown&&(!t.needsConfid||ME.confidAccess);})()`;
 
 /* ── 정본: 조직도 보드 orgchart_final/boards/hub.json ── */
 const HUB = [
@@ -73,7 +73,7 @@ function harness({ role = 'staff', confidAccess = false, tabRoles = {}, tabOverr
   vm.runInContext(
     `const TABS=[${tabsSource[1]}\n];const MENU=[${menuSource[1]}\n];${menuBlock[1]}
      this.TABS=TABS;this.MENU=MENU;this.renderNav=renderNav;this.tabLabel=tabLabel;
-     this.visibleTabKeys=visibleTabKeys;this.menuTopRow=menuTopRow;this.menuSubRow=menuSubRow;this.menuEntryOf=menuEntryOf;`, ctx);
+     this.visibleTabKeys=visibleTabKeys;this.tabVisible=tabVisible;this.menuGroupLabel=menuGroupLabel;this.menuTopRow=menuTopRow;this.menuSubRow=menuSubRow;this.menuEntryOf=menuEntryOf;`, ctx);
   const goTo = k => { ctx.TAB = k; ctx.renderNav(); };
   return { ctx, nav, nav2, goTo };
 }
@@ -256,4 +256,44 @@ test('⑥ 허브 🧰 도구 탭의 묶음·순서가 hub.json(재편 전 index.
   const links = plain(ctx.C).filter(c => !c.view).map(c => c.file); // 허브 안 화면(view 카드: 업무매뉴얼)은 주소 목록에 안 셈
   assert.deepEqual([...links, 'hr.html'].sort(), [...LINKS_BEFORE].sort());
   assert.equal(links.length + 1, LINKS_BEFORE.length);
+});
+
+test('방문자 관제(traffic)는 원장 단독 — 매니저·실장·직원·부원장은 예외 설정으로도 접근·노출되지 않고 마케팅비는 유지된다', () => {
+  const owner = harness({ role: 'owner', tab: 'traffic' });
+  assert.equal(owner.ctx.visibleTabKeys().has('traffic'), true);
+  assert.equal(owner.ctx.tabVisible({ key: 'traffic', roles: ['owner'] }), true);
+
+  for (const role of ['manager', 'chief', 'staff', 'deputy']) {
+    for (const forced of [
+      {},
+      { tabRoles: { traffic: ['owner', 'manager', 'chief', 'staff', 'deputy'] } },
+      { tabOverrides: { u1: { traffic: true } } },
+      { tabRoles: { traffic: ['owner', 'manager', 'chief', 'staff', 'deputy'] }, tabOverrides: { u1: { traffic: true } } }
+    ]) {
+      const h = harness(Object.assign({ role, tab: 'home' }, forced));
+      assert.equal(h.ctx.tabVisible({ key: 'traffic', roles: ['owner'] }), false, `${role} tabVisible ${JSON.stringify(forced)}`);
+      assert.equal(h.ctx.visibleTabKeys().has('traffic'), false, `${role} visibleTabKeys ${JSON.stringify(forced)}`);
+      h.ctx.renderNav();
+      assert.doesNotMatch(h.nav.innerHTML + h.nav2.innerHTML, /방문자 관제|go\('traffic'\)/, `${role} nav`);
+    }
+  }
+
+  // 마케팅비가 켜진 매니저는 기존처럼 📣 마케팅비(aicost)만 유지된다
+  const mgrCtx = harness({ role: 'manager', tab: 'home' });
+  mgrCtx.ctx.hubSettingBoolean = (k, d) => k === 'marketing.manager_view_enabled' ? true : d;
+  assert.equal(mgrCtx.ctx.visibleTabKeys().has('aicost'), true);
+  assert.equal(mgrCtx.ctx.visibleTabKeys().has('traffic'), false);
+  assert.equal(mgrCtx.ctx.menuGroupLabel({ key: 'g-owner', label: '🔒 원장 전용' }), '📣 마케팅비');
+  mgrCtx.ctx.renderNav();
+  assert.match(mgrCtx.nav.innerHTML, /📣 마케팅비/);
+  assert.doesNotMatch(mgrCtx.nav.innerHTML + mgrCtx.nav2.innerHTML, /방문자 관제|go\('traffic'\)/);
+
+  // 마케팅비가 꺼진 매니저는 g-owner 묶음 자체가 사라지고 방문자 관제로 바뀌지 않는다
+  const mgrOff = harness({ role: 'manager', tab: 'home' });
+  mgrOff.ctx.hubSettingBoolean = (k, d) => k === 'marketing.manager_view_enabled' ? false : d;
+  assert.equal(mgrOff.ctx.visibleTabKeys().has('aicost'), false);
+  assert.equal(mgrOff.ctx.visibleTabKeys().has('traffic'), false);
+  assert.equal(mgrOff.ctx.menuGroupLabel({ key: 'g-owner', label: '🔒 원장 전용' }), '📣 마케팅비');
+  mgrOff.ctx.renderNav();
+  assert.doesNotMatch(mgrOff.nav.innerHTML + mgrOff.nav2.innerHTML, /방문자 관제|마케팅비|go\('traffic'\)|go\('aicost'\)/);
 });

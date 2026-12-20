@@ -163,7 +163,7 @@ function loadFullTrafficModule(opts = {}) {
   };
   vm.createContext(ctx);
   vm.runInContext(
-    `${escLine}\n${slice}\nthis.api={renderTraffic,fetchAllTrafficLabels,onTrafficSearchInput,clearTrafficSearch,copyTrafficClarityId,runTrafficServerSearch,trafficBanBtn,trafficLabelBtn,trafficMemoBtn,setVisitorLabel,banManualIp,banVisitorPermanently,editVisitorMemo,getQuery:()=>TRAFFIC_QUERY};`,
+    `${escLine}\n${slice}\nthis.api={renderTraffic,trafficCanView,fetchAllTrafficLabels,onTrafficSearchInput,clearTrafficSearch,copyTrafficClarityId,runTrafficServerSearch,trafficBanBtn,trafficLabelBtn,trafficMemoBtn,setVisitorLabel,banManualIp,banVisitorPermanently,editVisitorMemo,excludeCurrentClinicIp,copyFixedSuspectIps,getQuery:()=>TRAFFIC_QUERY};`,
     ctx
   );
   return { ctx, api: ctx.api, elements, copied, timers, alerts, rpcCalls, upserts, deletes, confirms, prompts, updates, inserts, live, deleteConds };
@@ -442,7 +442,7 @@ test('B3: 서버 검색이 실패하면 실패 문구를 보여 주고, 장기 �
   assert.match(wrap.innerHTML, /서버 검색 실패: srv boom/);
 });
 
-test('N1: 매니저 화면의 실제 생성 HTML에 영구차단·차단·차단 해제·직접 차단 입력이 한 개도 없다(메모가 비어 있어도)', async () => {
+test('N1: 방문자 관제는 원장 단독 — 매니저·실장·직원·부원장은 화면·검색·딱지·메모·병원제외·차단·복사가 전면 차단된다', async () => {
   const labels = [{ key: 'ip:198.51.100.9', label: 'banned', memo: '', updated_at: NOW() }];
   const day = n => new Date(Date.now() - n * 86400000).toISOString();
   const events = [0, 1, 2].map(n => ev(30 + n, 'sm' + n, '198.51.100.7', { detail: { site: 'homepage', device_fp: 'fp_mgr00001', vid: 'v_m', clarity_id: 'cidMgr', path: '/price.php' }, click_ids: { n_media: 'x' }, stay_sec: 2, created_at: day(n) }));
@@ -452,21 +452,28 @@ test('N1: 매니저 화면의 실제 생성 HTML에 영구차단·차단·차단
     lead_cnt: 0, kakao_cnt: 0, price_views: 0, sites: ['공식 홈'], top_paths: ['/'], label: '', memo: '', clarity_ids: ['cidMgr'], clarity_ip_map: {}, shared_fp: false
   }];
   const searchRows = [{ session_id: 's', ip: '198.51.100.7', city: 'Seoul', country: 'KR', device_fp: 'fp_mgr00001', vid: 'v', clarity_ids: ['cidMgr'], site_ko: '공식 홈', path: '/', visit_count: 1, stay_sec: 1, first_seen: NOW(), last_seen: NOW(), label: '', memo: '', shared_fp: false }];
-  const { api, elements } = loadFullTrafficModule({ role: 'manager', events, labels, longterm, searchRows });
-  await api.renderTraffic({ innerHTML: '' });
-  const wrap = elements.get('trafficTablesWrap');
-  const check = () => {
-    assert.doesNotMatch(wrap.innerHTML, /trafficBanBtn|data-ban-ip|banVisitorPermanently/);
-    assert.doesNotMatch(wrap.innerHTML, /banManualIp|manualBanIp|manualBanMemo/);
-    assert.doesNotMatch(wrap.innerHTML, /차단 해제<\/button>/);
-    assert.doesNotMatch(wrap.innerHTML, /data-owner-only/);
-    assert.match(wrap.innerHTML, /trafficLabelBtn/);                       // 딱지·병원제외는 매니저도 가능
-  };
-  check();
-  api.onTrafficSearchInput('cidMgr');
-  await api.runTrafficServerSearch();
-  assert.match(wrap.innerHTML, /서버 전체 직접 검색/);
-  check();
+  for (const role of ['manager', 'chief', 'staff', 'deputy']) {
+    const h = loadFullTrafficModule({ role, events, labels, longterm, searchRows });
+    assert.equal(h.api.trafficCanView(), false, `${role} trafficCanView`);
+    const m = { innerHTML: '' };
+    await h.api.renderTraffic(m);
+    assert.match(m.innerHTML, /원장 전용 화면입니다\./, `${role} 메시지`);
+    assert.doesNotMatch(m.innerHTML + h.elements.get('trafficTablesWrap').innerHTML, /198\.51\.100|cidMgr|trafficBanBtn|trafficLabelBtn|trafficMemoBtn|banManualIp|manualBanIp/);
+    assert.equal(h.rpcCalls.length, 0, `${role} renderTraffic RPC 호출 금지`);
+    h.api.onTrafficSearchInput('cidMgr');
+    await h.api.runTrafficServerSearch();
+    assert.equal(h.rpcCalls.length, 0, `${role} 서버 검색 RPC 호출 금지`);
+    await h.api.setVisitorLabel('ip:198.51.100.7', 'competitor', '메모', '');
+    await h.api.editVisitorMemo('ip:198.51.100.7', 'watch', '옛');
+    await h.api.excludeCurrentClinicIp('198.51.100.7');
+    await h.api.banVisitorPermanently('198.51.100.7', '', '차단');
+    h.api.copyFixedSuspectIps('198.51.100.7');
+    assert.equal(h.inserts.length, 0);
+    assert.equal(h.updates.length, 0);
+    assert.equal(h.upserts.length, 0);
+    assert.equal(h.deletes.length, 0);
+    assert.equal(h.copied.length, 0);
+  }
 });
 
 test('N1: 원장 화면에는 영구차단 단추와 직접 차단 입력이 그대로 있다', async () => {
@@ -605,24 +612,16 @@ test('R2-7: 기기 흔적·메모에 역슬래시·따옴표가 있어도 onclic
   assert.deepEqual(got, [['192.0.2.70', '', evilMemo]]);
 });
 
-test('R2-8: 매니저 화면에서 이미 차단된 행은 어떤 표에도 해제·변경 단추가 없고, 삭제가 막히거나 실패하면 이유를 알려 준다', async () => {
+test('R2-8: 매니저 해제 호출은 차단되고, 원장 삭제가 막히거나 실패하면 이유를 알려 준다', async () => {
   const labels = [{ key: 'ip:192.0.2.80', label: 'banned', memo: '원장', updated_at: NOW() }];
-  const events = [0, 1, 2].map(n => ev(80 + n, 'sB' + n, '192.0.2.80', { detail: { site: 'homepage', device_fp: 'fp_ban00001', vid: 'v_b', path: '/price.php' }, click_ids: { n_media: 'x' }, stay_sec: 2, created_at: dayAgo(n) }));
-  const longterm = [ltRow({ cluster_key: 'ip:192.0.2.80', primary_key: 'ip:192.0.2.80', device_fp: '', ips: ['192.0.2.80'], label: 'banned', memo: '원장' })];
-  const searchRows = [{ session_id: 's', ip: '192.0.2.80', city: 'Seoul', country: 'KR', device_fp: '', vid: '', clarity_ids: [], site_ko: '공식 홈', path: '/', visit_count: 1, stay_sec: 1, first_seen: NOW(), last_seen: NOW(), label: 'banned', memo: '원장', shared_fp: false, total_matches: 1 }];
-  const h = loadFullTrafficModule({ role: 'manager', events, labels, longterm, searchRows, deleteResult: { data: [], error: null } });
+  const hMgr = loadFullTrafficModule({ role: 'manager', events: [], labels, deleteResult: { data: [], error: null } });
+  await hMgr.api.setVisitorLabel('ip:192.0.2.80', '');
+  assert.equal(hMgr.deletes.length, 0);
+  const h = loadFullTrafficModule({ role: 'owner', events: [], labels, deleteResult: { data: [], error: null } });
   await h.api.renderTraffic({ innerHTML: '' });
-  const wrap = h.elements.get('trafficTablesWrap');
-  h.api.onTrafficSearchInput('192.0.2.80');
-  await h.api.runTrafficServerSearch();
-  const tb = tbodiesOf(wrap.innerHTML);
-  assert.match(tb, /원장 차단 항목/);
-  assert.doesNotMatch(tb, />해제</);
-  assert.doesNotMatch(wrap.innerHTML, /trafficBanBtn|data-ban-ip|차단 해제<\/button>|data-owner-only/);
-  assert.doesNotMatch(tb, /trafficLabelBtn|trafficMemoBtn/);
   await h.api.setVisitorLabel('ip:192.0.2.80', '');
   assert.match(h.alerts.join('|'), /해제 권한이 없거나/);
-  const h2 = loadFullTrafficModule({ role: 'manager', events: [], deleteResult: { data: null, error: { message: 'rls boom' } } });
+  const h2 = loadFullTrafficModule({ role: 'owner', events: [], deleteResult: { data: null, error: { message: 'rls boom' } } });
   await h2.api.renderTraffic({ innerHTML: '' });
   await h2.api.setVisitorLabel('ip:192.0.2.80', '');
   assert.match(h2.alerts.join('|'), /해제 실패: rls boom/);
@@ -834,8 +833,10 @@ test('R4-03/R7-04: 옛 기기 키(fp:)로만 차단된 행은 더 이상 차단�
   assert.match(rec2, /경쟁치과 추정/);
   assert.doesNotMatch(rec2, /영구 차단됨/);
   const mgr = loadFullTrafficModule({ role: 'manager', events, labels: labels3 });
-  await mgr.api.renderTraffic({ innerHTML: '' });
-  assert.doesNotMatch(sectionOf(mgr.elements.get('trafficTablesWrap').innerHTML, '최근 방문자 IP'), /원장 차단 항목/);
+  const mgrM = { innerHTML: '' };
+  await mgr.api.renderTraffic(mgrM);
+  assert.match(mgrM.innerHTML, /원장 전용 화면입니다\./);
+  assert.doesNotMatch(mgrM.innerHTML + mgr.elements.get('trafficTablesWrap').innerHTML, /192\.0\.2\.78|원장 차단 항목/);
 });
 
 test('R4-04: 서버 검색으로 처음 공유 기기임을 알게 되면 상단 숫자·병원 숨김 건수·채널 요약도 같이 다시 계산된다(공유 기기의 병원 딱지는 무시)', async () => {

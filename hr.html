@@ -973,7 +973,7 @@ const TABS=[
   {key:'pay',   label:'💰 급여',   roles:['owner']},
   {key:'aicost',label:'💰 AI비용',roles:['owner']},
   {key:'actlog',label:'👁 사용 기록',roles:['owner']},
-  {key:'traffic',label:'📡 방문자 관제',roles:['owner','manager']},
+  {key:'traffic',label:'📡 방문자 관제',roles:['owner']},
   {key:'owner', label:'🛡️ 계정·권한 관리',roles:['owner']},
 ];
 /* ── 메뉴 묶음 (조직도 보드 hr.json 정본 · 2026-09-23) ──
@@ -1007,11 +1007,10 @@ function employmentTermAlertRows(terms,contracts){
 /* menu-restructure:test-start */
 function tabVisible(t){if(ME.role==='deputy')return t.key==='contract';if(t.key==='aicost'&&ME.role==='manager')return (typeof hubSettingBoolean!=='function'||hubSettingBoolean('marketing.manager_view_enabled',true))&&(TAB_OVERRIDES[ME.id]||{}).aicost!==false;return ME.role==='owner'
     ?t.roles.includes('owner')&&(!t.needsConfid||ME.confidAccess)
-    :(()=>{const ov=(TAB_OVERRIDES[ME.id]||{})[t.key],base=(TAB_ROLES[t.key]||t.roles).includes(ME.role),shown=ov===true?true:ov===false?false:base;return t.key!=='owner'&&t.key!=='ownerboards'&&t.key!=='actlog'&&shown&&(!t.needsConfid||ME.confidAccess);})();}
-function visibleTabKeys(){return new Set(TABS.filter(tabVisible).filter(t=>!['hubset','ledger','magicinfo'].includes(t.key)||ME.role==='owner').filter(t=>t.key!=='tools'||typeof toolsAnyVisible!=='function'||toolsAnyVisible(ME.role)).map(t=>t.key));} /* ⚙️ 허브 설정은 원장에게만 — 탭 노출 설정·사람별 예외로 열어 줘도 직원에게 안 보인다 */
+    :(()=>{const ov=(TAB_OVERRIDES[ME.id]||{})[t.key],base=(TAB_ROLES[t.key]||t.roles).includes(ME.role),shown=ov===true?true:ov===false?false:base;return t.key!=='owner'&&t.key!=='ownerboards'&&t.key!=='actlog'&&t.key!=='traffic'&&shown&&(!t.needsConfid||ME.confidAccess);})();}
+function visibleTabKeys(){return new Set(TABS.filter(tabVisible).filter(t=>!['hubset','ledger','magicinfo','traffic'].includes(t.key)||ME.role==='owner').filter(t=>t.key!=='tools'||typeof toolsAnyVisible!=='function'||toolsAnyVisible(ME.role)).map(t=>t.key));} /* ⚙️ 허브 설정은 원장에게만 — 탭 노출 설정·사람별 예외로 열어 줘도 직원에게 안 보인다 */
 function tabLabel(k){if(k==='tools')return typeof hubText==='function'?hubText('tools.tab','🧰 도구'):'🧰 도구';if(k==='actlog')return typeof hubText==='function'?hubText('actlog.title','👁 사용 기록'):'👁 사용 기록';if(k==='aicost'&&ME.role==='manager')return typeof hubText==='function'?hubText('mkt.title','📣 마케팅비'):'📣 마케팅비';const t=TABS.find(x=>x.key===k);return t?(typeof hubText==='function'?hubText('tab.'+k,t.label):t.label):k;}
-function menuGroupLabel(e){if(e.key==='g-owner'&&ME.role==='manager'&&typeof visibleTabKeys==='function'&&!visibleTabKeys().has('aicost'))return typeof hubText==='function'?hubText('tab.traffic','📡 방문자 관제'):'📡 방문자 관제'; /* 마케팅비가 꺼진 매니저는 관제만 보임 */
-  if(e.key==='g-owner'&&ME.role==='manager')return typeof hubText==='function'?hubText('mkt.title','📣 마케팅비'):'📣 마케팅비';return typeof hubText==='function'?hubText('menu.'+String(e.key).replace(/-/g,'_'),e.label):e.label;}
+function menuGroupLabel(e){if(e.key==='g-owner'&&ME.role==='manager')return typeof hubText==='function'?hubText('mkt.title','📣 마케팅비'):'📣 마케팅비';return typeof hubText==='function'?hubText('menu.'+String(e.key).replace(/-/g,'_'),e.label):e.label;}
 function menuChildKeys(e,vis){return e.children.filter(k=>vis.has(k));}
 function menuEntryVisible(e,vis){return e.kind==='group'?menuChildKeys(e,vis).length>0:vis.has(e.key);}
 function menuEntryOf(k){return MENU.find(e=>e.key===k)||MENU.find(e=>e.children.includes(k))||null;}
@@ -6062,6 +6061,7 @@ function onTrafficSearchInput(v){TRAFFIC_QUERY=String(v||'');if(typeof TRAFFIC_A
 function clearTrafficSearch(){TRAFFIC_QUERY='';TRAFFIC_SERVER_RES=null;++TRAFFIC_SEARCH_SEQ;clearTimeout(TRAFFIC_SEARCH_TIMER);const inp=document.getElementById('trafficSearch');if(inp){inp.value='';inp.focus();}if(typeof TRAFFIC_APPLY_FILTER==='function')TRAFFIC_APPLY_FILTER();}
 /* 서버 전체 검색: 화면이 받은 최근 2,000건·장기 100묶음 밖(최대 1년)까지 Clarity ID·IP·기기·방문자·지역으로 직접 찾는다. 늦게 온 옛 응답은 버림 */
 async function runTrafficServerSearch(){
+  if(!trafficCanView())return;
   clearTimeout(TRAFFIC_SEARCH_TIMER);
   const q=String(TRAFFIC_QUERY||'').trim();
   const seq=++TRAFFIC_SEARCH_SEQ;
@@ -6301,8 +6301,8 @@ function trafficLabelBtn(btn){const d=(btn&&btn.dataset)||{};return setVisitorLa
 function trafficMemoBtn(btn){const d=(btn&&btn.dataset)||{};return editVisitorMemo(d.lblKey||'',d.lblVal||'',d.lblMemo||'');}
 function trafficCopyIpsBtn(btn){const d=(btn&&btn.dataset)||{};return copyFixedSuspectIps(d.ipsCsv||'');}
 function trafficExcludeMyIpBtn(btn){const d=(btn&&btn.dataset)||{};return excludeCurrentClinicIp(d.myIp||'');}
-/* 방문자 관제: 원장·매니저가 봄(원장 12-16). 딱지·메모·병원제외는 둘 다, 영구 차단·차단 해제는 원장만(DB 규칙도 같음) */
-function trafficCanView(){return ['owner','manager'].includes(ME.role);}
+/* 방문자 관제: 원장 전용(매니저 열람·편집 권한 전면 철회 · DB 규칙도 같음) */
+function trafficCanView(){return ME.role==='owner';}
 /* 딱지 목록 전체 조회: 1,000행씩 페이지를 끝까지 읽었을 때만 complete=true. 일부만 받았거나 오류면 차단·딱지 조작을 잠그는 근거가 된다(병원 보호를 확인할 수 없으므로) */
 const TRAFFIC_LABEL_PAGE_SIZE=1000,TRAFFIC_LABEL_MAX_PAGES=20;
 let TRAFFIC_LABELS_LOCKED=false;
@@ -6520,6 +6520,7 @@ async function editVisitorMemo(key,curLabel,curMemo){
   await setVisitorLabel(key,'watch',next.trim(),'');
 }
 function copyFixedSuspectIps(ipsCsv){
+  if(!trafficCanView())return;
   if(!ipsCsv){alert('2일 이상 반복된 고정 의심 IP가 아직 없습니다.');return;}
   const txt=ipsCsv.split(',').filter(Boolean).join('\n');
   navigator.clipboard.writeText(txt).then(()=>alert('2일+ 반복 의심 IP '+txt.split('\n').length+'건을 복사했습니다.\n네이버·구글 광고 제외 IP에 붙여넣기 하세요.')).catch(()=>prompt('아래 IP를 복사하세요:',txt));
@@ -6551,7 +6552,7 @@ async function excludeCurrentClinicIp(myIp){
 }
 async function renderTraffic(m){
   TRAFFIC_APPLY_FILTER=null;
-  if(!trafficCanView()){m.innerHTML='<div class="card"><div class="empty">원장·매니저 전용 화면입니다.</div></div>';return;}
+  if(!trafficCanView()){m.innerHTML='<div class="card"><div class="empty">원장 전용 화면입니다.</div></div>';return;}
   const isOwner=ME.role==='owner';
   const since=new Date(Date.now()-TRAFFIC_DAYS*86400000).toISOString();
   const [evRes,lblRes,myIpData,ltRes]=await Promise.all([
