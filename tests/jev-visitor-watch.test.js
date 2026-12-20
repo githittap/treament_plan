@@ -333,3 +333,138 @@ test('hr.html renderTraffic 연동과 전체 <script> 문법이 깨지지 않는
     new vm.Script(code);
   }
 });
+
+test('Split View 구조와 첫 행 자동 선택(jw-active)을 렌더링한다', () => {
+  const ctx = makeSandbox();
+  const rep = {
+    generated_at: '2026-12-20T23:00:00+09:00',
+    summary: { total_clusters: 2, candidates: 2, immediate_count: 1, digest_count: 1, dropped_count: 0 },
+    items: [
+      { cluster_id: 'ip:49.167.69.87', action: 'daily_digest', ip: '49.167.69.87', ips: ['49.167.69.87'], cities: ['Suwon'], country: 'KR', device_type: 'desktop', isp_type: 'kr_wired_broadband', traffic_source: 'organic', visits_30d: 1, section_count: 2, total_dwell_sec: 674, fits: 0.87, intensity: 1.51, suspect_type: 'organic_competitor_spy', last_seen: '2026-12-20T22:20:00+09:00' },
+      { cluster_id: 'ip:114.29.50.104', action: 'daily_digest', ip: '114.29.50.104', ips: ['114.29.50.104'], cities: ['Tangjin'], country: 'KR', device_type: 'mobile', isp_type: 'kr_mobile_carrier', traffic_source: 'paid_search', visits_30d: 3, section_count: 1, total_dwell_sec: 45, fits: 0.60, intensity: 0.64, last_seen: '2026-12-20T22:38:00+09:00' },
+    ],
+  };
+  const out = ctx.jevWatchPanelHtml({ report: rep, config: ctx.jevWatchConfig({}), isOwner: true });
+  assert.match(out, /id="jevWatchReportCard"/);
+  assert.match(out, /class="jw-split"/);
+  assert.match(out, /id="jevWatchSplitDetail"/);
+  assert.match(out, /class="jw-row jw-active" data-jw-rowkey="ip:114\.29\.50\.104"/);
+});
+
+test('mkFeed 세션·이벤트 연동과 클릭·핵심만 필터가 정상 작동한다', () => {
+  const ctx = makeSandbox();
+  const rep = {
+    generated_at: '2026-12-20T23:00:00+09:00',
+    summary: { total_clusters: 1, candidates: 1, immediate_count: 0, digest_count: 1, dropped_count: 0 },
+    items: [
+      { cluster_id: 'ip:49.167.69.87', action: 'daily_digest', ip: '49.167.69.87', ips: ['49.167.69.87'], cities: ['Suwon'], country: 'KR', device_type: 'desktop', isp_type: 'kr_wired_broadband', traffic_source: 'organic', visits_30d: 1, section_count: 2, total_dwell_sec: 674, fits: 0.87, intensity: 1.51, suspect_type: 'organic_competitor_spy', last_seen: '2026-12-20T22:20:00+09:00' },
+    ],
+  };
+  const mkFeed = {
+    days: 7,
+    fetchedAt: { 7: Date.now() },
+    loadingDays: {},
+    errDays: {},
+    sessionsByDays: {
+      7: [{
+        mk_id: 'e5a8a9e5-1111-2222-3333-444455556666',
+        legacy_vid: 'vid_abc123',
+        fp: '650b16d5abcdef',
+        ip: '49.167.69.87',
+        last_dt: '2026-12-20 22:20:00',
+        consented: 1,
+        events: 70,
+        channel: 'referral',
+        doc_ref: 'https://pcmap.place.naver.com/hospital/156/home',
+        entry_path: '/',
+      }],
+    },
+    evById: {
+      'e5a8a9e5-1111-2222-3333-444455556666': [
+        { ev_dt: '2026-12-20 22:15:38', ev_type: '스크롤흐름', ev_val: '최고 1% · 방향전환 1', path: '/' },
+        { ev_dt: '2026-12-20 22:15:47', ev_type: '마우스 이동', ev_val: '53회 · 2133px', path: '/' },
+        { ev_dt: '2026-12-20 22:15:51', ev_type: 'click', ev_val: '비급여 비용 안내', x: 1078, y: 125, path: '/' },
+        { ev_dt: '2026-12-20 22:15:51', ev_type: '탭이탈', ev_val: '17초', path: '/' },
+        { ev_dt: '2026-12-20 22:15:57', ev_type: 'scroll', ev_val: '25', path: '/price.php' },
+      ],
+    },
+    evBusy: {},
+    selectedRowKey: 'ip:49.167.69.87',
+    selectedMkIdByRow: {},
+    evFilter: 'all',
+  };
+
+  const fullHtml = ctx.jevWatchPanelHtml({ report: rep, config: ctx.jevWatchConfig({}), isOwner: true, mkFeed });
+  assert.match(fullHtml, /pcmap\.place\.naver\.com\/hospital\/156\/home/);
+  assert.match(fullHtml, /🔗 기존ID/);
+  assert.match(fullHtml, /70건/);
+  assert.match(fullHtml, /클릭<\/b> 비급여 비용 안내/);
+  assert.match(fullHtml, /탭이탈<\/b> 17초/);
+  assert.match(fullHtml, /\/price\.php/);
+  assert.match(fullHtml, /스크롤흐름/);
+  assert.match(fullHtml, /마우스 이동/);
+
+  mkFeed.evFilter = 'key';
+  const keyHtml = ctx.jevWatchDetailHtml({ item: rep.items[0], mkFeed, isOwner: true, rowKey: 'ip:49.167.69.87' });
+  assert.doesNotMatch(keyHtml, /스크롤흐름/);
+  assert.doesNotMatch(keyHtml, /마우스 이동/);
+  assert.match(keyHtml, /비급여 비용 안내/);
+  assert.match(keyHtml, /탭이탈/);
+});
+
+test('feed.php 응답의 XSS 페이로드는 완전히 이스케이프된다', () => {
+  const ctx = makeSandbox();
+  const item = { cluster_id: 'ip:1.2.3.4', ip: '1.2.3.4', ips: ['1.2.3.4'], cities: ['Seoul'], country: 'KR' };
+  const mkFeed = {
+    days: 7,
+    fetchedAt: { 7: Date.now() },
+    loadingDays: {},
+    errDays: {},
+    sessionsByDays: {
+      7: [{
+        mk_id: 'sess-xss-1',
+        ip: '1.2.3.4',
+        last_dt: '2026-12-20 22:00:00',
+        events: 1,
+        channel: 'referral',
+        doc_ref: 'https://evil.example/<script>alert(1)</script>',
+        entry_path: '/<img src=x onerror=alert(2)>',
+      }],
+    },
+    evById: {
+      'sess-xss-1': [
+        { ev_dt: '2026-12-20 22:00:01', ev_type: 'click', ev_val: '<script>xss()</script>', path: '/<img src=x onerror=alert(3)>' },
+      ],
+    },
+    evBusy: {},
+    selectedRowKey: 'ip:1.2.3.4',
+    selectedMkIdByRow: {},
+    evFilter: 'all',
+  };
+  const out = ctx.jevWatchDetailHtml({ item, mkFeed, isOwner: true, rowKey: 'ip:1.2.3.4' });
+  assert.doesNotMatch(out, /<script>/);
+  assert.doesNotMatch(out, /<img src=x/);
+  assert.match(out, /&lt;script&gt;xss\(\)&lt;\/script&gt;/);
+});
+
+test('feed.php 매칭 세션이 없으면 30일·90일 확장 조회 버튼과 안내를 표시한다', () => {
+  const ctx = makeSandbox();
+  const item = { cluster_id: 'ip:9.8.7.6', ip: '9.8.7.6', ips: ['9.8.7.6'], cities: ['Asan'], country: 'KR', sections_viewed: ['implant', 'price'] };
+  const mkFeed = {
+    days: 7,
+    fetchedAt: { 7: Date.now() },
+    loadingDays: {},
+    errDays: {},
+    sessionsByDays: { 7: [] },
+    evById: {},
+    evBusy: {},
+    selectedRowKey: 'ip:9.8.7.6',
+    selectedMkIdByRow: {},
+    evFilter: 'all',
+  };
+  const out = ctx.jevWatchDetailHtml({ item, mkFeed, isOwner: true, rowKey: 'ip:9.8.7.6' });
+  assert.match(out, /최근 7일 공식 홈페이지 상세 기록에서 일치하는 세션이 없습니다/);
+  assert.match(out, /🔍 30일 기록에서 더 찾기/);
+  assert.match(out, /🔍 90일 전체 조회/);
+  assert.match(out, /implant · price/);
+});
