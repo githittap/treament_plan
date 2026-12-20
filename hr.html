@@ -7559,7 +7559,7 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap}={}){
     return `<tr>
       <td>${actBadge} ${typeBadge}${seenBadge}<div>${v5Badges} ${lblBadge}</div></td>
       <td><b>${esc(ip||it.cluster_id||'-')}</b>${extraIps}${reentrySub}<div class="sub">${esc(cities||'-')} (${esc(it.country||'-')}) · ${esc(it.device_type||'-')} · ${esc(it.isp_type||'-')} · ${esc(it.traffic_source||'-')}${fp2Tag}</div></td>
-      <td><b>${Number(it.visits_30d||0)}회</b> / ${Number(it.section_count||0)}구역<div class="sub">${Number(it.total_dwell_sec||0)}초 · ${esc(it.service_area_match||'-')}${densitySub}</div></td>
+      <td title="최근 30일 방문 횟수(30분 이상 간격 기준) / 최근 90일 탐색 구역·체류·행동 누적"><b>30일 ${Number(it.visits_30d||0)}회</b> / ${Number(it.section_count||0)}구역<div class="sub">${Number(it.total_dwell_sec||0)}초 · ${esc(it.service_area_match||'-')}${densitySub}</div></td>
       <td>의심 <b>${esc(fitsTxt)}</b> · 심각 <b>${esc(intTxt)}</b><div class="sub">${esc(jevWatchSuspectLabel(it.suspect_type))}</div></td>
       <td style="white-space:nowrap"><div class="chips">${btns.join('')||'<span class="sub">-</span>'}</div></td>
     </tr>`;
@@ -7607,7 +7607,7 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap}={}){
         <button type="button" class="mini${activeSort==='score'?' stamp':''}" onclick="jevWatchSetView(null,'score')">의심 점수순</button>
       </div>`:''}
       ${repRows
-        ?`<div class="tblwrap"><table><thead><tr><th>판정 / 최근 접속</th><th>IP / 지역·기기</th><th>방문·구역</th><th>Jev 점수·유형</th><th>1클릭 조치</th></tr></thead><tbody>${repRows}</tbody></table></div>`
+        ?`<div class="tblwrap"><table><thead><tr><th>판정 / 최근 접속</th><th>IP / 지역·기기</th><th>30일 방문·구역</th><th>Jev 점수·유형</th><th>1클릭 조치</th></tr></thead><tbody>${repRows}</tbody></table></div>`
         :(allItems.length&&effectiveFilter==='24h'
           ?'<div class="empty">최근 24시간 내 신규 의심 방문자가 없습니다. <button type="button" class="mini" style="margin-left:6px" onclick="jevWatchSetView(\'all\',null)">전체(90일) 보기</button></div>'
           :'<div class="empty">아직 저장된 Jev 판정 리포트가 없습니다. 감시 스크립트 실행 후 즉시 보고·21:00 요약 후보가 이곳에 표시됩니다.</div>')}

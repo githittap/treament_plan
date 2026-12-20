@@ -172,6 +172,8 @@ test('리포트 렌더링은 즉시·요약·해외봇 배지와 실시간 딱�
   const labelMap = new Map([['ip:118.42.10.55', { key: 'ip:118.42.10.55', label: 'banned' }]]);
 
   const ownerHtml = ctx.jevWatchPanelHtml({ report: rep, config: ctx.jevWatchConfig({}), isOwner: true, labelMap });
+  assert.match(ownerHtml, /<th>30일 방문·구역<\/th>/);
+  assert.match(ownerHtml, /<b>30일 1회<\/b> \/ 5구역/);
   assert.match(ownerHtml, /🚨 즉시/);
   assert.match(ownerHtml, /🎯 신고·퇴사자/);
   assert.match(ownerHtml, /🎥 영상 바로 보기/);
