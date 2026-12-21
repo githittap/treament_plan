@@ -103,3 +103,35 @@ test('부재중 배너는 #app 2열 격자 본문 칸을 빼앗지 않고 pollIn
   assert.equal(ok.updated?.fromPoll,true);
   assert.equal(ok.updated?.rows?.length,1);
 });
+
+test('사이드바 문의함 아이콘 옆 부재중 건수 배지는 빨간 강조 스타일을 쓰고 refreshBadges·updateInboxGlobalMissedBanner에서 유지·갱신된다',()=>{
+  assert.match(html,/button\[data-hub2-tab="inbox"\] \.hub2-count\{background:#d93832;color:#fff;font-weight:700;/);
+  assert.match(html,/previousInboxBadge=BADGE\.inbox;/);
+  assert.match(html,/if\(previousInboxBadge\)BADGE\.inbox=previousInboxBadge;/);
+  assert.match(html,/await refreshBadges\(\);\r?\n\s*if\(typeof pollInboxMissedUrgent==='function'\)pollInboxMissedUrgent\(\);/);
+  assert.match(html,/await inboxLoad\(\);if\(typeof pollInboxMissedUrgent==='function'\)pollInboxMissedUrgent\(\);/);
+  const updateFn=html.match(/function updateInboxGlobalMissedBanner\(rows,fromPoll\)\{[\s\S]*?\n/)?.[0];
+  assert.ok(updateFn);
+  let navCalls=0,bannerUrgent=null;
+  const c={
+    BADGE:{},
+    INBOX_MISSED_LAST_ROWS:[],
+    INBOX_MISSED_ALERTED_IDS:new Set(),
+    inboxMissedCallRows:rows=>(rows||[]).filter(r=>r&&r.status==='new'&&r.missed),
+    renderInboxGlobalMissedBanner:u=>{bannerUrgent=u;},
+    renderNav:()=>{navCalls++;},
+    playInboxMissedChime:()=>{}
+  };
+  vm.createContext(c);
+  vm.runInContext(updateFn,c);
+  c.updateInboxGlobalMissedBanner([{id:'a',status:'new',missed:true},{id:'b',status:'new',missed:true}],true);
+  assert.equal(c.BADGE.inbox,2);
+  assert.equal(navCalls,1);
+  assert.equal(bannerUrgent.length,2);
+  c.updateInboxGlobalMissedBanner([{id:'a',status:'new',missed:true},{id:'b',status:'new',missed:true}],true);
+  assert.equal(navCalls,1,'건수가 같으면 불필요한 renderNav 호출 없음');
+  c.updateInboxGlobalMissedBanner([],true);
+  assert.equal(c.BADGE.inbox,0);
+  assert.equal(navCalls,2);
+  assert.equal(bannerUrgent.length,0);
+});

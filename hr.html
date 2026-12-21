@@ -152,7 +152,7 @@ tr.new td{background:var(--mint-dk)}
 .contract-alert.expired,.contract-alert.urgent{border-left-color:var(--red)}
 .contract-alert.review,.contract-alert.warning{border-left-color:var(--gold)}
 .contract-alert.upcoming{border-left-color:var(--blue)}
-.inbox-missed-urgent{background:linear-gradient(90deg,#4d1313,#691b1b);border:2px solid #ff5a52;border-radius:10px;padding:12px 14px;margin:0 0 10px;color:#fff;box-shadow:0 0 0 3px rgba(255,90,82,.25);animation:inboxPulse 1.6s ease-in-out infinite}.inbox-missed-urgent-sub{font-size:12.5px;color:#ffd6d4;margin-top:3px}.inbox-missed-row td,.inbox-mobile-card.inbox-missed-row{background:rgba(255,90,82,.14)!important;border-color:rgba(255,90,82,.55)!important}#inboxGlobalMissedBanner:empty{display:none}#inboxGlobalMissedBanner:not(:empty){grid-column:1/-1;box-sizing:border-box;width:100%;max-width:1080px;margin:10px auto 0;padding:0 16px}@media screen and (min-width:900px){body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > header{grid-row:1;grid-column:1/-1}body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > #inboxGlobalMissedBanner:not(:empty){grid-row:2;grid-column:1/-1}body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > .hub2-sidebar{grid-column:1}body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > #main{grid-column:2}}@keyframes inboxPulse{0%,100%{box-shadow:0 0 0 3px rgba(255,90,82,.25)}50%{box-shadow:0 0 0 6px rgba(255,90,82,.45)}}
+.inbox-missed-urgent{background:linear-gradient(90deg,#4d1313,#691b1b);border:2px solid #ff5a52;border-radius:10px;padding:12px 14px;margin:0 0 10px;color:#fff;box-shadow:0 0 0 3px rgba(255,90,82,.25);animation:inboxPulse 1.6s ease-in-out infinite}.inbox-missed-urgent-sub{font-size:12.5px;color:#ffd6d4;margin-top:3px}.inbox-missed-row td,.inbox-mobile-card.inbox-missed-row{background:rgba(255,90,82,.14)!important;border-color:rgba(255,90,82,.55)!important}#inboxGlobalMissedBanner:empty{display:none}#inboxGlobalMissedBanner:not(:empty){grid-column:1/-1;box-sizing:border-box;width:100%;max-width:1080px;margin:10px auto 0;padding:0 16px}body.hub2 :is(.hub2-sidebar,.hub2-bottom-tabs) button[data-hub2-tab="inbox"] .hub2-count{background:#d93832;color:#fff;font-weight:700;box-shadow:0 0 0 2px rgba(255,90,82,.35)}@media screen and (min-width:900px){body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > header{grid-row:1;grid-column:1/-1}body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > #inboxGlobalMissedBanner:not(:empty){grid-row:2;grid-column:1/-1}body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > .hub2-sidebar{grid-column:1}body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > #main{grid-column:2}}@keyframes inboxPulse{0%,100%{box-shadow:0 0 0 3px rgba(255,90,82,.25)}50%{box-shadow:0 0 0 6px rgba(255,90,82,.45)}}
 .contract-day-check{display:flex;align-items:center;gap:4px;min-height:30px;padding:4px 3px;border:1px solid transparent;border-radius:6px;cursor:pointer;position:relative;z-index:1;font-size:12px;white-space:nowrap;color:var(--ink)!important}
 .contract-day-check:hover{background:var(--panel);border-color:var(--line)}
 .contract-day-check input[type=checkbox]{width:16px;height:16px;min-width:16px;margin:0;padding:0;cursor:pointer;accent-color:var(--mint)}
@@ -1102,9 +1102,10 @@ async function loadSchedulePeople(){
   return SCHEDULE_PEOPLE;
 }
 async function refreshBadges(propagateAttendanceError=false){
-  const previousAttBadge=BADGE.att;
+  const previousAttBadge=BADGE.att,previousInboxBadge=BADGE.inbox;
   let attendanceError=null;
   BADGE=ME.role==='owner'?{}:{att:previousAttBadge};
+  if(previousInboxBadge)BADGE.inbox=previousInboxBadge;
   // 내 미읽음 공지
   const {data:nt}=await sb.from('notices').select('id');
   const {data:rd}=await sb.from('notice_reads').select('notice_id').eq('user_id',ME.id);
@@ -5165,7 +5166,7 @@ async function inboxMarkHandled(messages,memo,msgEl){
     INBOX_HANDLING_OPEN=null;
     const sel=INBOX_SELECTED,fromDetail=!!(sel&&Array.isArray(sel.ids)&&sel.ids.some(id=>ids.includes(id)));
     if(fromDetail){INBOX_SELECTED=null;const detail=main.isConnected!==false&&$('#inboxDetail');if(detail)detail.innerHTML=esc(memoFail||inboxT('inbox.m_handled','처리됨으로 저장했습니다.'));}
-    if(main.isConnected!==false){await inboxLoad();if(gen===INBOX_DETAIL_GENERATION&&fromDetail)inboxBackToList();}
+    if(main.isConnected!==false){await inboxLoad();if(typeof pollInboxMissedUrgent==='function')pollInboxMissedUrgent();if(gen===INBOX_DETAIL_GENERATION&&fromDetail)inboxBackToList();}
     return true;
   }finally{INBOX_HANDLE_BUSY=false;}
 } /* 「✅ 처리」: ①처리 대상 줄을 모두 처리됨으로(실패하면 아무것도 안 바뀜) ②담당은 DB의 지금 값이 비어 있는 줄만 지금 사람으로(그 사이 배정된 담당은 그대로) ③메모가 있으면 마지막에 답변 기록 — 상태가 바뀐 뒤에만 메모가 한 번 들어가므로 중복되지 않음. 처리한 사람·시각은 DB 트리거가 기록 */
@@ -9443,6 +9444,7 @@ async function onAuthed(session){
       $('#meName').textContent=ME.name;$('#meRole').textContent=ME.role;
       applyInboxFirst();applyTabFromUrl();
       renderNav();await render();await refreshBadges();
+      if(typeof pollInboxMissedUrgent==='function')pollInboxMissedUrgent();
       if(typeof maybeShowHolidayGbpNotice==='function')maybeShowHolidayGbpNotice(); /* 휴진·단축 진료 안내 창(N일 전부터 · 전 직원 · 기다리지 않음) */
       if(typeof maybeShowHolidayGbpReminder==='function')maybeShowHolidayGbpReminder(); /* 월말 휴진·단축 입력 알림(안내 창 뒤 · 기다리지 않음) */
       if(typeof holidayGbpOpenFromUrl==='function')holidayGbpOpenFromUrl(); /* ?open=hgbp → 휴진·단축 창의 구글 반영 기록 바로 열기 */
@@ -9585,14 +9587,14 @@ try{INBOX_MISSED_MUTED=localStorage.getItem('jp_inbox_missed_muted')==='1';}catc
 function playInboxMissedChime(){if(INBOX_MISSED_MUTED)return;try{const AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;const ctx=new AC();[0,0.22,0.44].forEach((offset,i)=>{const osc=ctx.createOscillator(),gain=ctx.createGain();osc.type='triangle';osc.frequency.value=i===2?988:880;gain.gain.setValueAtTime(0.001,ctx.currentTime+offset);gain.gain.exponentialRampToValueAtTime(0.18,ctx.currentTime+offset+0.02);gain.gain.exponentialRampToValueAtTime(0.001,ctx.currentTime+offset+0.18);osc.connect(gain);gain.connect(ctx.destination);osc.start(ctx.currentTime+offset);osc.stop(ctx.currentTime+offset+0.2);});setTimeout(()=>{try{ctx.close();}catch(_){}},900);}catch(_){}}
 function toggleInboxMissedMute(){INBOX_MISSED_MUTED=!INBOX_MISSED_MUTED;try{localStorage.setItem('jp_inbox_missed_muted',INBOX_MISSED_MUTED?'1':'0');}catch(_){}if(!INBOX_MISSED_MUTED&&INBOX_MISSED_LAST_ROWS.length)playInboxMissedChime();if(typeof inboxRenderList==='function'&&$('#inboxList'))inboxRenderList(INBOX_LAST_ROWS);renderInboxGlobalMissedBanner(INBOX_MISSED_LAST_ROWS);}
 function renderInboxGlobalMissedBanner(urgent){const host=$('#inboxGlobalMissedBanner');if(!host)return;if(!urgent||!urgent.length){host.innerHTML='';return;}host.innerHTML=inboxUrgentMissedBannerHtml(urgent);host.querySelectorAll('[data-inbox-ids]').forEach(btn=>btn.addEventListener('click',async()=>{const id=btn.dataset.inboxIds;if(TAB!=='inbox'){TAB='inbox';renderNav();await render();}await inboxSelect([id]);}));host.querySelectorAll('[data-missed-mute]').forEach(btn=>btn.addEventListener('click',()=>toggleInboxMissedMute()));}
-function updateInboxGlobalMissedBanner(rows,fromPoll){const urgent=inboxMissedCallRows(rows);INBOX_MISSED_LAST_ROWS=urgent;const hasNew=urgent.some(r=>!INBOX_MISSED_ALERTED_IDS.has(r.id));urgent.forEach(r=>INBOX_MISSED_ALERTED_IDS.add(r.id));if(fromPoll||urgent.length)renderInboxGlobalMissedBanner(urgent);if(hasNew)playInboxMissedChime();}
+function updateInboxGlobalMissedBanner(rows,fromPoll){const urgent=inboxMissedCallRows(rows);INBOX_MISSED_LAST_ROWS=urgent;const hasNew=urgent.some(r=>!INBOX_MISSED_ALERTED_IDS.has(r.id));urgent.forEach(r=>INBOX_MISSED_ALERTED_IDS.add(r.id));if(fromPoll||urgent.length){renderInboxGlobalMissedBanner(urgent);if(typeof BADGE!=='undefined'){const prev=BADGE.inbox||0,next=urgent.length||0;BADGE.inbox=next;if(prev!==next&&typeof renderNav==='function')renderNav();}}if(hasNew)playInboxMissedChime();}
 async function pollInboxMissedUrgent(){try{if(typeof sb==='undefined'||!sb||typeof ME==='undefined'||!ME||!ME.id||ME.approved!==true||!canViewInbox())return;if(!sb.auth||typeof sb.auth.getSession!=='function')return;const {data:sessionData,error:sessionError}=await sb.auth.getSession();if(sessionError||!sessionData?.session?.access_token)return;const {data,error}=await sb.from('consultation_inbox').select('id,source,received_at,sender_name,contact,subject,message,status').eq('status','new').order('received_at',{ascending:false}).limit(30);if(error)return;updateInboxGlobalMissedBanner(data||[],true);}catch(_){}}
 boot();
 setInterval(loadSteps,1500);
 setInterval(pollInboxMissedUrgent,30000);
 setTimeout(pollInboxMissedUrgent,4000);
 </script>
-<script src="ai-assistants.js?v=2026101110"></script>
+<script src="ai-assistants.js?v=2026122101"></script>
 <script>/* 새 버전 알림(원장 12-16): 허브를 켜 둔 채 쓰는 직원 화면이 옛 판에 머물지 않게, 5분마다·화면으로 돌아올 때 hr.html 판 표시(ETag·Last-Modified)를 비교해 바뀌면 새로고침 띠를 띄움. 입력 중 글이 날아가지 않게 자동 새로고침은 하지 않음 */
 (function(){var base=null,shown=false;function sig(){return fetch(location.pathname,{method:'HEAD',cache:'no-store'}).then(function(r){return r.ok?(r.headers.get('etag')||r.headers.get('last-modified')||''):'';}).catch(function(){return '';});}
 function t(k,d){return typeof hubText==='function'?hubText(k,d):d;}

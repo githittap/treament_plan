@@ -481,7 +481,7 @@ let AI_ACTIVE_ASSISTANT=null,AI_MESSAGES=[],AI_SENDING=false,AI_CONV=0,AI_REQ=0,
 let AI_ASSISTANT_EDIT_GENERATION=0,AI_MODEL_EDIT_GENERATION=0;
 let AI_ADMIN_ASSISTANTS=[],AI_ADMIN_MODELS=[],AI_PROVIDER_ROWS=[],AI_PROVIDER_KEYS=null,AI_EDIT_ASSISTANT=null,AI_EDIT_ERRORS=[],AI_MODEL_EDIT=null;
 let AI_USAGE_ROWS=[],AI_NOTICE='',AI_HELP_OPEN=false;
-let AI_TRANSCRIPTS=[],AI_TRANSCRIPT_OFFSET=0;
+let AI_TRANSCRIPTS=[],AI_TRANSCRIPT_OFFSET=0,AI_PENDING_EDIT_ID=null;
 
 function aiNoticeHtml(){
   const n=AI_NOTICE;AI_NOTICE='';
@@ -509,6 +509,7 @@ function ensureStyle(){
     '.ai-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;min-height:96px;width:100%}'+
     '.ai-card:hover{border-color:var(--mint)}'+
     '.ai-card.off{opacity:.55;cursor:not-allowed}'+
+    '.ai-card-add{border-style:dashed;border-color:var(--mint);justify-content:center;align-items:center;text-align:center;color:var(--mint)}'+
     '.ai-card-icon{font-size:22px}'+
     '.ai-card-name{font-weight:700}'+
     '.ai-card-desc{font-size:12px;color:var(--gray)}'+
@@ -551,7 +552,7 @@ function resetAiState(){
   AI_ASSISTANT_EDIT_GENERATION++;AI_MODEL_EDIT_GENERATION++;
   AI_CONV++;AI_REQ++;
   AI_ACTIVE_ASSISTANT=null;AI_MESSAGES=[];AI_SENDING=false;AI_IMAGES=[];AI_SUBTAB='chat';
-  aiTextSetOverrides([]);AI_ASSISTANTS=[];AI_ERROR='';AI_ADMIN_ASSISTANTS=[];AI_ADMIN_MODELS=[];AI_EDIT_ASSISTANT=null;AI_EDIT_ERRORS=[];AI_MODEL_EDIT=null;AI_USAGE_ROWS=[];AI_NOTICE='';
+  aiTextSetOverrides([]);AI_ASSISTANTS=[];AI_ERROR='';AI_ADMIN_ASSISTANTS=[];AI_ADMIN_MODELS=[];AI_EDIT_ASSISTANT=null;AI_EDIT_ERRORS=[];AI_MODEL_EDIT=null;AI_USAGE_ROWS=[];AI_NOTICE='';AI_PENDING_EDIT_ID=null;
 }
 
 // 직원용 RPC를 다시 읽어 카드 목록(ready 등)을 최신으로 맞춘다.
@@ -666,10 +667,12 @@ function renderChatSection(root){
     return;
   }
   if(AI_ACTIVE_ASSISTANT){renderChatPanel(root);return;}
-  if(!AI_ASSISTANTS.length){
+  const isOwner=ME.role==='owner';
+  if(!AI_ASSISTANTS.length&&!isOwner){
     root.innerHTML='<div class="card"><div class="empty">'+escAi(aiUiText('empty_cards'))+'</div></div>';
     return;
   }
+  const addCard=isOwner?'<button class="ai-card ai-card-add" data-ai-quick-new><div class="ai-card-icon">➕</div><div class="ai-card-name">새 도우미 추가</div><div class="ai-card-desc">나만의 프롬프트로 AI 도우미 만들기</div></button>':'';
   root.innerHTML='<div class="card"><h2>🤖 AI 도우미</h2><div class="ai-cards">'+
     AI_ASSISTANTS.map(function(a){
       return '<button class="ai-card'+(a.ready?'':' off')+'" data-ai-open="'+a.id+'" '+(a.ready?'':'disabled')+'>'+
@@ -678,10 +681,12 @@ function renderChatSection(root){
         '<div class="ai-card-desc">'+escAi(a.description||'')+'</div>'+
         (a.ready?'':'<div class="ai-card-badge">'+escAi(aiUiText('card_not_ready'))+'</div>')+
         '</button>';
-    }).join('')+'</div></div>';
+    }).join('')+addCard+'</div></div>';
   Array.prototype.forEach.call(root.querySelectorAll('[data-ai-open]'),function(btn){
     btn.addEventListener('click',function(){openAiChat(btn.getAttribute('data-ai-open'));});
   });
+  const quickNew=root.querySelector('[data-ai-quick-new]');
+  if(quickNew)quickNew.addEventListener('click',function(){AI_PENDING_EDIT_ID='__new__';AI_SUBTAB='manage';renderShell();});
 }
 
 // 대화가 바뀔 때마다(열기·새 대화·목록으로) 대화 번호를 올려 이전 대화의 늦은 응답이 섞이지 않게 한다.
@@ -709,14 +714,15 @@ function aiMessageHtml(msg,idx){
 }
 function renderChatPanel(root){
   if(!root||root.isConnected===false)return;
- const a=AI_ACTIVE_ASSISTANT,tooLong=aiConversationTooLong(aiHistoryForRequest(AI_MESSAGES));
- root.innerHTML='<div class="card ai-chat-card"><div class="rowflex" style="justify-content:space-between;align-items:center"><h2>'+escAi(a.icon||'\uD83E\uDD16')+' '+escAi(a.name)+'</h2><div class="rowflex"><button class="mini'+(tooLong?' stamp':'')+'" data-ai-new>\uC0C8 \uB300\uD654</button><button class="mini" data-ai-back>\u2190 \uBAA9\uB85D</button></div></div><div class="sub">'+escAi(a.description||'')+'</div>'+
+ const a=AI_ACTIVE_ASSISTANT,tooLong=aiConversationTooLong(aiHistoryForRequest(AI_MESSAGES)),editBtn=ME.role==='owner'?'<button class="mini" data-ai-quick-edit>⚙️ 프롬프트 수정</button>':'';
+ root.innerHTML='<div class="card ai-chat-card"><div class="rowflex" style="justify-content:space-between;align-items:center"><h2>'+escAi(a.icon||'\uD83E\uDD16')+' '+escAi(a.name)+'</h2><div class="rowflex">'+editBtn+'<button class="mini'+(tooLong?' stamp':'')+'" data-ai-new>\uC0C8 \uB300\uD654</button><button class="mini" data-ai-back>\u2190 \uBAA9\uB85D</button></div></div><div class="sub">'+escAi(a.description||'')+'</div>'+
  (tooLong?'<div class="hint" role="alert">'+escAi(aiUiText('too_long'))+'</div>':'')+
  '<div class="ai-msgs" id="aiMsgs">'+(AI_MESSAGES.length?AI_MESSAGES.map(aiMessageHtml).join(''):'<div class="empty">'+escAi(aiUiText('chat_empty'))+'</div>')+'</div>'+
  (!AI_MESSAGES.length&&Array.isArray(a.starters)&&a.starters.length?'<div class="rowflex">'+a.starters.slice(0,4).map((v,i)=>'<button class="mini" data-ai-starter="'+i+'">'+escAi(v)+'</button>').join('')+'</div>':'')+
  '<label class="mini" for="aiPhotos">📎 \uC0AC\uC9C4 (\uCD5C\uB300 4\uC7A5)</label><input id="aiPhotos" type="file" accept="image/jpeg,image/png,image/webp" multiple>'+(aiPhotoNotice(a)?'<div class="sub" id="aiPhotoNotice" role="note">'+escAi(aiPhotoNotice(a))+'</div>':'')+'<div class="sub" id="aiPhotoStatus"></div>'+
  (AI_SENDING?'<div class="sub">'+escAi(aiUiText('thinking'))+'</div>':'')+'<textarea id="aiInput" placeholder="\uBA54\uC2DC\uC9C0\uB97C \uC785\uB825\uD558\uC138\uC694(Ctrl+Enter\uB85C \uBCF4\uB0B4\uAE30)"></textarea><div class="rowflex" style="justify-content:flex-end"><button class="mini stamp" id="aiSendBtn"'+((AI_SENDING||tooLong)?' disabled':'')+'>\uBCF4\uB0B4\uAE30</button></div><div class="hint" id="aiChatErr"></div></div>';
  root.querySelector('[data-ai-back]').addEventListener('click',closeAiChat);root.querySelector('[data-ai-new]').addEventListener('click',function(){startFreshConversation();renderActiveSection();});
+ const quickEdit=root.querySelector('[data-ai-quick-edit]');if(quickEdit)quickEdit.addEventListener('click',function(){AI_PENDING_EDIT_ID=a.id;AI_ACTIVE_ASSISTANT=null;AI_SUBTAB='manage';renderShell();});
  const input=root.querySelector('#aiInput');input.addEventListener('keydown',function(e){if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();sendAiMessage();}});
  root.querySelector('#aiPhotos').addEventListener('change',async function(e){AI_IMAGES=[];for(const file of Array.from(e.target.files||[]).slice(0,4)){if(['image/jpeg','image/png','image/webp'].includes(file.type)){try{AI_IMAGES.push(await aiCompressImage(file));}catch(_){}}}root.querySelector('#aiPhotoStatus').textContent=AI_IMAGES.length?AI_IMAGES.length+' \uC120\uD0DD \uC644\uB8CC':'';});
  root.querySelectorAll('[data-ai-starter]').forEach(b=>b.addEventListener('click',()=>{input.value=(a.starters||[])[Number(b.getAttribute('data-ai-starter'))]||'';input.focus();}));root.querySelector('#aiSendBtn').addEventListener('click',sendAiMessage);
@@ -792,7 +798,17 @@ async function renderManageSection(root){
     root.innerHTML='<div class="card"><div class="empty">불러오지 못했습니다: '+escAi((e&&e.message)||'')+'</div></div>';
     return;
   }
+  let scrollToForm=false;
+  if(AI_PENDING_EDIT_ID){
+    const targetId=AI_PENDING_EDIT_ID;
+    AI_PENDING_EDIT_ID=null;
+    AI_EDIT_ERRORS=[];
+    if(targetId==='__new__'){AI_EDIT_ASSISTANT=blankAssistant();}
+    else{const found=AI_ADMIN_ASSISTANTS.find(function(x){return x.id===targetId;});AI_EDIT_ASSISTANT=found?Object.assign({},found):blankAssistant();}
+    scrollToForm=true;
+  }
   drawManageSection(root);
+  if(scrollToForm){const wrap=root.querySelector('#aiAssistantFormWrap');if(wrap&&typeof wrap.scrollIntoView==='function')wrap.scrollIntoView({behavior:'smooth',block:'start'});}
 }
 
 function drawManageSection(root){

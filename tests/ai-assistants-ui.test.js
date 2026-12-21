@@ -445,7 +445,7 @@ test('v2 화면 글: 영어 안내가 없고 한국어 라벨이며, 파일 맨 
   assert.match(js,/🔎 웹검색/);
   assert.match(js,/💬 대화 시작 문장/);
   assert.notEqual(fs.readFileSync(path.join(root,'ai-assistants.js'))[0],0xEF,'맨 앞 BOM 없음');
-  assert.match(read('hr.html'),/<script src="ai-assistants\.js\?v=2026101110"><\/script>/);
+  assert.match(read('hr.html'),/<script src="ai-assistants\.js\?v=2026122101"><\/script>/);
   assert.doesNotMatch(read('hr.html'),/ai-assistants\.js\?v=20260929/);
   assert.match(js,/data-ai-toggle-images/,'모델마다 사진 읽기 켜고 끄기');
   assert.match(js,/action:'provider_status'/,'회사 목록이 서버에 열쇠 등록 여부를 물음');
@@ -467,4 +467,20 @@ test('화면 시험: 카드 목록에 시작 문장·사진 읽기 칸이 있으
   await t.click('[ai-open]=B');
   assert.doesNotMatch(t.section.innerHTML,/data-ai-starter=/);
   assert.doesNotMatch(t.section.innerHTML,/aiPhotoNotice/,'사진 읽는 모델이면 안내 없음');
+});
+
+test('원장 화면에만 새 도우미 추가 카드와 채팅창 프롬프트 수정 버튼이 노출된다',async()=>{
+  const staff=harness({assistants:[{id:'A',name:'도우미A',icon:'A',description:'',ready:true,sort_order:1,starters:[],web_search:false}]});
+  await staff.render({id:'u1',role:'staff'});
+  assert.doesNotMatch(staff.section.innerHTML,/data-ai-quick-new/);
+  await staff.click('[ai-open]=A');
+  assert.doesNotMatch(staff.section.innerHTML,/data-ai-quick-edit/);
+
+  const owner=harness({assistants:[{id:'A',name:'도우미A',icon:'A',description:'',ready:true,sort_order:1,starters:[],web_search:false}]});
+  await owner.render({id:'o1',role:'owner'});
+  assert.match(owner.section.innerHTML,/data-ai-quick-new/);
+  assert.match(owner.section.innerHTML,/새 도우미 추가/);
+  await owner.click('[ai-open]=A');
+  assert.match(owner.section.innerHTML,/data-ai-quick-edit/);
+  assert.match(owner.section.innerHTML,/프롬프트 수정/);
 });
