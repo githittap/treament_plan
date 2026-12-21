@@ -71,3 +71,35 @@ test('부재중 회신 요청 미처리 문의는 긴급 경고 배너·행 강�
   assert.match(html,/playInboxMissedChime/);
   assert.match(html,/setInterval\(pollInboxMissedUrgent,30000\)/);
 });
+
+test('부재중 배너는 #app 2열 격자 본문 칸을 빼앗지 않고 pollInboxMissedUrgent는 비로그인·미승인·세션없음에서 조회하지 않는다',async()=>{
+  assert.match(html,/#inboxGlobalMissedBanner:empty\{display:none\}/);
+  assert.match(html,/#inboxGlobalMissedBanner:not\(:empty\)\{grid-column:1\/-1;/);
+  assert.match(html,/body\.hub2 #app:not\(:has\(> #main\[data-hub2-treatment\]\)\) > #inboxGlobalMissedBanner:not\(:empty\)\{grid-row:2;grid-column:1\/-1\}/);
+  assert.match(html,/body\.hub2 #app:not\(:has\(> #main\[data-hub2-treatment\]\)\) > \.hub2-sidebar\{grid-column:1\}/);
+  assert.match(html,/body\.hub2 #app:not\(:has\(> #main\[data-hub2-treatment\]\)\) > #main\{grid-column:2\}/);
+  const pollFn=html.match(/async function pollInboxMissedUrgent\(\)\{[\s\S]*?\n/)?.[0];
+  assert.ok(pollFn);
+  const runCase=async({me,session,sessionError=null})=>{
+    let queried=0,updated=null;
+    const chain={select(){return chain;},eq(){return chain;},order(){return chain;},limit:async()=>{queried++;return {data:[{id:'m1',status:'new'}],error:null};}};
+    const c={
+      ME:me,
+      canViewInbox:()=>['staff','manager','chief','owner'].includes(me?.role),
+      sb:{auth:{getSession:async()=>({data:{session},error:sessionError})},from:()=>chain},
+      updateInboxGlobalMissedBanner:(rows,fromPoll)=>{updated={rows,fromPoll};}
+    };
+    vm.createContext(c);
+    vm.runInContext(pollFn,c);
+    await c.pollInboxMissedUrgent();
+    return {queried,updated};
+  };
+  assert.equal((await runCase({me:{id:'',role:'staff',approved:false},session:null})).queried,0);
+  assert.equal((await runCase({me:{id:'u1',role:'staff',approved:false},session:{access_token:'tok'}})).queried,0);
+  assert.equal((await runCase({me:{id:'u1',role:'staff',approved:true},session:null})).queried,0);
+  assert.equal((await runCase({me:{id:'u1',role:'staff',approved:true},session:{access_token:'tok'},sessionError:new Error('expired')})).queried,0);
+  const ok=await runCase({me:{id:'u1',role:'staff',approved:true},session:{access_token:'tok'}});
+  assert.equal(ok.queried,1);
+  assert.equal(ok.updated?.fromPoll,true);
+  assert.equal(ok.updated?.rows?.length,1);
+});
