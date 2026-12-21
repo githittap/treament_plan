@@ -47,3 +47,27 @@ test('kbook 카카오 예약은 분리되고 합성 카드에서 일정·상품�
 
 
 test('예약 전용 필터는 모바일 2열로 배치되어 가로로 넘치지 않는다',()=>{assert.match(html,/id="inboxFilterRow" class="rowflex inbox-filter-row"/);assert.match(html,/\.inbox-filter-row\{display:grid;grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);assert.match(html,/\.inbox-filter-row #inboxReservationFilter\{grid-column:1\/-1\}/);assert.match(html,/\.inbox-mobile-card \.inbox-booking-line\{align-items:flex-start;flex-direction:column\}/);assert.match(html,/if\(INBOX_ONLY_RESERVATIONS\)q=q\.eq\('source','kakao'\)\.like\('external_event_id','kbook-%'\)/);});
+
+test('부재중 회신 요청 미처리 문의는 긴급 경고 배너·행 강조·알림음 토글을 렌더링하고 처리 후 사라진다',()=>{
+  const block=html.match(/\/\* consultation-inbox:test-start \*\/[\s\S]*?\/\* consultation-inbox:test-end \*\//)?.[0];
+  assert.ok(block);
+  const c={esc:v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),hubFmtWhen:()=> '12/21 16:00',INBOX_MISSED_MUTED:false};
+  vm.createContext(c);
+  vm.runInContext(block+';this.h={inboxIsMissedCall,inboxMissedCallRows,inboxUrgentMissedBannerHtml};',c);
+  const missedNew={id:'m1',source:'homepage',received_at:'2026-12-21T07:00:00Z',sender_name:'홍길동',contact:'01012345678',subject:'📞 [전화 부재중 회신 요청] 임플란트',message:'채널: missed_call_callback | 관심진료: 임플란트',status:'new'};
+  const missedClosed={...missedNew,id:'m2',status:'closed'};
+  const normalNew={id:'n1',source:'homepage',received_at:'2026-12-21T07:01:00Z',sender_name:'김철수',contact:'01099998888',subject:'[연말 이벤트] 임플란트 프라이빗 상담',message:'채널: consult_form',status:'new'};
+  assert.equal(c.h.inboxIsMissedCall(missedNew),true);
+  assert.equal(c.h.inboxIsMissedCall(normalNew),false);
+  assert.equal(c.h.inboxIsMissedCall({subject:'일반 문의',message:'채널: missed_call_callback | test'}),true);
+  assert.equal(c.h.inboxMissedCallRows([missedNew,missedClosed,normalNew]).length,1);
+  const banner=c.h.inboxUrgentMissedBannerHtml([missedNew,missedClosed,normalNew]);
+  assert.match(banner,/inbox-missed-urgent/);
+  assert.match(banner,/긴급 · 전화 부재중 회신 요청 1건/);
+  assert.match(banner,/href="tel:01012345678"/);
+  assert.match(banner,/data-missed-mute="1"/);
+  assert.equal(c.h.inboxUrgentMissedBannerHtml([missedClosed,normalNew]),'');
+  assert.match(html,/id="inboxGlobalMissedBanner"/);
+  assert.match(html,/playInboxMissedChime/);
+  assert.match(html,/setInterval\(pollInboxMissedUrgent,30000\)/);
+});
