@@ -1,7 +1,7 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const root=path.join(__dirname,'..'),read=p=>fs.readFileSync(path.join(root,p),'utf8'),html=read('hr.html');
 const esc=s=>String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
-function helpers(){const block=html.match(/\/\* ai-usage:test-start \*\/[\s\S]*?\/\* ai-usage:test-end \*\//)?.[0];assert.ok(block,'AI 사용량 순수 helper가 없습니다.');const timeBlock=html.match(/\/\* hub-time:test-start \*\/[\s\S]*?\/\* hub-time:test-end \*\//)?.[0];assert.ok(timeBlock,'허브 시간 표시 공통 함수가 없습니다.');const c={esc};vm.createContext(c);vm.runInContext(timeBlock+'\n'+block+';this.h={aiUsageSummary,aiUsagePanelHtml,aiCostSectionHtml,aiExternalSectionHtml,aiSessionSectionHtml};',c);return c.h;}
+function helpers(){const block=html.match(/\/\* ai-usage:test-start \*\/[\s\S]*?\/\* ai-usage:test-end \*\//)?.[0];assert.ok(block,'AI 사용량 순수 helper가 없습니다.');const timeBlock=html.match(/\/\* hub-time:test-start \*\/[\s\S]*?\/\* hub-time:test-end \*\//)?.[0];assert.ok(timeBlock,'허브 시간 표시 공통 함수가 없습니다.');const c={esc};vm.createContext(c);vm.runInContext(timeBlock+'\n'+block+';this.h={aiUsageSummary,aiUsagePanelHtml,aiCostSectionHtml,aiExternalSectionHtml,aiHiggsfieldCardHtml,aiSessionSectionHtml};',c);return c.h;}
 const won=v=>Math.round(v).toLocaleString('ko-KR');
 const COST={fx:1375.642214,fx_src:'open.er-api.com',generated:'2026-09-22 17:35',total_usd:16074.96,this_month:'2026-09',this_usd:6289.71,
   agents:{kimi:{cumUSD:250.26,months:[{m:'2026-07',usd:134.77},{m:'2026-08',usd:99.08},{m:'2026-09',usd:16.41}],inTok:374575114,outTok:2283194,ok:true},
@@ -99,4 +99,28 @@ test('Edge 외부 AI 스냅샷은 balances를 USD·CNY·숫자만 남기고 다�
   assert.deepEqual(r.value.balances.kimi,{currency:'USD',available:48.36414,voucher:0,cash:-2.5,at:'2026-10-20 00:44'});
   for(const bad of ['9',null,true,undefined,-1,NaN,Infinity,1e10])assert.equal('balances' in validateExternalAi({...b,balances:{kimi:{currency:'USD',available:bad}}}).value,false,'비정상 available: '+String(bad));
   assert.equal('balances' in validateExternalAi({...b,balances:undefined}).value,false,'balances 없으면 필드도 없음');
+});
+test('외부 AI 구역은 힉스필드 크레딧 카드를 잔여·소진율·다음 소멸일·경고 색상으로 그리고 없거나 비정상이면 숨긴다',()=>{
+  const h=helpers(),base={fx:1500,generated:'2026-12-22 18:10',totals:{kimi:{calls:1,ok:1,fail:0,costed_calls:0,krw:0}},days:{}};
+  const hf={credits:6000,cycle_total:6000,plan:'ultra',unit_krw:24.25,last_reset:'2026-12-22',next_reset:'2027-01-21',plan_end:'2027-11-22',source:'live',at:'2026-12-22 18:10'};
+  const out=h.aiExternalSectionHtml({external:{...base,higgsfield:hf},error:''});
+  assert.match(out,/data-ai-higgsfield-card/);
+  assert.match(out,/6,000/);
+  assert.match(out,/2027-01-21/);
+  assert.match(out,/소진 0%/);
+  assert.doesNotMatch(h.aiExternalSectionHtml({external:base,error:''}),/data-ai-higgsfield-card/);
+  assert.equal(h.aiHiggsfieldCardHtml({credits:1500,cycle_total:6000,plan:'ultra',unit_krw:24.25,next_reset:'2027-01-21'},'2027-01-16T03:00:00Z').includes('소멸 5일 전'),true);
+  assert.equal(h.aiHiggsfieldCardHtml({credits:600,cycle_total:6000,plan:'ultra',unit_krw:24.25,next_reset:'2027-01-21'},'2027-01-19T03:00:00Z').includes('소멸 임박'),true);
+  assert.equal(h.aiHiggsfieldCardHtml({credits:300,cycle_total:6000,plan:'ultra',unit_krw:24.25,next_reset:'2027-01-21'},'2027-01-10T03:00:00Z').includes('500 미만'),true);
+});
+test('Edge 외부 AI 스냅샷은 higgsfield를 유한 숫자만 정규화해 남기고 비정상은 제거한다',async()=>{
+  const {validateExternalAi}=await import('../supabase/functions/ai-usage-sync/payload.mjs');
+  const b={fx:1500,generated:'2026-12-22 18:10',days:{},totals:{kimi:{calls:1,ok:1,fail:0,tin:0,tout:0,krw:0,costed_calls:0}},higgsfield:{credits:6000,cycle_total:6000,plan:'ultra',unit_krw:24.25,last_reset:'2026-12-22',next_reset:'2027-01-21',plan_end:'2027-11-22',source:'live',at:'2026-12-22 18:10',extra:'drop'}};
+  const r=validateExternalAi(b);assert.equal(r.ok,true);
+  assert.equal(r.value.higgsfield.credits,6000);
+  assert.equal(r.value.higgsfield.cycle_total,6000);
+  assert.equal('extra' in r.value.higgsfield,false);
+  assert.equal('higgsfield' in validateExternalAi({...b,higgsfield:{credits:-1,cycle_total:6000}}).value,false);
+  assert.equal('higgsfield' in validateExternalAi({...b,higgsfield:{credits:100,cycle_total:0}}).value,false);
+  assert.equal('higgsfield' in validateExternalAi({...b,higgsfield:{credits:'x',cycle_total:6000}}).value,false);
 });

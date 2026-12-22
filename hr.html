@@ -8535,14 +8535,40 @@ function aiExternalMoney(e,day){
   if(!costed)return day?`<span class="sub">${esc(h7T('aiu.ext_uncounted','금액 미집계(0/{calls}건)',{calls:aiExternalCount(calls)}))}</span>`:'<span class="sub">'+esc(h7T('aiu.ext_before','금액 기록 전'))+'</span>';
   return `<b>₩${Math.round(Number(e.krw)||0).toLocaleString('ko-KR')}</b>${costed<calls?` <span class="sub">${esc(h7T('aiu.ext_partial','({costed}/{calls}건 기록)',{costed:aiExternalCount(costed),calls:aiExternalCount(calls)}))}</span>`:''}`;
 }
+function aiHiggsfieldCardHtml(hf,nowIso){
+  if(!hf||typeof hf!=='object')return '';
+  const credits=Number(hf.credits),total=Number(hf.cycle_total);
+  if(!Number.isFinite(credits)||credits<0||!Number.isFinite(total)||total<=0)return '';
+  const used=Math.max(0,total-credits),usedPct=Math.min(100,Math.max(0,Math.round((used/total)*100)));
+  const unitKrw=Number(hf.unit_krw),wonVal=Number.isFinite(unitKrw)&&unitKrw>0?Math.round(credits*unitKrw):0;
+  const nextStr=String(hf.next_reset||'').slice(0,10);
+  let daysLeft=null;
+  if(/^\d{4}-\d{2}-\d{2}$/.test(nextStr)){
+    const ref=nowIso?new Date(nowIso):new Date();
+    const kst=new Date(ref.getTime()+9*3600000);
+    const todayMs=Date.UTC(kst.getUTCFullYear(),kst.getUTCMonth(),kst.getUTCDate());
+    const parts=nextStr.split('-').map(Number);
+    daysLeft=Math.round((Date.UTC(parts[0],parts[1]-1,parts[2])-todayMs)/86400000);
+  }
+  let tone='var(--mint)',badge=h7T('aiu.hf_ok','🟢 정상');
+  if(daysLeft!==null&&daysLeft<=2&&credits>=500){tone='var(--red)';badge=h7T('aiu.hf_d2','🔴 소멸 임박');}
+  else if(daysLeft!==null&&daysLeft<=5&&credits>=1200){tone='var(--gold)';badge=h7T('aiu.hf_d5','🟠 소멸 5일 전');}
+  else if(credits<500){tone='var(--gold)';badge=h7T('aiu.hf_low','🟡 500 미만 · 충전 주의');}
+  const fmt=v=>Math.round(v).toLocaleString('ko-KR');
+  const dText=daysLeft!==null?` (D${daysLeft>=0?'-'+daysLeft:'+'+Math.abs(daysLeft)})`:'';
+  const plan=String(hf.plan||'ultra');
+  return `<div data-ai-higgsfield-card style="margin:10px 0;border:1px solid var(--line);border-left:4px solid ${tone};border-radius:8px;padding:10px 12px"><div class="rowflex" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><b>${esc(h7T('aiu.hf_title','🎬 힉스필드 크레딧 ({plan})',{plan}))}</b><span style="font-size:12px;font-weight:700">${esc(badge)}</span></div><div style="font-size:20px;font-weight:800;color:${tone};margin:4px 0">${esc(fmt(credits))} <span class="sub" style="font-size:13px;font-weight:600">/ ${esc(fmt(total))}</span></div><div style="width:100%;height:8px;background:var(--bg);border:1px solid var(--line);border-radius:999px;overflow:hidden;margin:6px 0"><div style="width:${usedPct}%;height:100%;background:${tone}"></div></div><div class="sub">${esc(h7T('aiu.hf_meta','소진 {pct}% · 잔여 약 ₩{won}',{pct:usedPct,won:fmt(wonVal)}))}${nextStr?` · ${esc(h7T('aiu.hf_reset','다음 소멸 {date}{d}',{date:nextStr,d:dText}))}`:''}${hf.at?` · ${esc(h7T('aiu.hf_at','기준 {at}',{at:hf.at}))}`:''}</div></div>`;
+}
 function aiExternalSectionHtml({external,error,paid,paidMonth}){
   const head='<div data-ai-external-section style="margin-top:22px"><h3>'+esc(h7T('aiu.ext_title','🛰️ 외부 AI(딥시크·스텝5 등)'))+' <span class="sub">'+esc(h7T('aiu.ext_sub','PC에서 부른 횟수 · 정가 환산'))+'</span></h3>';
   if(error)return head+`<div class="empty">${esc(h7T('aiu.ext_err','외부 AI 기록을 불러오지 못했습니다: {detail}',{detail:((error)??'')}))}</div></div>`;
   if(!external||!external.days||typeof external.days!=='object')return head+'<div class="empty">'+esc(h7T('aiu.ext_empty','아직 올라온 외부 AI 기록이 없습니다. PC 집계가 갱신된 뒤 올리면 여기에 보입니다.'))+'</div></div>';
+  const hfCard=aiHiggsfieldCardHtml(external.higgsfield);
   const totals=Object.entries(external.totals||{}).sort((a,b)=>(Number(b[1].calls)||0)-(Number(a[1].calls)||0)||a[0].localeCompare(b[0])),days=Object.entries(external.days).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,h7N('aiu.external_days',14));
   const cards=totals.map(([k,e])=>`<div data-ai-external-ai="${esc(k)}" style="flex:1 1 150px;min-width:140px;border:1px solid var(--line);border-radius:8px;padding:10px 12px"><div style="font-size:13px;color:var(--gray)">${esc(aiExternalLabel(k))}</div><div style="font-size:22px;font-weight:800;color:var(--mint);margin:2px 0">${aiExternalCount(e.calls)}건</div><div class="sub">${esc(h7T('aiu.ext_okfail','성공 {ok} · 실패 {fail}',{ok:aiExternalCount(e.ok),fail:aiExternalCount(e.fail)}))}</div><div style="margin-top:4px">${aiExternalMoney(e)}</div>${paid&&Number(paid[AI_EXTERNAL_PAID_KEYS[k]])>0?`<div style="margin-top:4px" data-ai-external-paid="${esc(k)}"><b>${esc(h7T('aiu.ext_paid','💳 {month} 실제 결제 ₩{won}',{month:paidMonth||'',won:Math.round(Number(paid[AI_EXTERNAL_PAID_KEYS[k]])).toLocaleString('ko-KR')}))}</b></div>`:''}${(()=>{const t=aiExternalBalanceText(external.balances&&external.balances[k],Number(external.fx)||0);return t?`<div style="margin-top:4px" data-ai-external-balance="${esc(k)}">${esc(h7T('aiu.ext_balance','🪙 잔액 {amt}',{amt:t}))}</div>`:'';})()}</div>`).join('');
   const rows=days.map(([day,ais])=>Object.entries(ais||{}).sort((a,b)=>(Number(b[1].calls)||0)-(Number(a[1].calls)||0)||a[0].localeCompare(b[0])).map(([k,e])=>`<tr data-ai-external-day="${esc(day)}" data-ai-external-row="${esc(k)}"><td style="white-space:nowrap">${esc(day)}</td><td>${esc(aiExternalLabel(k))}</td><td style="white-space:nowrap">${aiExternalCount(e.calls)}건</td><td style="white-space:nowrap">${aiExternalCount(e.ok)} / ${aiExternalCount(e.fail)}</td><td style="white-space:nowrap">${aiExternalMoney(e,day)}</td></tr>`).join('')).join('');
   return head+`<div class="hint">${esc(h7T('aiu.ext_basis','기준 {generated} · 환율 US$1 = ₩{fx}(고정) · 누적은 전체 기간, 날짜별 표는 최근 {days}일',{generated:hubFmtDateTime(external.generated),fx:Math.round(Number(external.fx)||0).toLocaleString('ko-KR'),days:h7N('aiu.external_days',14)}))}</div>
+    ${hfCard}
     ${cards?`<div class="rowflex" style="gap:10px;flex-wrap:wrap;margin:10px 0">${cards}</div>`:''}
     ${rows?`<div class="tblwrap"><table><tr><th>${esc(h7T('aiu.ext_th_date','날짜'))}</th><th>${esc(h7T('aiu.ext_th_ai','AI'))}</th><th>${esc(h7T('aiu.ext_th_calls','건수'))}</th><th>${esc(h7T('aiu.ext_th_okfail','성공 / 실패'))}</th><th>${esc(h7T('aiu.ext_th_money','금액'))}</th></tr>${rows}</table></div>`:'<div class="empty">'+esc(h7T('aiu.ext_rows_empty','날짜별 기록이 없습니다.'))+'</div>'}
     <div class="hint">${esc(h7T('aiu.ext_note','금액은 {since}부터 기록합니다(그 전 날짜는 금액 기록 전). 청구액이 아니라 쓴 토큰을 정가로 환산한 값입니다.',{since:AI_EXTERNAL_COST_SINCE}))}</div></div>`;

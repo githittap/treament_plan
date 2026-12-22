@@ -79,10 +79,15 @@ export function validateExternalAi(b){
   }
   const totals=Object.create(null);
   if(plain(b.totals))for(const [k,a] of Object.entries(b.totals).slice(0,MAX_EXT_AIS))if(EXT_AI.test(k)&&plain(a))totals[k]=extEntry(a,false);
-  if(!Object.keys(days).length&&!Object.keys(totals).length)return bad('invalid_external');
+  if(!Object.keys(days).length&&!Object.keys(totals).length&&!(plain(b.higgsfield)&&typeof b.higgsfield.credits==='number'))return bad('invalid_external');
   // 잔액(키미 등): 통화는 USD·CNY만, 금액은 숫자만. cash는 음수(미납)도 허용.
   const balances=Object.create(null);
   if(plain(b.balances))for(const [k,a] of Object.entries(b.balances).slice(0,MAX_EXT_AIS))if(EXT_AI.test(k)&&plain(a)&&(a.currency==='USD'||a.currency==='CNY')&&typeof a.available==='number'&&Number.isFinite(a.available)&&a.available>=0&&a.available<=1e9)balances[k]={currency:a.currency,available:amount(a.available,1e9),voucher:amount(a.voucher,1e9),cash:typeof a.cash==='number'&&Number.isFinite(a.cash)&&Math.abs(a.cash)<=1e9?Math.round(a.cash*1e6)/1e6:0,at:text(a.at,32)};
-  return sized({generated:text(b.generated,32),fx:Math.round(b.fx*1e6)/1e6,days,totals,...(Object.keys(balances).length?{balances}:{})});
+  let higgsfield;
+  if(plain(b.higgsfield)&&typeof b.higgsfield.credits==='number'&&Number.isFinite(b.higgsfield.credits)&&b.higgsfield.credits>=0&&b.higgsfield.credits<=1e9&&typeof b.higgsfield.cycle_total==='number'&&Number.isFinite(b.higgsfield.cycle_total)&&b.higgsfield.cycle_total>0&&b.higgsfield.cycle_total<=1e9){
+    const h=b.higgsfield;
+    higgsfield={credits:amount(h.credits,1e9),cycle_total:amount(h.cycle_total,1e9),plan:text(h.plan,24),unit_krw:typeof h.unit_krw==='number'&&Number.isFinite(h.unit_krw)&&h.unit_krw>=0&&h.unit_krw<=1e6?Math.round(h.unit_krw*100)/100:0,last_reset:text(h.last_reset,32),next_reset:text(h.next_reset,32),plan_end:text(h.plan_end,32),source:text(h.source,24),at:text(h.at,32)};
+  }
+  return sized({generated:text(b.generated,32),fx:Math.round(b.fx*1e6)/1e6,days,totals,...(Object.keys(balances).length?{balances}:{}),...(higgsfield?{higgsfield}:{})});
 }
 export function sameHex(a,b){a=String(a||'').toLowerCase();b=String(b||'').toLowerCase();if(!a||a.length!==b.length||!HEX.test(a)||!HEX.test(b))return false;let diff=0;for(let i=0;i<a.length;i++)diff|=a.charCodeAt(i)^b.charCodeAt(i);return diff===0;}
