@@ -506,12 +506,13 @@ function ensureStyle(){
     '.ai-subnav{margin-bottom:10px}'+
     '.ai-subnav .mini.on{background:var(--mint-dk);border-color:var(--mint);color:var(--mint)}'+
     '.ai-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}'+
-    '.ai-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px;min-height:96px;width:100%}'+
+    '.ai-card{display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:12px;min-height:96px;width:100%}'+
     '.ai-card:hover{border-color:var(--mint)}'+
     '.ai-card.off{opacity:.55;cursor:not-allowed}'+
     '.ai-card-add{border-style:dashed;border-color:var(--mint);justify-content:center;align-items:center;text-align:center;color:var(--mint)}'+
-    '.ai-card-icon{font-size:22px}'+
-    '.ai-card-name{font-weight:700}'+
+    '.ai-card-icon{font-size:22px;color:var(--ink)}'+
+    '.ai-card-name{font-weight:700;color:var(--ink)}'+
+    '.ai-card-add .ai-card-icon,.ai-card-add .ai-card-name{color:var(--mint)}'+
     '.ai-card-desc{font-size:12px;color:var(--gray)}'+
     '.ai-card-badge{font-size:11px;color:var(--gold)}'+
     '.ai-chat-card{max-width:100%}'+
