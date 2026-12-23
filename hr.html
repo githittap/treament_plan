@@ -8275,7 +8275,7 @@ function trafficCalSetQuick(kind){
   else {st.start=null;st.end=null;}
   if(st.start&&st.mode==='all')trafficCalLoadAllVisitors(st.start,st.end);
   trafficCalRerender();
-  if(typeof jevWatchRerenderReportOnly==='function')jevWatchRerenderReportOnly();
+  if(typeof jevWatchRerenderReport==='function')jevWatchRerenderReport();
 }
 function trafficCalPickDay(ds){
   const st=trafficCalState();
@@ -8290,7 +8290,7 @@ function trafficCalPickDay(ds){
   }
   if(st.start&&st.mode==='all')trafficCalLoadAllVisitors(st.start,st.end);
   trafficCalRerender();
-  if(typeof jevWatchRerenderReportOnly==='function')jevWatchRerenderReportOnly();
+  if(typeof jevWatchRerenderReport==='function')jevWatchRerenderReport();
 }
 function trafficCalSetMode(mode){
   const st=trafficCalState();
@@ -8543,8 +8543,8 @@ async function returnBannedVisitor(ip){
       arch.items[idx].memo=memo;
       arch.updated_at=nowIso;
       const val=JSON.stringify(arch);
-      await sb.from('app_settings').upsert({key:'visitor_watch.ban_archive',value:val},{onConflict:'key'});
-      if(typeof SETTINGS==='object'&&SETTINGS)SETTINGS['visitor_watch.ban_archive']=val;
+      const arRes=await sb.from('app_settings').upsert({key:'visitor_watch.ban_archive',value:val},{onConflict:'key'});
+      if(!arRes||!arRes.error){if(typeof SETTINGS==='object'&&SETTINGS)SETTINGS['visitor_watch.ban_archive']=val;}
     }
   }catch(_){}
   if(typeof render==='function')render();
@@ -8623,7 +8623,7 @@ function banArchivePanelHtml({settings,isOwner,labelMap}={}){
     const cid=typeof it.clarity_id==='string'&&/^[A-Za-z0-9_-]{4,64}$/.test(it.clarity_id)?it.clarity_id:'';
     const clarityHtml=playerUrl?`<a class="mini stamp" href="${esc(playerUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 영상</a>`
       :(cid?`<button type="button" class="mini" onclick="jevWatchCopyCid('${jevJsArg(cid)}')">📋 ID복사</button>`:'<span class="sub">-</span>');
-    const trigs=(Array.isArray(it.triggers)?it.triggers:[]).map(t=>`<span class="b wait" style="font-size:10.5px">${esc(trigMap[t]||t)}</span>`).join(' ');
+    const trigs=(Array.isArray(it.triggers)?it.triggers:[]).map(t=>`<span class="b wait" style="font-size:10.5px">${esc(Object.prototype.hasOwnProperty.call(trigMap,t)?trigMap[t]:t)}</span>`).join(' ');
     const secHtml=jevWatchRenderSectionsHtml(it)||'<span class="sub">-</span>';
     const ad=it.ad_sync||{};
     const adHtml=`<div class="sub">N: ${esc(ad.naver==='synced'?'✅ 제외':(ad.naver==='ipv4_only'?'IPv6미지원':ad.naver||'-'))}</div><div class="sub">G: ${esc(ad.google==='synced'?'✅ 제외':ad.google||'-')}</div>`;
