@@ -8800,12 +8800,25 @@ function jevWatchCopyCid(cid){
 
 /* ===== 날짜별 방문자 캘린더 + 전체 방문자 기간 조회 ===== */
 function trafficCalState(){
-  if(typeof window==='undefined')return {month:'2026-12',start:null,end:null,mode:'all',query:'',expandedIp:'',dayCounts:Object.create(null),loadedMonths:Object.create(null),loadingMonths:Object.create(null),allRows:[],allKey:'',allLoading:false,allError:''};
+  if(typeof window==='undefined')return {month:'2026-12',start:null,end:null,mode:'all',query:'',expandedIp:'',dayCounts:Object.create(null),dayIps:Object.create(null),dayBlockedIps:Object.create(null),loadedMonths:Object.create(null),loadingMonths:Object.create(null),allRows:[],allKey:'',allLoading:false,allError:''};
   if(!window._trafficCalState){
     const kstNow=new Date(Date.now()+9*3600*1000).toISOString().slice(0,7);
-    window._trafficCalState={month:kstNow,start:null,end:null,mode:'all',query:'',expandedIp:'',dayCounts:Object.create(null),loadedMonths:Object.create(null),loadingMonths:Object.create(null),allRows:[],allKey:'',allLoading:false,allError:''};
+    window._trafficCalState={month:kstNow,start:null,end:null,mode:'all',query:'',expandedIp:'',dayCounts:Object.create(null),dayIps:Object.create(null),dayBlockedIps:Object.create(null),loadedMonths:Object.create(null),loadingMonths:Object.create(null),allRows:[],allKey:'',allLoading:false,allError:''};
   }
+  if(!window._trafficCalState.dayIps)window._trafficCalState.dayIps=Object.create(null);
+  if(!window._trafficCalState.dayBlockedIps)window._trafficCalState.dayBlockedIps=Object.create(null);
   return window._trafficCalState;
+}
+function trafficCalIsBannedIp(rawIp,labelMap){
+  if(!labelMap||!rawIp)return false;
+  const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(rawIp):String(rawIp||'').trim();
+  if(!nip)return false;
+  const lbl=labelMap.get('ip:'+nip);
+  return Boolean(lbl&&lbl.label==='banned');
+}
+function trafficCalIsReentryItem(it){
+  if(!it)return false;
+  return Boolean(it.banned_device_reentry||(Array.isArray(it.triggers)&&it.triggers.includes('banned_device_reentry')));
 }
 function trafficCalKstDate(iso){
   const ms=iso?Date.parse(String(iso)):NaN;
@@ -8833,7 +8846,7 @@ function trafficCalSetQuick(kind){
   else if(kind==='dec1820'){st.start='2026-12-18';st.end='2026-12-20';st.month='2026-12';}
   else if(kind==='7d'){st.start=shiftDay(-6);st.end=today;st.month=today.slice(0,7);}
   else {st.start=null;st.end=null;}
-  if(st.start&&st.mode==='all')trafficCalLoadAllVisitors(st.start,st.end);
+  if(st.start&&(st.mode==='all'||st.mode==='banned'))trafficCalLoadAllVisitors(st.start,st.end);
   trafficCalRerender();
   if(typeof jevWatchRerenderReport==='function')jevWatchRerenderReport();
 }
@@ -8849,15 +8862,15 @@ function trafficCalPickDay(ds){
   }else{
     st.end=ds;
   }
-  if(st.start&&st.mode==='all')trafficCalLoadAllVisitors(st.start,st.end);
+  if(st.start&&(st.mode==='all'||st.mode==='banned'))trafficCalLoadAllVisitors(st.start,st.end);
   trafficCalRerender();
   if(typeof jevWatchRerenderReport==='function')jevWatchRerenderReport();
 }
 function trafficCalSetMode(mode){
   const st=trafficCalState();
-  st.mode=mode==='suspect'?'suspect':'all';
+  st.mode=mode==='suspect'?'suspect':(mode==='banned'?'banned':'all');
   st.expandedIp='';
-  if(st.mode==='all'&&st.start&&(st.allKey!==st.start+'_'+st.end||!(Array.isArray(st.allRows)&&st.allRows.length))){
+  if((st.mode==='all'||st.mode==='banned')&&st.start&&(st.allKey!==st.start+'_'+st.end||!(Array.isArray(st.allRows)&&st.allRows.length))){
     trafficCalLoadAllVisitors(st.start,st.end);
   }
   trafficCalRerender();
@@ -8922,20 +8935,32 @@ async function trafficCalEnsureMonthCounts(ym){
     const startUtc=new Date(Date.UTC(y,m-1,1,-9,0,0)).toISOString();
     const endUtc=new Date(Date.UTC(y,m,1,-9,0,0)).toISOString();
     const perDay=Object.create(null);
+    const perDayBlocked=Object.create(null);
     const pageSize=1000;
     for(let page=0;page<12;page++){
-      const {data,error}=await sb.from('landing_events').select('ip,created_at').gte('created_at',startUtc).lt('created_at',endUtc).order('created_at',{ascending:false}).range(page*pageSize,(page+1)*pageSize-1);
+      const {data,error}=await sb.from('landing_events').select('ip,event_type,created_at').gte('created_at',startUtc).lt('created_at',endUtc).order('created_at',{ascending:false}).range(page*pageSize,(page+1)*pageSize-1);
       if(error||!Array.isArray(data))break;
       data.forEach(r=>{
         const d=trafficCalKstDate(r&&r.created_at);
-        const ip=String((r&&r.ip)||'').trim();
+        const rawIp=String((r&&r.ip)||'').trim();
+        const ip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(rawIp):rawIp;
         if(!d||!ip)return;
         if(!perDay[d])perDay[d]=new Set();
         perDay[d].add(ip);
+        if(r.event_type==='banned_blocked'){
+          if(!perDayBlocked[d])perDayBlocked[d]=new Set();
+          perDayBlocked[d].add(ip);
+        }
       });
       if(data.length<pageSize)break;
     }
-    Object.keys(perDay).forEach(d=>{st.dayCounts[d]=perDay[d].size;});
+    Object.keys(perDay).forEach(d=>{
+      st.dayCounts[d]=perDay[d].size;
+      st.dayIps[d]=Array.from(perDay[d]);
+    });
+    Object.keys(perDayBlocked).forEach(d=>{
+      st.dayBlockedIps[d]=Array.from(perDayBlocked[d]);
+    });
     st.loadedMonths[ym]=true;
   }catch(_){}
   st.loadingMonths[ym]=false;
@@ -8966,9 +8991,10 @@ async function trafficCalLoadAllVisitors(startDs,endDs){
     rows.forEach(r=>{
       const ip=String((r&&r.ip)||'').trim();
       if(!ip)return;
-      if(!byIp[ip])byIp[ip]={ip,country:r.country||'',city:r.city||'',ua:r.user_agent||'',events:0,dwell:0,paths:new Set(),clicks:[],cids:new Set(),timeline:[],firstAt:r.created_at,lastAt:r.created_at};
+      if(!byIp[ip])byIp[ip]={ip,country:r.country||'',city:r.city||'',ua:r.user_agent||'',events:0,blockedCount:0,dwell:0,paths:new Set(),clicks:[],cids:new Set(),timeline:[],firstAt:r.created_at,lastAt:r.created_at};
       const g=byIp[ip];
       g.events++;
+      if(r.event_type==='banned_blocked')g.blockedCount++;
       const s=Number(r.stay_sec||0);if(s>g.dwell)g.dwell=s;
       if(r.created_at<g.firstAt)g.firstAt=r.created_at;
       if(r.created_at>g.lastAt)g.lastAt=r.created_at;
@@ -8982,7 +9008,7 @@ async function trafficCalLoadAllVisitors(startDs,endDs){
     });
     st.allRows=Object.keys(byIp).map(k=>{
       const g=byIp[k];
-      return {ip:g.ip,country:g.country,city:g.city,isMobile:/Mobi|Android|iPhone|iPad/i.test(g.ua),events:g.events,dwell:g.dwell,paths:Array.from(g.paths).slice(0,8),clicks:g.clicks,cid:Array.from(g.cids)[0]||'',timeline:g.timeline,firstAt:g.firstAt,lastAt:g.lastAt};
+      return {ip:g.ip,country:g.country,city:g.city,isMobile:/Mobi|Android|iPhone|iPad/i.test(g.ua),events:g.events,blockedCount:g.blockedCount,dwell:g.dwell,paths:Array.from(g.paths).slice(0,8),clicks:g.clicks,cid:Array.from(g.cids)[0]||'',timeline:g.timeline,firstAt:g.firstAt,lastAt:g.lastAt};
     }).sort((a,b)=>String(b.lastAt).localeCompare(String(a.lastAt)));
   }catch(e){st.allError=String((e&&e.message)||e);st.allRows=[];}
   st.allLoading=false;
@@ -9020,7 +9046,7 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
     if(lbl.label==='watch')return '<span class="b">👁️ 감시</span>';
     return '';
   };
-  const evTypeKo=t=>({page_view:'페이지 열람',page_enter:'진입',click:'클릭',scroll:'스크롤',tab_click:'탭 이동',price_item:'수가 확인',video_play:'영상 재생',video_pause:'영상 정지',video_end:'영상 완료',video_embed:'영상 보기',tab_hide:'탭 이탈'}[t]||String(t||'활동'));
+  const evTypeKo=t=>({page_view:'페이지 열람',page_enter:'진입',click:'클릭',scroll:'스크롤',tab_click:'탭 이동',price_item:'수가 확인',video_play:'영상 재생',video_pause:'영상 정지',video_end:'영상 완료',video_embed:'영상 보기',tab_hide:'탭 이탈',banned_blocked:'🛡️ 차단됨(접속 막힘)'}[t]||String(t||'활동'));
 
   if(st.mode==='suspect'){
     const susList=trafficCalSuspectsForRange(report,st.start,st.end).filter(it=>{
@@ -9071,7 +9097,7 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
       }
       return `<tr class="jw-cal-row${isOpen?' open':''}" onclick="trafficCalToggleExpand('${jevJsArg(it.ip)}')">
         <td class="sub" style="white-space:nowrap">${isOpen?'▾':'▸'} ${esc(tLast.slice(5))}</td>
-        <td><b>${esc(it.ip)}</b>${extraIps} ${labelBadge(lbl)}<div class="sub">${esc(locTxt||'-')} · ${esc(devTxt||'-')}</div></td>
+        <td><b>${esc(it.ip)}</b>${extraIps} ${labelBadge(lbl)}${trafficCalIsReentryItem(it)?' <span class="b no">🔄 차단기기 재접속</span>':''}<div class="sub">${esc(locTxt||'-')} · ${esc(devTxt||'-')}</div>${trafficCalIsReentryItem(it)&&Array.isArray(it.matched_banned_ips)&&it.matched_banned_ips.length?`<div class="sub" style="color:#ff9c9e">과거 차단IP: ${esc(it.matched_banned_ips.join(', '))}</div>`:''}</td>
         <td style="white-space:nowrap">${Number(it.visits_30d||0)}회 · ${esc(jevWatchFmtDwell(Number(it.total_dwell_sec||0)))}</td>
         <td style="white-space:nowrap">의심 <b>${Number(it.fits||0).toFixed(2)}</b> · 심각 <b>${Number(it.intensity||0).toFixed(2)}</b><div class="sub">${esc(typeof jevWatchSuspectLabel==='function'?jevWatchSuspectLabel(it.suspect_type):(it.suspect_type||'-'))}</div></td>
         <td><div class="chips">${secChips||'-'}</div></td>
@@ -9083,24 +9109,62 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
 
   if(st.allLoading)return '<div class="empty" style="margin-top:8px">선택 날짜 방문자 IP 목록 불러오는 중…</div>';
   if(st.allError)return `<div class="tr-error-state" style="margin-top:8px"><div><div class="tr-err-title">선택 날짜 방문자 조회 실패</div><div class="tr-err-desc">${esc(st.allError)}</div></div><div class="tr-err-act"><button type="button" class="mini stamp" onclick="trafficCalLoadAllVisitors('${jevJsArg(st.start)}','${jevJsArg(st.end)}')">🔄 다시 조회</button></div></div>`;
-  const filtered=(st.allRows||[]).filter(r=>{
+  const sourceRows=Array.isArray(st.allRows)?st.allRows.slice():[];
+  if(st.mode==='banned'){
+    const seenNorm=new Set(sourceRows.map(r=>typeof trafficNormalizeIp==='function'?trafficNormalizeIp(r.ip):String(r.ip||'').trim()));
+    trafficCalSuspectsForRange(report,st.start,st.end).forEach(it=>{
+      if(!trafficCalIsReentryItem(it))return;
+      const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(it.ip):String(it.ip||'').trim();
+      if(!nip||seenNorm.has(nip))return;
+      seenNorm.add(nip);
+      sourceRows.push({
+        ip:it.ip,
+        country:it.country||'',
+        city:Array.isArray(it.cities)&&it.cities[0]?it.cities[0]:'',
+        isMobile:String(it.device_type||'').toLowerCase()==='mobile',
+        events:Number(it.visits_30d||0),
+        blockedCount:0,
+        dwell:Number(it.total_dwell_sec||0),
+        paths:Array.isArray(it.sections_viewed)?it.sections_viewed:[],
+        clicks:[],
+        cid:String(it.clarity_id||''),
+        timeline:[],
+        firstAt:it.last_seen||'',
+        lastAt:it.last_seen||''
+      });
+    });
+  }
+  const filtered=sourceRows.filter(r=>{
     if(isClinicHidden(r.ip))return false;
-    if(!q)return true;
     const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(r.ip):String(r.ip||'').trim();
+    const lbl=(labelMap&&labelMap.get('ip:'+nip))||null;
     const sus=suspectByIp.get(nip)||null;
+    if(st.mode==='banned'){
+      const isBan=Boolean(lbl&&lbl.label==='banned');
+      const isBlk=Number(r.blockedCount||0)>0;
+      const isRe=trafficCalIsReentryItem(sus);
+      if(!isBan&&!isBlk&&!isRe)return false;
+    }
+    if(!q)return true;
     const secTxt=(Array.isArray(r.paths)?r.paths:[]).map(p=>typeof jevWatchPathLabel==='function'?jevWatchPathLabel(p):p).join(' ');
     const clkTxt=(Array.isArray(r.clicks)?r.clicks:[]).join(' ');
     const locTxt=typeof jevKoLoc==='function'?jevKoLoc(r.city,r.country):`${r.city||''} ${r.country||''}`;
-    const hay=[r.ip,locTxt,secTxt,clkTxt,sus?sus.suspect_type:''].join(' ').toLowerCase();
+    const prevBan=(sus&&Array.isArray(sus.matched_banned_ips)?sus.matched_banned_ips.join(' '):'');
+    const hay=[r.ip,locTxt,secTxt,clkTxt,sus?sus.suspect_type:'',prevBan].join(' ').toLowerCase();
     return hay.includes(q);
   });
   if(!filtered.length){
-    return `<div class="empty" style="margin-top:8px">선택 날짜(${esc(rangeTxt)})에 표시할 방문자가 없습니다.${q?' (검색어 조건 포함)':''}</div>`;
+    return `<div class="empty" style="margin-top:8px">${st.mode==='banned'?`선택 날짜(${esc(rangeTxt)})에 차단 IP 또는 차단 기기 재접속 시도가 없습니다.`:`선택 날짜(${esc(rangeTxt)})에 표시할 방문자가 없습니다.`}${q?' (검색어 조건 포함)':''}</div>`;
   }
   const rowsHtml=filtered.slice(0,200).map(r=>{
     const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(r.ip):String(r.ip||'').trim();
     const lbl=(labelMap&&labelMap.get('ip:'+nip))||null;
     const sus=suspectByIp.get(nip)||null;
+    const isRe=trafficCalIsReentryItem(sus);
+    const blkCnt=Number(r.blockedCount||0);
+    const blkBdg=blkCnt>0?` <span class="b no">🛡️ 재진입 막음 ${blkCnt}회</span>`:'';
+    const reBdg=isRe?` <span class="b no">🔄 차단기기 재접속</span>`:'';
+    const reSub=(isRe&&sus&&Array.isArray(sus.matched_banned_ips)&&sus.matched_banned_ips.length)?`<div class="sub" style="color:#ff9c9e">과거 차단IP: ${esc(sus.matched_banned_ips.join(', '))}</div>`:'';
     const susBdg=sus?` <span class="b" style="background:rgba(255,77,79,.18);color:#ff9c9e;border:1px solid rgba(255,77,79,.4)">🤖 의심 ${Number(sus.fits||0).toFixed(2)}</span>`:'';
     const isOpen=st.expandedIp===r.ip;
     const secChips=(Array.isArray(r.paths)?r.paths:[]).slice(0,5).map(p=>`<span class="mini" style="font-size:10.5px">${esc(jevWatchPathLabel(p))}</span>`).join(' ');
@@ -9134,7 +9198,7 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
     }
     return `<tr class="jw-cal-row${isOpen?' open':''}" onclick="trafficCalToggleExpand('${jevJsArg(r.ip)}')">
       <td class="sub" style="white-space:nowrap">${isOpen?'▾':'▸'} ${esc(tLast.slice(5))}</td>
-      <td><b>${esc(r.ip)}</b> ${labelBadge(lbl)}${susBdg}<div class="sub">${esc(jevKoLoc(r.city,r.country))} · ${r.isMobile?'모바일':'PC'}</div></td>
+      <td><b>${esc(r.ip)}</b> ${labelBadge(lbl)}${blkBdg}${reBdg}${susBdg}<div class="sub">${esc(jevKoLoc(r.city,r.country))} · ${r.isMobile?'모바일':'PC'}</div>${reSub}</td>
       <td style="white-space:nowrap">${r.events}건 · ${esc(jevWatchFmtDwell(r.dwell))}</td>
       <td><div class="chips">${secChips||'-'}</div>${clkTxt}</td>
       <td style="white-space:nowrap"><div class="chips">${vidBtn}${cidBtn}${banBtn}</div></td>
@@ -9152,33 +9216,76 @@ function trafficCalCardHtml({report,isOwner,labelMap}={}){
   const firstDow=new Date(Date.UTC(y,m-1,1)).getUTCDay();
   const daysInMonth=new Date(Date.UTC(y,m,0)).getUTCDate();
   const suspectByDay=Object.create(null);
+  const reentryByDay=Object.create(null);
   ((report&&Array.isArray(report.items))?report.items:[]).forEach(it=>{
     const ds=Array.isArray(it&&it.visit_dates)&&it.visit_dates.length?it.visit_dates:(it&&it.last_seen?[trafficCalKstDate(it.last_seen)]:[]);
-    new Set(ds.filter(Boolean)).forEach(d=>{suspectByDay[d]=(suspectByDay[d]||0)+1;});
+    const isRe=trafficCalIsReentryItem(it);
+    const nip=it&&(typeof trafficNormalizeIp==='function'?trafficNormalizeIp(it.ip):String(it.ip||'').trim());
+    new Set(ds.filter(Boolean)).forEach(d=>{
+      suspectByDay[d]=(suspectByDay[d]||0)+1;
+      if(isRe&&nip){
+        if(!reentryByDay[d])reentryByDay[d]=new Set();
+        reentryByDay[d].add(nip);
+      }
+    });
   });
+  const banSetForDay=ds=>{
+    const bset=new Set();
+    ((st.dayIps&&st.dayIps[ds])||[]).forEach(ip=>{if(trafficCalIsBannedIp(ip,labelMap))bset.add(ip);});
+    ((st.dayBlockedIps&&st.dayBlockedIps[ds])||[]).forEach(ip=>{if(ip)bset.add(ip);});
+    if(reentryByDay[ds])reentryByDay[ds].forEach(ip=>bset.add(ip));
+    return bset;
+  };
   const cells=[];
   for(let i=0;i<firstDow;i++)cells.push('<div class="jw-cal-cell empty"></div>');
   for(let d=1;d<=daysInMonth;d++){
     const ds=`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
     const vCnt=Number(st.dayCounts[ds]||0);
     const sCnt=Number(suspectByDay[ds]||0);
-    const heat=sCnt>=8?'h4':(sCnt>=3||vCnt>=40?'h3':(vCnt>=15?'h2':(vCnt>0||sCnt>0?'h1':'')));
+    const bCnt=banSetForDay(ds).size;
+    const heat=(bCnt>=3||sCnt>=8)?'h4':(bCnt>=1||sCnt>=3||vCnt>=40?'h3':(vCnt>=15?'h2':(vCnt>0||sCnt>0?'h1':'')));
     const sel=(st.start===ds||st.end===ds);
     const inRange=(st.start&&st.end&&ds>=st.start&&ds<=st.end);
+    const cntParts=[];
+    if(vCnt)cntParts.push(`전체 ${vCnt}`);
+    if(sCnt)cntParts.push(`<span style="color:#ff9c9e">의심 ${sCnt}</span>`);
+    if(bCnt)cntParts.push(`<span style="color:#ff7875;font-weight:700">차단 ${bCnt}</span>`);
     cells.push(`<button type="button" class="jw-cal-cell ${heat}${inRange?' in-range':''}${sel?' sel':''}" onclick="trafficCalPickDay('${ds}')">
       <div class="jw-cal-num">${d}</div>
-      <div class="jw-cal-cnt">${vCnt?`전체 ${vCnt}`:''}${vCnt&&sCnt?'<br>':''}${sCnt?`<span style="color:#ff9c9e">의심 ${sCnt}</span>`:''}</div>
+      <div class="jw-cal-cnt">${cntParts.join('<br>')}</div>
     </button>`);
   }
   const rangeTxt=st.start?(st.start===st.end?`${st.start}`:`${st.start} ~ ${st.end}`):'전체(90일)';
   const susMatched=st.start?trafficCalSuspectsForRange(report,st.start,st.end):[];
   const allLoadedForRange=st.start&&st.allKey===st.start+'_'+st.end&&!st.allLoading;
   const allBadgeCnt=allLoadedForRange?((st.allRows||[]).length):'…';
+  const bannedRangeSet=new Set();
+  if(st.start){
+    susMatched.forEach(it=>{
+      if(!trafficCalIsReentryItem(it))return;
+      const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(it.ip):String(it.ip||'').trim();
+      if(nip)bannedRangeSet.add(nip);
+    });
+    if(allLoadedForRange){
+      (st.allRows||[]).forEach(r=>{
+        const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(r.ip):String(r.ip||'').trim();
+        if(!nip)return;
+        if(trafficCalIsBannedIp(nip,labelMap)||Number(r.blockedCount||0)>0)bannedRangeSet.add(nip);
+      });
+    }else{
+      const allDayKeys=new Set([...Object.keys(st.dayIps||{}),...Object.keys(st.dayBlockedIps||{})]);
+      allDayKeys.forEach(ds=>{
+        if(ds>=st.start&&ds<=st.end)banSetForDay(ds).forEach(ip=>bannedRangeSet.add(ip));
+      });
+    }
+  }
+  const bannedRangeCnt=bannedRangeSet.size;
   const resultsSection=st.start?`<div class="jw-cal-res-head">
       <b style="font-size:13.5px">📋 ${esc(rangeTxt)} 방문자 목록</b>
       <span class="tr-btn-group">
         <button type="button" class="mini${st.mode==='all'?' stamp':''}" onclick="trafficCalSetMode('all')">👥 전체 방문자 (${esc(String(allBadgeCnt))})</button>
         <button type="button" class="mini${st.mode==='suspect'?' stamp':''}" onclick="trafficCalSetMode('suspect')">🤖 의심자 (${susMatched.length})</button>
+        <button type="button" class="mini${st.mode==='banned'?' stamp':''}" onclick="trafficCalSetMode('banned')">🚫 차단·재접속 (${bannedRangeCnt})</button>
       </span>
       <input type="search" id="trafficCalQueryInput" class="jw-cal-search" placeholder="IP · 지역 · 구역 · 클릭 검색" value="${esc(st.query||'')}" oninput="trafficCalSetQuery(this.value)">
       <button type="button" class="mini" onclick="trafficCalSetQuick('all')">✕ 선택 해제</button>
@@ -9204,6 +9311,7 @@ function trafficCalCardHtml({report,isOwner,labelMap}={}){
       <span class="tr-btn-group">
         <button type="button" class="mini${st.mode==='all'?' stamp':''}" onclick="trafficCalSetMode('all')">👥 전체 방문자</button>
         <button type="button" class="mini${st.mode==='suspect'?' stamp':''}" onclick="trafficCalSetMode('suspect')">🤖 의심자만</button>
+        <button type="button" class="mini${st.mode==='banned'?' stamp':''}" onclick="trafficCalSetMode('banned')">🚫 차단·재접속</button>
       </span>
       ${st.mode==='suspect'&&st.start?`<button type="button" class="mini" onclick="if(typeof setTrafficSubTab==='function')setTrafficSubTab('suspect')">🚨 의심 감시 탭에서 보기</button>`:''}
       <span class="sub" style="margin-left:auto">첫 클릭=하루 · 둘째 클릭=기간 · 줄 클릭=상세 펼침</span>

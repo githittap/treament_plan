@@ -868,3 +868,37 @@ test('신규: 캘린더 날짜 클릭 기본값(all)·인라인 IP 목록·의�
   assert.match(filteredBody, /2\.2\.2\.2/);
   assert.doesNotMatch(filteredBody, /1\.1\.1\.1/);
 });
+
+test('신규: 캘린더 날짜 칸 차단 건수·차단·재접속 필터·재진입 막음·차단기기 재접속 배지', () => {
+  const ctx = makeSandbox({ window: {}, trafficNormalizeIp: (x) => String(x || '').trim() });
+  ctx.window._trafficCalState = {
+    month: '2026-12', start: '2026-12-23', end: '2026-12-23', mode: 'banned', query: '', expandedIp: '9.9.9.9',
+    dayCounts: { '2026-12-23': 50 },
+    dayIps: { '2026-12-23': ['9.9.9.9', '7.7.7.7'] },
+    dayBlockedIps: { '2026-12-23': ['9.9.9.9'] },
+    loadedMonths: { '2026-12': true }, loadingMonths: {},
+    allKey: '2026-12-23_2026-12-23', allLoading: false, allError: '',
+    allRows: [
+      { ip: '9.9.9.9', country: 'KR', city: 'Seoul', isMobile: true, events: 2, blockedCount: 2, dwell: 0, paths: ['/'], clicks: [], cid: '', timeline: [{ at: '2026-12-23T01:00:00Z', path: '/', type: 'banned_blocked', label: '', stay: 0 }], firstAt: '2026-12-23T01:00:00Z', lastAt: '2026-12-23T01:05:00Z' },
+      { ip: '7.7.7.7', country: 'KR', city: 'Asan', isMobile: true, events: 1, blockedCount: 0, dwell: 30, paths: ['/'], clicks: [], cid: '', timeline: [], firstAt: '2026-12-23T02:00:00Z', lastAt: '2026-12-23T02:01:00Z' },
+    ],
+  };
+  const rep = {
+    generated_at: '2026-12-23T20:00:00+09:00',
+    items: [{
+      ip: '8.8.8.8', ips: ['8.8.8.8'], visit_dates: ['2026-12-23'], last_seen: '2026-12-23T10:00:00+09:00',
+      visits_30d: 2, total_dwell_sec: 40, fits: 0.92, intensity: 1.5, suspect_type: 'hostile_reporter_or_ex_staff',
+      sections_viewed: ['home'], triggers: ['banned_device_reentry'], banned_device_reentry: true, matched_banned_ips: ['125.138.128.118'],
+      cities: ['Seongnam-si'], country: 'KR', device_type: 'mobile',
+    }],
+  };
+  const labelMap = new Map([['ip:9.9.9.9', { label: 'banned' }]]);
+  const html = ctx.trafficCalCardHtml({ report: rep, isOwner: true, labelMap });
+  assert.match(html, /차단 2/);
+  assert.match(html, /🚫 차단·재접속 \(2\)/);
+  assert.match(html, /🛡️ 재진입 막음 2회/);
+  assert.match(html, /🛡️ 차단됨\(접속 막힘\)/);
+  assert.match(html, /🔄 차단기기 재접속/);
+  assert.match(html, /과거 차단IP: 125\.138\.128\.118/);
+  assert.doesNotMatch(html, /7\.7\.7\.7/);
+});
