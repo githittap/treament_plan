@@ -927,3 +927,81 @@ test('신규: 재접속 시 과거 차단IP 메모 자동 표시(XSS 이스케�
   const calHtml = ctx.trafficCalCardHtml({ report: { items: [] }, isOwner: true, labelMap });
   assert.match(calHtml, /📝 김OO 지인 추정/);
 });
+
+test('신규: 팝업·원스크롤 구역 한글 라벨(jevWatchSectionMeta) · 타임라인 80건/상세 · 🎯 팝업+의료진 필터 · banGroupLandingRowsToVisits', async () => {
+  const ctx = makeSandbox({ window: {}, trafficNormalizeIp: (x) => String(x || '').trim(), trafficNormalizeClarityId: (x) => String(x || '').trim() });
+
+  // 1) jevWatchSectionMeta 신규 구역·팝업 라벨 및 민감(sens) 플래그
+  assert.deepEqual({ ...ctx.jevWatchSectionMeta('doctor_jung_yongtae') }, { label: '정용태 대표원장', sens: true });
+  assert.deepEqual({ ...ctx.jevWatchSectionMeta('doctor_jung_yongtae_history') }, { label: '정용태 원장 약력', sens: true });
+  assert.deepEqual({ ...ctx.jevWatchSectionMeta('doctor_jung_kyumin') }, { label: '정규민 원장', sens: true });
+  assert.deepEqual({ ...ctx.jevWatchSectionMeta('doctor_jung_dokyoung') }, { label: '정도경 수석원장', sens: true });
+  assert.deepEqual({ ...ctx.jevWatchSectionMeta('home_doctors_banner') }, { label: '3인 협진체제 배너', sens: true });
+  assert.deepEqual({ ...ctx.jevWatchSectionMeta('home_sleep_implant') }, { label: '수면·의식하 임플란트', sens: true });
+  assert.deepEqual({ ...ctx.jevWatchSectionMeta('home_faq') }, { label: '홈 FAQ', sens: false });
+  assert.deepEqual({ ...ctx.jevWatchSectionMeta('home_directions') }, { label: '홈 오시는 길', sens: false });
+  assert.deepEqual({ ...ctx.jevWatchSectionMeta('popup:pop_2') }, { label: '팝업: 수면임플란트', sens: true });
+  assert.deepEqual({ ...ctx.jevWatchSectionMeta('popup:pop_1') }, { label: '팝업: 임플란트', sens: false });
+  assert.deepEqual({ ...ctx.jevWatchSectionMeta('popup:pop_custom') }, { label: '팝업: pop_custom', sens: false });
+
+  // 2) banGroupLandingRowsToVisits에서 section_key/section_dwell/popup 추출
+  const visits = ctx.banGroupLandingRowsToVisits([
+    { session_id: 's1', created_at: '2026-12-23T01:00:00Z', country: 'KR', city: 'Suwon', user_agent: 'Mozilla/5.0', ad: 'homepage', event_type: 'popup_slide', stay_sec: 10, detail: { path: '/', slide_id: 'pop_2', slides_seen: ['pop_1', 'pop_2'], popup_dwell: { pop_2: 7 } } },
+    { session_id: 's1', created_at: '2026-12-23T01:01:00Z', country: 'KR', city: 'Suwon', user_agent: 'Mozilla/5.0', ad: 'homepage', event_type: 'section_dwell', stay_sec: 35, detail: { path: '/', section_dwell: { doctor_jung_yongtae: 18 } } },
+  ]);
+  assert.equal(visits.length, 1);
+  assert.ok(visits[0].sections.includes('popup:pop_2'));
+  assert.ok(visits[0].sections.includes('doctor_jung_yongtae'));
+
+  // 3) 🎯 팝업+의료진 필터 및 타임라인 상세 렌더링(80건 상한 포함)
+  const fakeEvents = [];
+  for (let i = 0; i < 45; i++) {
+    fakeEvents.push({
+      ip: '49.167.69.87', country: 'KR', city: 'Suwon', user_agent: 'Mozilla/5.0 (Windows NT 10.0)',
+      ad: 'homepage', event_type: i === 0 ? 'popup_slide' : (i === 1 ? 'section_view' : 'section_dwell'),
+      stay_sec: 10 + i, created_at: `2026-12-23T01:${String(Math.floor(i / 2)).padStart(2, '0')}:${String((i % 2) * 30).padStart(2, '0')}Z`,
+      detail: i === 0
+        ? { path: '/', slide_id: 'pop_2', method: 'next', slides_seen: ['pop_1', 'pop_2'], popup_dwell: { pop_1: 2, pop_2: 9 } }
+        : (i === 1
+          ? { path: '/', section_key: 'doctor_jung_yongtae_history' }
+          : { path: '/', section_dwell: { doctor_jung_yongtae: 22 } }),
+    });
+  }
+  fakeEvents.push({
+    ip: '118.42.99.1', country: 'KR', city: 'Asan', user_agent: 'Mozilla/5.0 (iPhone)',
+    ad: 'homepage', event_type: 'popup_show', stay_sec: 5, created_at: '2026-12-23T02:00:00Z',
+    detail: { path: '/', slide_id: 'pop_1', slides_seen: ['pop_1'] },
+  });
+  ctx.sb = {
+    from: () => ({
+      select: () => ({
+        gte: () => ({
+          lt: () => ({
+            order: () => ({
+              range: async (from) => ({ data: from === 0 ? fakeEvents : [], error: null }),
+            }),
+          }),
+        }),
+      }),
+    }),
+  };
+  ctx.window._trafficCalState = {
+    month: '2026-12', start: '2026-12-23', end: '2026-12-23', mode: 'combo', query: '', expandedIp: '49.167.69.87',
+    dayCounts: { '2026-12-23': 2 }, dayIps: { '2026-12-23': ['49.167.69.87', '118.42.99.1'] }, dayBlockedIps: {},
+    loadedMonths: { '2026-12': true }, loadingMonths: {}, allKey: '', allLoading: false, allError: '', allRows: [],
+  };
+  await ctx.trafficCalLoadAllVisitors('2026-12-23', '2026-12-23');
+  const comboRow = ctx.window._trafficCalState.allRows.find((r) => r.ip === '49.167.69.87');
+  assert.ok(comboRow);
+  assert.equal(comboRow.timeline.length, 45); // 이전 30건 상한을 넘어 80건 상한 동작 확인
+
+  const calHtml = ctx.trafficCalCardHtml({ report: { items: [] }, isOwner: true, labelMap: new Map() });
+  assert.match(calHtml, /🎯 팝업\+의료진 \(1\)/);
+  assert.match(calHtml, /49\.167\.69\.87/);
+  assert.doesNotMatch(calHtml, /118\.42\.99\.1/);
+  assert.match(calHtml, /팝업 넘김/);
+  assert.match(calHtml, /팝업: 수면임플란트\(next\)/);
+  assert.match(calHtml, /구역 열람/);
+  assert.match(calHtml, /정용태 원장 약력/);
+  assert.match(calHtml, /구역 체류/);
+});
