@@ -367,6 +367,7 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
 .tr-tab-badge.warn{background:rgba(250,173,20,.24);color:#ffd666;border:1px solid rgba(250,173,20,.45)}
 #trafficTablesWrap[data-tr-active="suspect"] [data-tr-sec]:not([data-tr-sec="suspect"]):not([data-tr-sec="always"]){display:none!important}
 #trafficTablesWrap[data-tr-active="ban"] [data-tr-sec]:not([data-tr-sec="ban"]):not([data-tr-sec="always"]){display:none!important}
+#trafficTablesWrap[data-tr-active="memo"] [data-tr-sec]:not([data-tr-sec="memo"]):not([data-tr-sec="always"]){display:none!important}
 #trafficTablesWrap[data-tr-active="cal"] [data-tr-sec]:not([data-tr-sec="cal"]):not([data-tr-sec="always"]){display:none!important}
 #trafficTablesWrap[data-tr-active="cfg"] [data-tr-sec]:not([data-tr-sec="cfg"]):not([data-tr-sec="always"]){display:none!important}
 .tr-ban-filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
@@ -6267,7 +6268,7 @@ async function renderContract(m){
 /* ── 방문자·광고 관제 + 의심 IP·기기 감시반 (원장 전용 · 랜딩 + 공식 홈페이지 통합) ── */
 let TRAFFIC_DAYS=7,TRAFFIC_SITE='all',TRAFFIC_HIDE_CLINIC=true,TRAFFIC_LONG_DAYS=90,TRAFFIC_MY_IP='',TRAFFIC_QUERY='',TRAFFIC_APPLY_FILTER=null,TRAFFIC_SEARCH_SEQ=0,TRAFFIC_SEARCH_TIMER=null,TRAFFIC_SERVER_RES=null;
 let TRAFFIC_LABEL_MAP=new Map(),TRAFFIC_LABEL_ROWS=[];
-let TRAFFIC_SUB_TAB='suspect',TRAFFIC_BAN_FILTER='all';
+let TRAFFIC_SUB_TAB='suspect',TRAFFIC_BAN_FILTER='all',TRAFFIC_MEMO_FILTER='all',TRAFFIC_MEMO_QUERY='';
 function trafficLocalIsFalseBanAlert(obj){
   if(!obj||typeof obj!=='object')return false;
   const v=obj.false_ban_alert;
@@ -6285,7 +6286,7 @@ function trafficErrorStateHtml(title,desc,actHtml){
   return `<div class="tr-error-state"><div><div class="tr-err-title">${esc(title||'불러오지 못했습니다.')}</div><div class="tr-err-desc">${esc(desc||'')}</div></div>${actHtml?`<div class="tr-err-act">${actHtml}</div>`:''}</div>`;
 }
 function setTrafficSubTab(tab){
-  const allowed=['suspect','ban','cal','cfg'];
+  const allowed=['suspect','ban','memo','cal','cfg'];
   if(!allowed.includes(tab))return;
   TRAFFIC_SUB_TAB=tab;
   if(typeof document!=='undefined'){
@@ -6319,6 +6320,22 @@ function setTrafficBanFilter(mode){
   if(!['all','warn','returned'].includes(mode))return;
   TRAFFIC_BAN_FILTER=mode;
   if(typeof TRAFFIC_APPLY_FILTER==='function')TRAFFIC_APPLY_FILTER();
+}
+function setTrafficMemoFilter(mode){
+  if(!['all','memo','watch','banned','clinic'].includes(mode))return;
+  TRAFFIC_MEMO_FILTER=mode;
+  if(typeof TRAFFIC_APPLY_FILTER==='function')TRAFFIC_APPLY_FILTER();
+}
+function onTrafficMemoSearchInput(val){
+  TRAFFIC_MEMO_QUERY=String(val||'');
+  if(typeof TRAFFIC_APPLY_FILTER==='function')TRAFFIC_APPLY_FILTER();
+  if(typeof document!=='undefined'){
+    const inp=document.getElementById('trafficMemoSearch');
+    if(inp&&typeof inp.focus==='function'){
+      inp.focus();
+      try{const len=inp.value.length;if(typeof inp.setSelectionRange==='function')inp.setSelectionRange(len,len);}catch(_){}
+    }
+  }
 }
 function trafficJumpToFalseBanWarn(){
   TRAFFIC_SUB_TAB='ban';
@@ -6641,7 +6658,9 @@ async function banVisitorPermanently(ip,fp,curMemo,opts){
   let pr=await trafficClinicProtectedLive(cleanIp);
   if(!pr.ok){alert(pr.msg);return;}
   if(pr.protected){alert('병원 보호(우리병원 제외) 대상 IP·IPv6 망입니다. 병원 보호는 영구 차단보다 우선이라 차단할 수 없습니다.');render();return;}
-  const defaultMemo=(curMemo||'').trim();
+  const existingLblRow=(TRAFFIC_LABEL_MAP&&TRAFFIC_LABEL_MAP.get('ip:'+cleanIp))||TRAFFIC_LABEL_ROWS.find(x=>x&&typeof x.key==='string'&&x.key.startsWith('ip:')&&trafficNormalizeIp(x.key.slice(3))===cleanIp)||null;
+  const existingMemo=existingLblRow?String(existingLblRow.memo||'').trim():'';
+  const defaultMemo=existingMemo||(curMemo||'').trim();
   let chosenMemo=defaultMemo||'영구 차단';
   if(!(opts&&opts.skipPrompt)&&typeof prompt==='function'){
     const ask=prompt(
@@ -6783,19 +6802,30 @@ async function editVisitorMemo(key,curLabel,curMemo){
   if(!trafficCanView())return;
   if(TRAFFIC_LABELS_LOCKED){alert(TRAFFIC_LOCK_MSG);return;}
   const errMsg=e=>String((e&&e.message)||e);
-  if(curLabel==='banned'){
+  const rawKey=String(key||'').trim();
+  if(!rawKey)return;
+  const nIp=rawKey.startsWith('ip:')?trafficNormalizeIp(rawKey.slice(3)):'';
+  const normKey=nIp?('ip:'+nIp):rawKey;
+  const matchRow=(typeof TRAFFIC_LABEL_MAP==='object'&&TRAFFIC_LABEL_MAP&&(TRAFFIC_LABEL_MAP.get(normKey)||TRAFFIC_LABEL_MAP.get(rawKey)))
+    ||(Array.isArray(TRAFFIC_LABEL_ROWS)?TRAFFIC_LABEL_ROWS.find(x=>x&&typeof x.key==='string'&&(x.key===normKey||x.key===rawKey||(nIp&&x.key.startsWith('ip:')&&trafficNormalizeIp(x.key.slice(3))===nIp))):null)
+    ||null;
+  const effKey=(matchRow&&matchRow.key)||normKey;
+  const effLabel=String((matchRow&&matchRow.label)||curLabel||'').trim();
+  const seedMemo=(curMemo!==undefined&&curMemo!==null&&String(curMemo)!=='')?String(curMemo):String((matchRow&&matchRow.memo)||'');
+  if(effLabel==='banned'){
     if(ME.role!=='owner')return;
-    const ex=TRAFFIC_LABEL_MAP.get(key);if(!ex||ex.label!=='banned')return;
-    const nextB=prompt('메모를 입력하세요 (예: 우리 병원 와이파이, 경쟁치과 추정 등)',curMemo||'');
+    const ex=TRAFFIC_LABEL_MAP.get(effKey)||TRAFFIC_LABEL_MAP.get(normKey)||matchRow;
+    if(!ex||ex.label!=='banned')return;
+    const nextB=prompt('메모를 입력하세요 (예: 우리 병원 와이파이, 경쟁치과 추정 등)',seedMemo);
     if(nextB===null)return;
     /* DB에서 지금도 차단인 그 행의 메모만 고친다. 다른 탭에서 이미 해제됐다면 0행이 갱신되고, 해제된 차단을 되살리지 않는다 */
     let res=null;
-    try{res=await sb.from('visitor_ip_labels').update({memo:nextB.trim(),updated_at:new Date().toISOString()}).eq('key',key).eq('label','banned').select('key');}catch(e){res={data:null,error:{message:errMsg(e)}};}
+    try{res=await sb.from('visitor_ip_labels').update({memo:nextB.trim(),updated_at:new Date().toISOString()}).eq('key',effKey).eq('label','banned').select('key');}catch(e){res={data:null,error:{message:errMsg(e)}};}
     if(res&&res.error){alert('메모 저장 실패: '+res.error.message);return;}
     if(!(res&&Array.isArray(res.data)&&res.data.length)){alert('이미 해제된 차단 항목입니다. 화면을 새로고침합니다.');render();return;}
-    if(key.startsWith('ip:')&&typeof banArchiveGet==='function'&&typeof SETTINGS==='object'&&SETTINGS){
+    if(effKey.startsWith('ip:')&&typeof banArchiveGet==='function'&&typeof SETTINGS==='object'&&SETTINGS){
       try{
-        const cleanIp=trafficNormalizeIp(key.slice(3))||key.slice(3);
+        const cleanIp=trafficNormalizeIp(effKey.slice(3))||effKey.slice(3);
         const arch=banArchiveGet(SETTINGS);
         const idx=arch.items.findIndex(x=>x&&(trafficNormalizeIp(x.ip)||String(x.ip||'').trim())===cleanIp);
         if(idx>=0){
@@ -6809,17 +6839,34 @@ async function editVisitorMemo(key,curLabel,curMemo){
     }
     render();return;
   }
-  const next=prompt('메모를 입력하세요 (예: 우리 병원 와이파이, 경쟁치과 추정 등)',curMemo||'');
+  const dispTarget=nIp||rawKey.replace(/^(ip:|fp:|net6:)/,'');
+  const next=prompt(`[IP 메모 · ${dispTarget}]\n차단하지 않아도 참고용 메모를 저장해 둘 수 있습니다.\n(예: OO 환자 확인, 타지역 문의, 추후 지켜볼 IP 등)\n\n※ 비우고 확인하면 ${effLabel==='memo'?'일반 메모가 삭제됩니다.':'메모만 비워집니다.'}`,seedMemo);
   if(next===null)return;
-  if(curLabel){
-    /* 이미 딱지가 붙은 행의 메모는 화면이 보던 딱지가 지금도 그대로일 때만 바꾼다(다른 탭에서 차단으로 바뀌었다면 오래된 메모 저장이 영구 차단을 덮지 않음) */
+  const trimmed=String(next).trim();
+  if(effLabel==='memo'){
+    if(!trimmed){
+      let res=null;
+      try{res=await sb.from('visitor_ip_labels').delete().eq('key',effKey).eq('label','memo').select('key');}catch(e){res={data:null,error:{message:errMsg(e)}};}
+      if(res&&res.error){alert('메모 삭제 실패: '+res.error.message);return;}
+      if(!(res&&Array.isArray(res.data)&&res.data.length)){alert(TRAFFIC_STALE_MSG);render();return;}
+      render();return;
+    }
     let res=null;
-    try{res=await sb.from('visitor_ip_labels').update({memo:next.trim(),updated_at:new Date().toISOString()}).eq('key',key).eq('label',curLabel).select('key');}catch(e){res={data:null,error:{message:errMsg(e)}};}
+    try{res=await sb.from('visitor_ip_labels').update({memo:trimmed,updated_at:new Date().toISOString()}).eq('key',effKey).eq('label','memo').select('key');}catch(e){res={data:null,error:{message:errMsg(e)}};}
     if(res&&res.error){alert('메모 저장 실패: '+res.error.message);return;}
     if(!(res&&Array.isArray(res.data)&&res.data.length)){alert(TRAFFIC_STALE_MSG);render();return;}
     render();return;
   }
-  await setVisitorLabel(key,'watch',next.trim(),'');
+  if(effLabel){
+    /* 이미 딱지가 붙은 행의 메모는 화면이 보던 딱지가 지금도 그대로일 때만 바꾼다(다른 탭에서 차단으로 바뀌었다면 오래된 메모 저장이 영구 차단을 덮지 않음) */
+    let res=null;
+    try{res=await sb.from('visitor_ip_labels').update({memo:trimmed,updated_at:new Date().toISOString()}).eq('key',effKey).eq('label',effLabel).select('key');}catch(e){res={data:null,error:{message:errMsg(e)}};}
+    if(res&&res.error){alert('메모 저장 실패: '+res.error.message);return;}
+    if(!(res&&Array.isArray(res.data)&&res.data.length)){alert(TRAFFIC_STALE_MSG);render();return;}
+    render();return;
+  }
+  if(!trimmed)return;
+  await setVisitorLabel(normKey,'memo',trimmed,'');
 }
 function copyFixedSuspectIps(ipsCsv){
   if(!trafficCanView())return;
@@ -6906,6 +6953,7 @@ async function renderTraffic(m){
     competitor:{text:'🕵️ 경쟁치과 추정',color:'#ff6b6b'},
     agency:{text:'📣 대행사 추정',color:'var(--gold)'},
     watch:{text:'👁 주시 대상',color:'var(--warn)'},
+    memo:{text:'📝 일반 메모',color:'#9fe6e9'},
     banned:{text:'🚫 영구 차단됨',color:'#ff4d4f'},
     auto_ban_exempt:{text:'↩️ 환자 복구(자동차단 제외)',color:'var(--ok)'}
   };
@@ -7066,6 +7114,7 @@ async function renderTraffic(m){
   let clusters=buildClusters();
   /* 감시 대상·병원 숨김은 서버 검색으로 새로 알게 된 공유 기기까지 반영하도록 화면을 그릴 때마다 묶음부터 다시 만들어 판정한다.
      묶음 안 IP 중 하나라도 영구 차단이면 banned가 이기고(실제 ban-check와 같음), 그때는 병원 기록으로 숨기지 않는다. */
+  const isWatchLabel=l=>Boolean(l&&l.label!=='clinic_ignore'&&l.label!=='memo'&&l.label!=='auto_ban_exempt');
   const computeWatch=()=>{
     clusters=buildClusters();
     return clusters.filter(c=>{
@@ -7074,8 +7123,8 @@ async function renderTraffic(m){
       const lbl=ipLbls.find(x=>x.label==='banned')||ipLbls[0]||null;
       const isClinic=!(lbl&&lbl.label==='banned')&&ipLbls.some(x=>x.label==='clinic_ignore');
       c.lbl=lbl;c.isClinic=isClinic;c.sharedFp=shared;
-      return !isClinic&&(c.score>=3||(lbl&&lbl.label!=='clinic_ignore'));
-    }).sort((a,b)=>((b.lbl?100:0)+b.score)-((a.lbl?100:0)+a.score)||b.sessions-a.sessions);
+      return !isClinic&&(c.score>=3||isWatchLabel(lbl));
+    }).sort((a,b)=>((isWatchLabel(b.lbl)?100:0)+b.score)-((isWatchLabel(a.lbl)?100:0)+a.score)||b.sessions-a.sessions);
   };
   const watchlist=computeWatch();
 
@@ -7157,7 +7206,7 @@ async function renderTraffic(m){
     return h;
   };
   /* (세션·IP) 한 줄짜리 행(최근 방문·서버 검색)의 관리 단추 */
-  const ipRowActionsHtml=(ip,fp,effLabel,lockMsg)=>{
+  const ipRowActionsHtml=(ip,fp,effLabel,lockMsg,curMemo)=>{
     const okIp=ip&&ip!=='-'&&ip!=='unknown';
     if(!okIp)return '<span class="sub">IP 미상</span>';
     if(lockMsg)return `<span class="sub">${esc(lockMsg)}</span>`;
@@ -7165,8 +7214,9 @@ async function renderTraffic(m){
     const key='ip:'+ip;
     const own=ownLabelAt(ip);
     let h='';
-    if(effLabel!=='clinic_ignore')h+=banBtnHtml(ip,fp,'','🚫 차단');
-    h+=lblBtnHtml(key,'clinic_ignore','우리 병원','🏥 제외',{expected:own})+lblBtnHtml(key,'competitor','','🕵️ 감시',{expected:own});
+    if(effLabel!=='clinic_ignore')h+=banBtnHtml(ip,fp,curMemo||'','🚫 차단');
+    h+=memoBtnHtml(key,effLabel,curMemo||'',{ownerOnly:effLabel==='banned'});
+    h+=lblBtnHtml(key,'clinic_ignore','우리 병원','🏥 제외',{expected:own})+lblBtnHtml(key,'competitor',curMemo||'','🕵️ 감시',{expected:own});
     return h;
   };
 
@@ -7209,12 +7259,12 @@ async function renderTraffic(m){
     return `<tr>
       <td style="white-space:nowrap">${fmtTime(s.lastAt)}</td>
       <td style="white-space:nowrap">${siteName(s.site)}</td>
-      <td style="font-family:monospace;font-size:12px">${esc(s.ip)}${loc?` <span class="sub">(${esc(loc)})</span>`:''}${s.fp?`<div class="sub">${esc(s.fp.slice(0,11))}${sharedS?SHARED_BADGE:''}</div>`:''}${clarityHtml}</td>
+      <td style="font-family:monospace;font-size:12px">${esc(s.ip)}${loc?` <span class="sub">(${esc(loc)})</span>`:''}${s.fp?`<div class="sub">${esc(s.fp.slice(0,11))}${sharedS?SHARED_BADGE:''}</div>`:''}${lbl&&lbl.memo?`<div class="sub" style="color:#ffd666;font-family:inherit">📝 ${esc(lbl.memo)}</div>`:''}${clarityHtml}</td>
       <td>${s.visitCount}회</td>
       <td>${s.maxStay}초</td>
       <td>${s.maxDepth}%</td>
       <td>${flags.join(' ')}</td>
-      <td style="white-space:nowrap">${ipRowActionsHtml(s.ip,banFp,lbl?lbl.label:'',lblErrLock||partialLocked([s.ip],s._clarityArr,s.fp,s.vid))}</td>
+      <td style="white-space:nowrap">${ipRowActionsHtml(s.ip,banFp,lbl?lbl.label:'',lblErrLock||partialLocked([s.ip],s._clarityArr,s.fp,s.vid),lbl?lbl.memo:'')}</td>
     </tr>`;
   };
   const myIp=(myIpData&&myIpData.ip)||'';
@@ -7258,7 +7308,7 @@ async function renderTraffic(m){
     const rowCls=[canExpand?'ban-ip-row':'',isOpen?'open':'',isWarn?'ban-warn-row':''].filter(Boolean).join(' ');
     const mainRow=`<tr class="${rowCls}"${canExpand?` data-ban-row-ip="${esc(cleanIp)}" onclick="toggleBannedIpHistory('${jevJsArg(cleanIp)}',event)"`:''}>
       <td style="font-family:monospace;font-size:12.5px"><b>${esc(disp)}</b> <span class="sub">(${isFp?'옛 기기 기록 · 현재 차단 미적용 — 해제로 정리':'IP 주소'})</span>${warnBadge}${locSub}</td>
-      <td>${esc(b.memo||'영구 차단')}</td>
+      <td>${esc(b.memo||'영구 차단')}${(isOwner&&!lockB)?` <button type="button" class="mini" style="padding:1px 5px;font-size:11px;margin-left:4px" title="사유 메모 수정" onclick="event.stopPropagation();trafficMemoBtn(this)"${dattr('lbl-key',b.key)}${dattr('lbl-val','banned')}${dattr('lbl-memo',b.memo||'')}>✏️</button>`:''}</td>
       <td style="white-space:nowrap">${fmtTime(b.updated_at)}</td>
       <td style="white-space:nowrap">${actHtml}</td>
     </tr>`;
@@ -7380,10 +7430,10 @@ async function renderTraffic(m){
     return `<tr>
       <td style="white-space:nowrap">${fmtTime(x.last_seen)}</td>
       <td style="white-space:nowrap">${esc(x.site_ko||'')}</td>
-      <td style="font-family:monospace;font-size:12px">${esc(ip)}${loc?` <span class="sub">(${esc(loc)})</span>`:''}${x.device_fp?`<div class="sub">${esc(String(x.device_fp).slice(0,11))}${shared?SHARED_BADGE:''}</div>`:''}${clarityHtml}</td>
+      <td style="font-family:monospace;font-size:12px">${esc(ip)}${loc?` <span class="sub">(${esc(loc)})</span>`:''}${x.device_fp?`<div class="sub">${esc(String(x.device_fp).slice(0,11))}${shared?SHARED_BADGE:''}</div>`:''}${lblO&&lblO.memo?`<div class="sub" style="color:#ffd666;font-family:inherit">📝 ${esc(lblO.memo)}</div>`:''}${clarityHtml}</td>
       <td>${Number(x.visit_count||1)}회 · ${Number(x.stay_sec||0)}초</td>
       <td>${lm?`<span style="color:${lm.color};font-weight:700">${lm.text}</span>`:'<span class="sub">-</span>'}</td>
-      <td style="white-space:nowrap">${ipRowActionsHtml(ip,banFp,effLabel,lblErrLock)}</td>
+      <td style="white-space:nowrap">${ipRowActionsHtml(ip,banFp,effLabel,lblErrLock,lblO?lblO.memo:'')}</td>
     </tr>`;
   };
   m.innerHTML=`
@@ -7522,11 +7572,13 @@ async function renderTraffic(m){
         ?`<div class="tr-warn-banner" id="trafficFalseBanBanner"><div><b>⚠️ 동네환자 오차단 확인 ${warnActiveCount}건</b> <span class="sub">· 자동 차단된 IP 중 실제 동네 환자일 가능성이 있는 건</span></div><button type="button" class="mini stamp" onclick="trafficJumpToFalseBanWarn()">바로 검토 →</button></div>`
         :'';
     }
+    const memoDbAll=typeof trafficMemoDbCollectRows==='function'?trafficMemoDbCollectRows({labelRows:TRAFFIC_LABEL_ROWS,ipLocMap,report:jevWatchReport(SETTINGS),settings:SETTINGS,sessions:allSessions}):[];
     const tabBar=document.getElementById('trafficSubTabs');
     if(tabBar){
       const tabDefs=[
         {id:'suspect',label:'🚨 의심 감시',badge:watchlistNow.length>0?String(watchlistNow.length):'',warn:false},
         {id:'ban',label:'🚫 차단·복구함',badge:warnActiveCount>0?String(warnActiveCount):(bannedList.length?String(bannedList.length):''),warn:warnActiveCount>0},
+        {id:'memo',label:'📝 IP 메모 DB',badge:memoDbAll.length?String(memoDbAll.length):'',warn:false},
         {id:'cal',label:'📅 날짜·방문통계',badge:'',warn:false},
         {id:'cfg',label:'⚙️ 감시·통계 설정',badge:'',warn:false}
       ];
@@ -7588,6 +7640,7 @@ async function renderTraffic(m){
       ? `<div class="tblwrap"><table><thead><tr><th>차단 대상 (IP / 기기)</th><th>사유 메모</th><th>차단 시각</th><th>관리</th></tr></thead><tbody>${bannedRowsHtml}</tbody></table></div>`
       : banEmptyHtml}
   </div>
+  ${typeof trafficMemoDbCardHtml==='function'?trafficMemoDbCardHtml({rows:memoDbAll,isOwner,lblErr,lblErrLock,filter:TRAFFIC_MEMO_FILTER,query:TRAFFIC_MEMO_QUERY,labelMap}):''}
   ${typeof trafficCalCardHtml==='function'?trafficCalCardHtml({report:jevWatchReport(SETTINGS),isOwner:ME.role==='owner',labelMap}):''}
   <div class="tr-mkfeed-slot" data-tr-sec="cal"><div class="card" id="mkFeedAnchorCard" style="display:none"><h2>방문자·광고 관제</h2></div></div>
   ${typeof jevWatchPanelHtml==='function'?jevWatchPanelHtml({report:jevWatchReport(SETTINGS),config:jevWatchConfig(SETTINGS),isOwner:ME.role==='owner',labelMap}):''}
@@ -8152,20 +8205,27 @@ function jevWatchRenderSectionsHtml(item){
     </div>`;
   }).join('')}</div></div>`;
 }
-function jevWatchLiveLabel(item,labelMap){
+function jevWatchLiveLabelRow(item,labelMap){
   if(labelMap&&typeof labelMap.get==='function'){
     const ips=Array.isArray(item&&item.ips)?item.ips:(item&&item.ip?[item.ip]:[]);
-    for(const ip of ips){
-      const hit=ip?labelMap.get('ip:'+ip):null;
-      if(hit&&hit.label)return hit.label;
+    for(const rawIp of ips){
+      const ip=String(rawIp||'').trim();
+      if(!ip)continue;
+      const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(ip):ip;
+      const hit=labelMap.get('ip:'+ip)||(nip?labelMap.get('ip:'+nip):null);
+      if(hit&&hit.label)return {key:hit.key||('ip:'+(nip||ip)),label:String(hit.label),memo:String(hit.memo||'')};
     }
     if(item&&item.fp&&item.fp!=='fp_unknown'){
       const fpHit=labelMap.get('fp:'+item.fp);
-      if(fpHit&&fpHit.label)return fpHit.label;
+      if(fpHit&&fpHit.label)return {key:fpHit.key||('fp:'+item.fp),label:String(fpHit.label),memo:String(fpHit.memo||'')};
     }
   }
   const rawEx=item&&item.existing_label;
-  return (rawEx&&typeof rawEx==='object')?String(rawEx.label||''):String(rawEx||'');
+  if(rawEx&&typeof rawEx==='object')return {key:'',label:String(rawEx.label||''),memo:String(rawEx.memo||'')};
+  return {key:'',label:String(rawEx||''),memo:''};
+}
+function jevWatchLiveLabel(item,labelMap){
+  return jevWatchLiveLabelRow(item,labelMap).label;
 }
 function jevWatchRegionRowHtml(r,isOwner){
   const aliasStr=(r.aliases||[]).join(', ');
@@ -8344,17 +8404,26 @@ function jevWatchDetailHtml({item,mkFeed,isOwner,labelMap,rowKey}={}){
   const cities=Array.isArray(item.cities)?item.cities.filter(Boolean).join(', '):'';
   const fitsTxt=item.fits!=null?Number(item.fits).toFixed(2):'-';
   const intTxt=item.intensity!=null?Number(item.intensity).toFixed(2):'-';
-  const liveLbl=jevWatchLiveLabel(item,labelMap);
+  const lblRow=jevWatchLiveLabelRow(item,labelMap);
+  const liveLbl=lblRow.label;
+  const lblMemo=String(lblRow.memo||'').trim();
   const lblBadge=liveLbl==='banned'?'<span class="b no">🚫 영구차단</span>'
     :liveLbl==='competitor'?'<span class="b wait">🕵️ 경쟁감시</span>'
-    :liveLbl==='clinic_ignore'?'<span class="b ok">🏥 병원제외</span>':'';
+    :liveLbl==='clinic_ignore'?'<span class="b ok">🏥 병원제외</span>'
+    :liveLbl==='auto_ban_exempt'?'<span class="b ok">↩️ 환자복구</span>'
+    :liveLbl==='memo'?'<span class="b mid">📝 메모</span>'
+    :liveLbl==='watch'?'<span class="b">👁️ 주시</span>':'';
   const playerUrl=typeof item.clarity_player_url==='string'&&/^https:\/\/clarity\.microsoft\.com\/player\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(item.clarity_player_url)?item.clarity_player_url:'';
   const headBtns=[];
   if(playerUrl)headBtns.push(`<a class="mini stamp" href="${esc(playerUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 영상 바로 보기</a>`);
+  if(isOwner&&ip&&!(typeof TRAFFIC_LABELS_LOCKED!=='undefined'&&TRAFFIC_LABELS_LOCKED)){
+    headBtns.push(`<button type="button" class="mini" onclick="event.stopPropagation();editVisitorMemo('ip:${jevJsArg(ip)}','${jevJsArg(liveLbl)}','${jevJsArg(lblMemo)}')">📝 메모</button>`);
+  }
   headBtns.push('<button type="button" class="mini" onclick="jevWatchRefreshMkFeed()">🔄 새로고침</button>');
   const headHtml=`<div class="jw-detail-head">
     <div style="min-width:0">
       <div style="font-size:14px"><b>${esc(ip||item.cluster_id||'-')}</b>${extraIps} ${lblBadge}</div>
+      ${lblMemo?`<div class="sub" style="color:#ffd666;margin-top:2px">📝 ${esc(lblMemo)}</div>`:''}
       <div class="sub">${esc(jevKoLoc(item.cities,item.country))} · ${esc(jevKoDevice(item.device_type))}${jevKoIsp(item.isp_type)?` · ${esc(jevKoIsp(item.isp_type))}`:''}${item.traffic_source?` · ${esc(jevKoChannel(item.traffic_source))}`:''}</div>
       <div class="sub" style="margin-top:2px">의심 <b>${esc(fitsTxt)}</b> · 심각 <b>${esc(intTxt)}</b> · ${esc(jevWatchSuspectLabel(item.suspect_type))}</div>
     </div>
@@ -8699,10 +8768,15 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
     const cities=Array.isArray(it.cities)?it.cities.filter(Boolean).join(', '):'';
     const seenTxt=jevWatchFmtKst(it.last_seen);
     const seenBadge=seenTxt?`<div class="sub" style="color:#9fe6e9;margin-top:3px">🕒 ${esc(seenTxt)}</div>`:'';
-    const liveLbl=jevWatchLiveLabel(it,labelMap);
+    const lblRow=jevWatchLiveLabelRow(it,labelMap);
+    const liveLbl=lblRow.label;
+    const lblMemo=String(lblRow.memo||'').trim();
     const lblBadge=liveLbl==='banned'?'<span class="b no">🚫 영구차단</span>'
       :liveLbl==='competitor'?'<span class="b wait">🕵️ 경쟁감시</span>'
-      :liveLbl==='clinic_ignore'?'<span class="b ok">🏥 병원제외</span>':'';
+      :liveLbl==='clinic_ignore'?'<span class="b ok">🏥 병원제외</span>'
+      :liveLbl==='auto_ban_exempt'?'<span class="b ok">↩️ 환자복구</span>'
+      :liveLbl==='memo'?'<span class="b mid">📝 메모</span>'
+      :liveLbl==='watch'?'<span class="b">👁️ 주시</span>':'';
     const actBadge=it.action==='immediate_alert'?'<span class="b no">🚨 즉시</span>'
       :it.action==='fallback_code_only'?'<span class="b mid">⚙️ 코드거름</span>'
       :'<span class="b wait">📋 요약</span>';
@@ -8746,33 +8820,38 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
     }
     const fitsTxt=it.fits!=null?Number(it.fits).toFixed(2):'-';
     const intTxt=it.intensity!=null?Number(it.intensity).toFixed(2):'-';
-    const memo=`Jev ${jevWatchSuspectLabel(it.suspect_type)} (${cities||it.country||'-'})`;
+    const memo=lblMemo||`Jev ${jevWatchSuspectLabel(it.suspect_type)} (${cities||it.country||'-'})`;
     const extraIps=Array.isArray(it.ips)&&it.ips.length>1?` <span class="sub">+${it.ips.length-1}</span>`:'';
     const btns=[];
     const playerUrl=typeof it.clarity_player_url==='string'&&/^https:\/\/clarity\.microsoft\.com\/player\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(it.clarity_player_url)?it.clarity_player_url:'';
     const recUrl=typeof it.clarity_recordings_url==='string'&&/^https:\/\/clarity\.microsoft\.com\/projects\/view\/[A-Za-z0-9_-]+\/impressions$/.test(it.clarity_recordings_url)?it.clarity_recordings_url:'';
     const cid=typeof it.clarity_id==='string'&&/^[A-Za-z0-9_-]{4,64}$/.test(it.clarity_id)?it.clarity_id:'';
+    const labelsLocked=typeof TRAFFIC_LABELS_LOCKED!=='undefined'&&TRAFFIC_LABELS_LOCKED;
     if(playerUrl){
       btns.push(`<a class="mini stamp" href="${esc(playerUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 영상 바로 보기</a>`);
     }else if(cid){
       btns.push(`<button type="button" class="mini" onclick="jevWatchCopyCid('${jevJsArg(cid)}')">📋 ID 복사</button>`);
       if(recUrl)btns.push(`<a class="mini" href="${esc(recUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 녹화 목록</a>`);
     }
-    if(isOwner&&ip&&liveLbl!=='banned'){
-      btns.push(`<button type="button" class="mini" style="border-color:#ff4d4f;color:#ff7875" onclick="banVisitorPermanently('${jevJsArg(ip)}','${jevJsArg(fp)}','${jevJsArg(memo)}')">🚫 영구차단</button>`);
+    if(isOwner&&ip&&!labelsLocked){
+      btns.push(`<button type="button" class="mini" onclick="event.stopPropagation();editVisitorMemo('ip:${jevJsArg(ip)}','${jevJsArg(liveLbl)}','${jevJsArg(lblMemo)}')">📝 메모</button>`);
     }
-    if(key&&liveLbl!=='competitor'&&liveLbl!=='banned'){
-      btns.push(`<button type="button" class="mini" onclick="setVisitorLabel('${jevJsArg(key)}','competitor','${jevJsArg(memo)}')">🕵️ 감시</button>`);
+    if(isOwner&&ip&&liveLbl!=='banned'&&!labelsLocked){
+      btns.push(`<button type="button" class="mini" style="border-color:#ff4d4f;color:#ff7875" onclick="event.stopPropagation();banVisitorPermanently('${jevJsArg(ip)}','${jevJsArg(fp)}','${jevJsArg(memo)}')">🚫 영구차단</button>`);
     }
-    if(key&&liveLbl!=='clinic_ignore'&&liveLbl!=='banned'){
-      btns.push(`<button type="button" class="mini" onclick="setVisitorLabel('${jevJsArg(key)}','clinic_ignore','${jevJsArg(memo)}')">🏥 병원제외</button>`);
+    if(key&&liveLbl!=='competitor'&&liveLbl!=='banned'&&!labelsLocked){
+      btns.push(`<button type="button" class="mini" onclick="event.stopPropagation();setVisitorLabel('${jevJsArg(key)}','competitor','${jevJsArg(memo)}','${jevJsArg(liveLbl)}')">🕵️ 감시</button>`);
     }
-    if(key&&liveLbl&&(liveLbl!=='banned'||isOwner)){
-      btns.push(`<button type="button" class="mini" onclick="setVisitorLabel('${jevJsArg(key)}','')">해제</button>`);
+    if(key&&liveLbl!=='clinic_ignore'&&liveLbl!=='banned'&&!labelsLocked){
+      btns.push(`<button type="button" class="mini" onclick="event.stopPropagation();setVisitorLabel('${jevJsArg(key)}','clinic_ignore','${jevJsArg(memo)}','${jevJsArg(liveLbl)}')">🏥 병원제외</button>`);
     }
+    if(key&&liveLbl&&(liveLbl!=='banned'||isOwner)&&!labelsLocked){
+      btns.push(`<button type="button" class="mini" onclick="event.stopPropagation();setVisitorLabel('${jevJsArg(key)}','',undefined,'${jevJsArg(liveLbl)}')">해제</button>`);
+    }
+    const lblMemoSub=lblMemo?`<div class="sub" style="color:#ffd666;margin-top:2px">📝 ${esc(lblMemo)}</div>`:'';
     return `<tr class="jw-row${isActive?' jw-active':''}" data-jw-rowkey="${esc(rk)}" onclick="jevWatchSelectRow('${jevJsArg(rk)}',event)">
       <td>${actBadge} ${typeBadge}${seenBadge}<div>${v5Badges} ${lblBadge}</div></td>
-      <td><b>${esc(ip||it.cluster_id||'-')}</b>${extraIps}${reentrySub}<div class="sub">${esc(jevKoLoc(it.cities,it.country))} · ${esc(jevKoDevice(it.device_type))}${jevKoIsp(it.isp_type)?` · ${esc(jevKoIsp(it.isp_type))}`:''}${it.traffic_source?` · <span class="jw-ch-tag ${jevKoChannelCls(it.traffic_source)}">${esc(jevKoChannel(it.traffic_source))}</span>`:''}${fp2Tag?`<span title="${esc(fp2Tag.replace(/^ · /,''))}"> · 🧬</span>`:''}</div>${feedPreview}</td>
+      <td><b>${esc(ip||it.cluster_id||'-')}</b>${extraIps}${lblMemoSub}${reentrySub}<div class="sub">${esc(jevKoLoc(it.cities,it.country))} · ${esc(jevKoDevice(it.device_type))}${jevKoIsp(it.isp_type)?` · ${esc(jevKoIsp(it.isp_type))}`:''}${it.traffic_source?` · <span class="jw-ch-tag ${jevKoChannelCls(it.traffic_source)}">${esc(jevKoChannel(it.traffic_source))}</span>`:''}${fp2Tag?`<span title="${esc(fp2Tag.replace(/^ · /,''))}"> · 🧬</span>`:''}</div>${feedPreview}</td>
       <td title="최근 30일 방문 횟수(30분 이상 간격 기준) / 최근 90일 탐색 구역·체류·행동 누적"><b>30일 ${Number(it.visits_30d||0)}회</b> / ${Number(it.section_count||0)}구역<div class="sub">${esc(jevWatchFmtDwell(it.total_dwell_sec||0))} · ${esc(jevKoArea(it.service_area_match))}${densitySub}</div></td>
       <td class="jw-score-cell"><div class="jw-score-line">의심 <b>${esc(fitsTxt)}</b></div><div class="jw-score-line">심각 <b>${esc(intTxt)}</b></div><div class="sub jw-type-txt">${esc(jevWatchSuspectLabel(it.suspect_type))}</div></td>
       <td style="white-space:nowrap"><div class="chips">${btns.join('')||'<span class="sub">-</span>'}</div></td>
@@ -9354,7 +9433,8 @@ async function trafficCalLoadAllVisitors(startDs,endDs){
   st.allLoading=false;
   trafficCalRerender();
 }
-function trafficCalResultsBodyHtml({report,labelMap}={}){
+function trafficCalResultsBodyHtml({report,labelMap,isOwner}={}){
+  const isOwnerCal=(typeof isOwner==='boolean')?isOwner:(typeof ME!=='undefined'&&ME.role==='owner');
   const st=trafficCalState();
   if(!st.start)return '<div class="empty" style="margin-top:10px">👆 위 달력에서 날짜를 클릭하면 해당 날짜의 방문자 IP 목록과 행동 기록이 바로 아래에 표시됩니다.</div>';
   const rangeTxt=st.start===st.end?st.start:`${st.start} ~ ${st.end}`;
@@ -9384,6 +9464,7 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
     if(lbl.label==='auto_ban_exempt')return '<span class="b ok">✅ 환자 복구</span>';
     if(lbl.label==='clinic_ignore')return '<span class="b ok">🏥 병원</span>';
     if(lbl.label==='watch')return '<span class="b">👁️ 감시</span>';
+    if(lbl.label==='memo')return '<span class="b mid">📝 메모</span>';
     return '';
   };
   const evTypeKo=t=>({
@@ -9402,7 +9483,9 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
       const secs=(Array.isArray(it.sections_viewed)?it.sections_viewed:[]).map(s=>typeof jevWatchSectionMeta==='function'?jevWatchSectionMeta(s).label:s).join(' ');
       const loc=Array.isArray(it.cities)?it.cities.map(c=>typeof jevKoCity==='function'?jevKoCity(c):c).join(' '):'';
       const sType=typeof jevWatchSuspectLabel==='function'?jevWatchSuspectLabel(it.suspect_type):String(it.suspect_type||'');
-      const hay=[it.ip,...(Array.isArray(it.ips)?it.ips:[]),loc,secs,sType].join(' ').toLowerCase();
+      const nipQ=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(it.ip):String(it.ip||'').trim();
+      const lblQ=(labelMap&&labelMap.get('ip:'+nipQ))||null;
+      const hay=[it.ip,...(Array.isArray(it.ips)?it.ips:[]),loc,secs,sType,lblQ&&lblQ.memo?lblQ.memo:''].join(' ').toLowerCase();
       return hay.includes(q);
     });
     if(!susList.length){
@@ -9420,6 +9503,9 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
       const secChips=secs.slice(0,4).map(p=>`<span class="mini" style="font-size:10.5px">${esc(typeof jevWatchSectionMeta==='function'?jevWatchSectionMeta(p).label:p)}</span>`).join(' ');
       const extraIps=Array.isArray(it.ips)&&it.ips.length>1?` <span class="sub">+${it.ips.length-1}</span>`:'';
       const vidBtn=it.clarity_player_url?`<a class="mini" href="${esc(it.clarity_player_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">🎬 영상</a>`:'';
+      const labelsLockedCal=typeof TRAFFIC_LABELS_LOCKED!=='undefined'&&TRAFFIC_LABELS_LOCKED;
+      const memoBtnCal=(isOwnerCal&&!labelsLockedCal)?`<button type="button" class="mini" onclick="event.stopPropagation();editVisitorMemo('ip:${jevJsArg(nip||it.ip)}','${jevJsArg((lbl&&lbl.label)||'')}','${jevJsArg((lbl&&lbl.memo)||'')}')">📝 메모</button>`:'';
+      const memoSubCal=(lbl&&lbl.memo)?`<div class="sub" style="color:#ffd666">📝 ${esc(lbl.memo)}</div>`:'';
       const banBtn=(!lbl||(lbl.label!=='banned'&&lbl.label!=='clinic_ignore'))?`<button type="button" class="mini" style="border-color:#ff4d4f;color:#ff7875" onclick="event.stopPropagation();banVisitorPermanently('${jevJsArg(it.ip)}','','날짜조회 차단 (${jevJsArg(rangeTxt)})')">🚫 영구차단</button>`:'';
       const detBtn=`<a class="mini" style="text-decoration:none" href="${esc(trafficCalDetailTabUrl(rowKey))}" target="_blank" rel="noopener noreferrer" title="새 탭에서 의심 감시 상세 열기" onclick="event.stopPropagation()">🔍 상세 ↗</a>`;
       let drawer='';
@@ -9444,11 +9530,11 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
       }
       return `<tr class="jw-cal-row${isOpen?' open':''}" onclick="trafficCalToggleExpand('${jevJsArg(it.ip)}')">
         <td class="sub" style="white-space:nowrap">${isOpen?'▾':'▸'} ${esc(tLast.slice(5))}</td>
-        <td><b>${esc(it.ip)}</b>${extraIps} ${labelBadge(lbl)}${trafficCalIsReentryItem(it)?' <span class="b no">🔄 차단기기 재접속</span>':''}<div class="sub">${esc(locTxt||'-')} · ${esc(devTxt||'-')}</div>${trafficReentryMemoSubHtml(it,labelMap)}</td>
+        <td><b>${esc(it.ip)}</b>${extraIps} ${labelBadge(lbl)}${trafficCalIsReentryItem(it)?' <span class="b no">🔄 차단기기 재접속</span>':''}<div class="sub">${esc(locTxt||'-')} · ${esc(devTxt||'-')}</div>${memoSubCal}${trafficReentryMemoSubHtml(it,labelMap)}</td>
         <td style="white-space:nowrap">${Number(it.visits_30d||0)}회 · ${esc(jevWatchFmtDwell(Number(it.total_dwell_sec||0)))}</td>
         <td style="white-space:nowrap">의심 <b>${Number(it.fits||0).toFixed(2)}</b> · 심각 <b>${Number(it.intensity||0).toFixed(2)}</b><div class="sub">${esc(typeof jevWatchSuspectLabel==='function'?jevWatchSuspectLabel(it.suspect_type):(it.suspect_type||'-'))}</div></td>
         <td><div class="chips">${secChips||'-'}</div></td>
-        <td style="white-space:nowrap"><div class="chips">${vidBtn}${detBtn}${banBtn}</div></td>
+        <td style="white-space:nowrap"><div class="chips">${vidBtn}${detBtn}${memoBtnCal}${banBtn}</div></td>
       </tr>${drawer}`;
     }).join('');
     return `<div class="tblwrap" style="margin-top:8px;max-height:52vh"><table><thead><tr><th>최근 접속</th><th>IP / 지역·기기</th><th>30일 방문·체류</th><th>의심·심각·유형</th><th>둘러본 구역</th><th>조치</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>${susList.length>200?`<div class="sub" style="margin-top:4px">상위 200건만 표시됨 (전체 ${susList.length}건)</div>`:''}`;
@@ -9532,7 +9618,7 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
     const clkTxt=(Array.isArray(r.clicks)?r.clicks:[]).join(' ');
     const locTxt=typeof jevKoLoc==='function'?jevKoLoc(r.city,r.country):`${r.city||''} ${r.country||''}`;
     const prevBan=(sus&&Array.isArray(sus.matched_banned_ips)?sus.matched_banned_ips.join(' '):'');
-    const hay=[r.ip,locTxt,secTxt,clkTxt,sus?sus.suspect_type:'',prevBan].join(' ').toLowerCase();
+    const hay=[r.ip,locTxt,secTxt,clkTxt,sus?sus.suspect_type:'',prevBan,lbl&&lbl.memo?lbl.memo:''].join(' ').toLowerCase();
     return hay.includes(q);
   });
   if(!filtered.length){
@@ -9556,7 +9642,7 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
     const reBdg=isRe?` <span class="b no">🔄 차단기기 재접속</span>`:'';
     const comboBdg=isCombo?` <span class="b" style="background:rgba(250,173,20,.16);color:#ffd666;border:1px solid rgba(250,173,20,.45)">🎯 팝업+의료진</span>`:'';
     const reSub=isRe?trafficReentryMemoSubHtml(sus,labelMap):'';
-    const banMemoSub=(lbl&&lbl.label==='banned'&&lbl.memo)?`<div class="sub" style="color:#ffd666">📝 ${esc(lbl.memo)}</div>`:'';
+    const banMemoSub=(lbl&&lbl.memo)?`<div class="sub" style="color:#ffd666">📝 ${esc(lbl.memo)}</div>`:'';
     const susBdg=sus?` <span class="b" style="background:rgba(255,77,79,.18);color:#ff9c9e;border:1px solid rgba(255,77,79,.4)">🤖 의심 ${Number(sus.fits||0).toFixed(2)}</span>`:'';
     const isOpen=st.expandedIp===r.ip;
     const secChips=[
@@ -9568,6 +9654,8 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
     const tFirst=trafficCalKstTime(r.firstAt);
     const vidUrl=(sus&&sus.clarity_player_url)||'';
     const vidBtn=vidUrl?`<a class="mini" href="${esc(vidUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">🎬 영상</a>`:'';
+    const labelsLockedAll=typeof TRAFFIC_LABELS_LOCKED!=='undefined'&&TRAFFIC_LABELS_LOCKED;
+    const memoBtnAll=(isOwnerCal&&!labelsLockedAll)?`<button type="button" class="mini" onclick="event.stopPropagation();editVisitorMemo('ip:${jevJsArg(nip||r.ip)}','${jevJsArg((lbl&&lbl.label)||'')}','${jevJsArg((lbl&&lbl.memo)||'')}')">📝 메모</button>`:'';
     const banBtn=(!lbl||(lbl.label!=='banned'&&lbl.label!=='clinic_ignore'))?`<button type="button" class="mini" style="border-color:#ff4d4f;color:#ff7875" onclick="event.stopPropagation();banVisitorPermanently('${jevJsArg(r.ip)}','','날짜조회 차단 (${jevJsArg(rangeTxt)})')">🚫 영구차단</button>`:'';
     const cidBtn=r.cid?`<button type="button" class="mini" onclick="event.stopPropagation();jevWatchCopyCid('${jevJsArg(r.cid)}')">📋 ID복사</button>`:'';
     let drawer='';
@@ -9617,7 +9705,7 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
       <td><b>${esc(r.ip)}</b> ${labelBadge(lbl)}${blkBdg}${h403Bdg}${reBdg}${comboBdg}${susBdg}<div class="sub">${esc(jevKoLoc(r.city,r.country))} · ${r.isMobile?'모바일':'PC'}</div>${banMemoSub}${reSub}</td>
       <td style="white-space:nowrap">${r.events}건 · ${esc(jevWatchFmtDwell(r.dwell))}</td>
       <td><div class="chips">${secChips||'-'}</div>${clkTxt}</td>
-      <td style="white-space:nowrap"><div class="chips">${vidBtn}${cidBtn}${banBtn}</div></td>
+      <td style="white-space:nowrap"><div class="chips">${vidBtn}${cidBtn}${memoBtnAll}${banBtn}</div></td>
     </tr>${drawer}`;
   }).join('');
   return `<div class="tblwrap" style="margin-top:8px;max-height:52vh"><table><thead><tr><th>최근 시각</th><th>IP / 지역·기기</th><th>방문·체류</th><th>둘러본 구역·클릭</th><th>조치</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>${filtered.length>200?`<div class="sub" style="margin-top:4px">상위 200건만 표시됨 (전체 ${filtered.length}건)</div>`:''}`;
@@ -9733,7 +9821,7 @@ function trafficCalCardHtml({report,isOwner,labelMap}={}){
       <input type="search" id="trafficCalQueryInput" class="jw-cal-search" placeholder="IP · 지역 · 구역 · 클릭 검색" value="${esc(st.query||'')}" oninput="trafficCalSetQuery(this.value)">
       <button type="button" class="mini" onclick="trafficCalSetQuick('all')">✕ 선택 해제</button>
     </div>
-    <div id="trafficCalResultsBody">${trafficCalResultsBodyHtml({report,labelMap})}</div>`:'<div class="empty" style="margin-top:10px">👆 위 달력에서 날짜를 클릭하면 해당 날짜의 방문자 IP 목록과 행동 기록이 바로 아래에 표시됩니다.</div>';
+    <div id="trafficCalResultsBody">${trafficCalResultsBodyHtml({report,labelMap,isOwner})}</div>`:'<div class="empty" style="margin-top:10px">👆 위 달력에서 날짜를 클릭하면 해당 날짜의 방문자 IP 목록과 행동 기록이 바로 아래에 표시됩니다.</div>';
   return `<div class="card" id="trafficCalCard" data-tr-sec="cal">
     <div class="jw-cal-head">
       <h2 style="margin:0">📅 날짜별 방문자 캘린더 <span class="sub">(${esc(rangeTxt)})</span></h2>
@@ -9765,6 +9853,340 @@ function trafficCalCardHtml({report,isOwner,labelMap}={}){
       ${cells.join('')}
     </div>
     ${resultsSection}
+  </div>`;
+}
+
+/* ===== 📝 IP 메모 DB (미차단·감시·차단·복구 메모 통합 조회·편집·내보내기) ===== */
+function trafficMemoDbLabelInfo(label){
+  const map={
+    memo:{text:'📝 일반 메모',cls:'b mid',group:'memo'},
+    watch:{text:'👁️ 주시 대상',cls:'b',group:'watch'},
+    competitor:{text:'🕵️ 경쟁치과',cls:'b wait',group:'watch'},
+    agency:{text:'📣 대행사',cls:'b wait',group:'watch'},
+    banned:{text:'🚫 영구차단',cls:'b no',group:'banned'},
+    auto_ban_exempt:{text:'↩️ 환자 복구',cls:'b ok',group:'clinic'},
+    clinic_ignore:{text:'🏥 우리병원',cls:'b ok',group:'clinic'}
+  };
+  return Object.prototype.hasOwnProperty.call(map,label)?map[label]:{text:String(label||'기타'),cls:'b mid',group:'memo'};
+}
+function trafficMemoDbCollectRows({labelRows,ipLocMap,report,settings,sessions}={}){
+  const src=Array.isArray(labelRows)?labelRows:[];
+  const repItems=(report&&Array.isArray(report.items))?report.items:[];
+  const repByIp=new Map();
+  repItems.forEach(it=>{
+    if(!it)return;
+    const ips=Array.isArray(it.ips)&&it.ips.length?it.ips:(it.ip?[it.ip]:[]);
+    ips.forEach(rawIp=>{
+      const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(rawIp):String(rawIp||'').trim();
+      if(nip&&!repByIp.has(nip))repByIp.set(nip,it);
+    });
+  });
+  const archItems=(typeof banArchiveGet==='function')?banArchiveGet(settings).items:[];
+  const archByIp=new Map();
+  archItems.forEach(it=>{
+    if(!it||!it.ip)return;
+    const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(it.ip):String(it.ip||'').trim();
+    if(nip&&!archByIp.has(nip))archByIp.set(nip,it);
+  });
+  const sessByIp=new Map();
+  (Array.isArray(sessions)?sessions:[]).forEach(s=>{
+    if(!s||!s.ip)return;
+    const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(s.ip):String(s.ip||'').trim();
+    if(!nip)return;
+    const prev=sessByIp.get(nip);
+    if(!prev||String(s.lastAt||'')>String(prev.lastAt||''))sessByIp.set(nip,s);
+  });
+  return src.filter(r=>{
+    if(!r||typeof r.key!=='string')return false;
+    const lbl=String(r.label||'').trim();
+    const memo=String(r.memo||'').trim();
+    return lbl==='memo'||memo!=='';
+  }).map(r=>{
+    const key=String(r.key||'').trim();
+    const isIp=key.startsWith('ip:');
+    const disp=key.replace(/^(ip:|fp:|net6:)/,'');
+    const nip=isIp?(typeof trafficNormalizeIp==='function'?trafficNormalizeIp(disp):disp):'';
+    const rep=nip?repByIp.get(nip)||null:null;
+    const arch=nip?archByIp.get(nip)||null:null;
+    const sess=nip?sessByIp.get(nip)||null:null;
+    const loc=(nip&&ipLocMap&&ipLocMap.get(nip))
+      ||(rep?jevKoLoc(rep.cities,rep.country):'')
+      ||(arch?jevKoLoc(arch.cities,arch.country):'')
+      ||(sess?trafficFormatLoc(sess.city,sess.country):'');
+    const dev=(rep&&rep.device_type)?jevKoDevice(rep.device_type):((arch&&arch.device_type)?jevKoDevice(arch.device_type):'');
+    const lastAt=(rep&&rep.last_seen)||(sess&&sess.lastAt)||'';
+    const visits30=rep?Number(rep.visits_30d||0):(arch?Number(arch.visits_30d||0):(sess?Number(sess.visitCount||1):0));
+    const playerUrl=(rep&&rep.clarity_player_url)||(arch&&arch.clarity_player_url)||'';
+    const cid=(rep&&rep.clarity_id)||(arch&&arch.clarity_id)||(sess&&Array.isArray(sess._clarityArr)&&sess._clarityArr[0])||'';
+    const info=trafficMemoDbLabelInfo(String(r.label||'').trim());
+    return {
+      key,
+      ip:nip||(isIp?disp:''),
+      disp,
+      isIp,
+      label:String(r.label||'').trim(),
+      memo:String(r.memo||'').trim(),
+      updated_at:String(r.updated_at||''),
+      loc:String(loc||''),
+      dev:String(dev||''),
+      lastAt:String(lastAt||''),
+      visits30,
+      playerUrl:typeof playerUrl==='string'&&/^https:\/\/clarity\.microsoft\.com\/player\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(playerUrl)?playerUrl:'',
+      cid:String(cid||''),
+      group:info.group
+    };
+  }).sort((a,b)=>String(b.updated_at||'').localeCompare(String(a.updated_at||'')));
+}
+function trafficMemoDbFilterRows(rows,filter,query){
+  const list=Array.isArray(rows)?rows:[];
+  const f=String(filter||'all');
+  const q=String(query||'').trim().toLowerCase();
+  return list.filter(r=>{
+    if(f!=='all'&&r.group!==f)return false;
+    if(!q)return true;
+    const hay=[r.disp,r.ip,r.key,r.memo,r.loc,r.dev,r.cid,trafficMemoDbLabelInfo(r.label).text].join(' ').toLowerCase();
+    return hay.includes(q);
+  });
+}
+function trafficMemoDbRowsForExport(rows){
+  const header=['구분','대상(IP/키)','메모','지역','기기','최근방문','30일방문','ClarityID','Clarity영상URL','수정시각'];
+  const body=(Array.isArray(rows)?rows:[]).map(r=>[
+    trafficMemoDbLabelInfo(r.label).text.replace(/^\S+\s*/,''),
+    r.disp||r.key||'',
+    r.memo||'',
+    r.loc||'',
+    r.dev||'',
+    String(r.lastAt||'').replace('T',' ').slice(0,16),
+    r.visits30?String(r.visits30):'',
+    r.cid||'',
+    r.playerUrl||'',
+    String(r.updated_at||'').replace('T',' ').slice(0,16)
+  ]);
+  return [header,...body];
+}
+function trafficMemoDbExportCsv(){
+  if(typeof ME==='undefined'||ME.role!=='owner')return;
+  const allRows=trafficMemoDbCollectRows({labelRows:TRAFFIC_LABEL_ROWS,report:typeof jevWatchReport==='function'?jevWatchReport(SETTINGS):null,settings:SETTINGS});
+  const rows=trafficMemoDbFilterRows(allRows,TRAFFIC_MEMO_FILTER,TRAFFIC_MEMO_QUERY);
+  const grid=trafficMemoDbRowsForExport(rows);
+  const csv='\uFEFF'+grid.map(r=>r.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(',')).join('\r\n');
+  const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='IP_메모_DB_'+new Date(Date.now()+9*3600*1000).toISOString().slice(0,10)+'.csv';
+  document.body.appendChild(a);a.click();document.body.removeChild(a);
+  setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+}
+function trafficMemoDbCopyTsv(){
+  if(typeof ME==='undefined'||ME.role!=='owner')return;
+  const allRows=trafficMemoDbCollectRows({labelRows:TRAFFIC_LABEL_ROWS,report:typeof jevWatchReport==='function'?jevWatchReport(SETTINGS):null,settings:SETTINGS});
+  const rows=trafficMemoDbFilterRows(allRows,TRAFFIC_MEMO_FILTER,TRAFFIC_MEMO_QUERY);
+  const grid=trafficMemoDbRowsForExport(rows);
+  const tsv=grid.map(r=>r.map(c=>String(c).replace(/[\t\r\n]+/g,' ')).join('\t')).join('\n');
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(tsv).then(()=>alert(`IP 메모 DB ${rows.length}건을 복사했습니다.\n구글 시트 A1 셀에 붙여넣기(Ctrl+V)하세요.`)).catch(()=>prompt('구글 시트 붙여넣기용 데이터:',tsv));
+  }else{prompt('구글 시트 붙여넣기용 데이터:',tsv);}
+}
+async function saveManualIpMemo(){
+  if(typeof ME==='undefined'||ME.role!=='owner')return;
+  if(TRAFFIC_LABELS_LOCKED){alert(TRAFFIC_LOCK_MSG);return;}
+  const ipEl=document.getElementById('manualMemoIp');
+  const lblEl=document.getElementById('manualMemoLabel');
+  const txtEl=document.getElementById('manualMemoText');
+  const rawIp=(ipEl?ipEl.value:'').trim();
+  const chosenLabel=(lblEl?lblEl.value:'memo').trim()||'memo';
+  const memo=(txtEl?txtEl.value:'').trim();
+  if(!rawIp){alert('메모를 저장할 IP 주소를 입력하세요.');return;}
+  const cleanIp=trafficNormalizeIp(rawIp);
+  if(!cleanIp){alert('올바른 IPv4 또는 IPv6 주소를 입력하세요. (예: 192.0.2.1 또는 2001:db8:1::1)');return;}
+  if(!memo){alert('저장할 메모 내용을 입력하세요.');return;}
+  const allowedLbls=['memo','watch','competitor','agency'];
+  const targetLabel=allowedLbls.includes(chosenLabel)?chosenLabel:'memo';
+  const live=await fetchAllTrafficLabels();
+  if(!live.complete){alert('딱지 목록을 끝까지 확인하지 못해 저장을 중단했습니다: '+((live.error&&live.error.message)||''));return;}
+  const saveKey='ip:'+cleanIp;
+  const existing=(live.data||[]).find(x=>x&&typeof x.key==='string'&&x.key.startsWith('ip:')&&trafficNormalizeIp(x.key.slice(3))===cleanIp)||null;
+  const nowIso=new Date().toISOString();
+  let res=null;
+  try{
+    if(existing){
+      if(existing.label==='banned'||existing.label==='clinic_ignore'){
+        const ko=existing.label==='banned'?'영구 차단':'우리병원(제외)';
+        if(typeof confirm==='function'&&!confirm(`이미 [${ko}] 상태로 등록된 IP입니다.\n상태는 그대로 유지하고 메모만 업데이트할까요?`))return;
+        res=await sb.from('visitor_ip_labels').update({memo,updated_at:nowIso}).eq('key',existing.key).eq('label',existing.label).select('key');
+        if(res&&!res.error&&!(Array.isArray(res.data)&&res.data.length)){alert(TRAFFIC_STALE_MSG);render();return;}
+        if(existing.label==='banned'&&!res.error&&typeof banArchiveGet==='function'&&typeof SETTINGS==='object'&&SETTINGS){
+          try{
+            const arch=banArchiveGet(SETTINGS);
+            const idx=arch.items.findIndex(x=>x&&(trafficNormalizeIp(x.ip)||String(x.ip||'').trim())===cleanIp);
+            if(idx>=0){
+              arch.items[idx].memo=memo;
+              arch.updated_at=nowIso;
+              const val=JSON.stringify(arch);
+              await sb.from('app_settings').upsert({key:'visitor_watch.ban_archive',value:val},{onConflict:'key'});
+              SETTINGS['visitor_watch.ban_archive']=val;
+            }
+          }catch(_){}
+        }
+      }else{
+        const nextLbl=(existing.label==='auto_ban_exempt'&&targetLabel==='memo')?'auto_ban_exempt':targetLabel;
+        res=await sb.from('visitor_ip_labels').update({label:nextLbl,memo,updated_at:nowIso}).eq('key',existing.key).eq('label',existing.label).select('key');
+        if(res&&!res.error&&!(Array.isArray(res.data)&&res.data.length)){alert(TRAFFIC_STALE_MSG);render();return;}
+      }
+    }else{
+      res=await sb.from('visitor_ip_labels').insert([{key:saveKey,label:targetLabel,memo,updated_at:nowIso}]);
+      if(res&&res.error&&res.error.code==='23505'){alert(TRAFFIC_STALE_MSG);render();return;}
+    }
+  }catch(e){res={error:{message:String((e&&e.message)||e)}};}
+  if(res&&res.error){alert('메모 저장 실패: '+res.error.message);return;}
+  if(ipEl)ipEl.value='';
+  if(txtEl)txtEl.value='';
+  render();
+}
+async function trafficMemoDbSaveInline(key,curLabel,btn){
+  if(typeof ME==='undefined'||ME.role!=='owner')return;
+  if(TRAFFIC_LABELS_LOCKED){alert(TRAFFIC_LOCK_MSG);return;}
+  const row=btn&&btn.closest?btn.closest('tr'):null;
+  const inp=row&&row.querySelector('.memo-db-input');
+  const nextMemo=inp?inp.value.trim():'';
+  const nowIso=new Date().toISOString();
+  if(curLabel==='memo'&&!nextMemo){
+    await trafficMemoDbDeleteRow(key,curLabel);
+    return;
+  }
+  let res=null;
+  try{res=await sb.from('visitor_ip_labels').update({memo:nextMemo,updated_at:nowIso}).eq('key',key).eq('label',curLabel).select('key');}catch(e){res={data:null,error:{message:String((e&&e.message)||e)}};}
+  if(res&&res.error){alert('메모 저장 실패: '+res.error.message);return;}
+  if(!(res&&Array.isArray(res.data)&&res.data.length)){alert(TRAFFIC_STALE_MSG);render();return;}
+  if(curLabel==='banned'&&key.startsWith('ip:')&&typeof banArchiveGet==='function'&&typeof SETTINGS==='object'&&SETTINGS){
+    try{
+      const cleanIp=trafficNormalizeIp(key.slice(3))||key.slice(3);
+      const arch=banArchiveGet(SETTINGS);
+      const idx=arch.items.findIndex(x=>x&&(trafficNormalizeIp(x.ip)||String(x.ip||'').trim())===cleanIp);
+      if(idx>=0){
+        arch.items[idx].memo=nextMemo;
+        arch.updated_at=nowIso;
+        const val=JSON.stringify(arch);
+        await sb.from('app_settings').upsert({key:'visitor_watch.ban_archive',value:val},{onConflict:'key'});
+        SETTINGS['visitor_watch.ban_archive']=val;
+      }
+    }catch(_){}
+  }
+  const hit=TRAFFIC_LABEL_ROWS.find(x=>x&&x.key===key);
+  if(hit){hit.memo=nextMemo;hit.updated_at=nowIso;}
+  const mHit=TRAFFIC_LABEL_MAP&&typeof TRAFFIC_LABEL_MAP.get==='function'?TRAFFIC_LABEL_MAP.get(key):null;
+  if(mHit){mHit.memo=nextMemo;mHit.updated_at=nowIso;}
+  if(btn){btn.textContent='저장됨';setTimeout(()=>{btn.textContent='저장';},1200);}
+}
+async function trafficMemoDbDeleteRow(key,curLabel){
+  if(typeof ME==='undefined'||ME.role!=='owner')return;
+  if(TRAFFIC_LABELS_LOCKED){alert(TRAFFIC_LOCK_MSG);return;}
+  if(curLabel==='banned'){alert('영구 차단 IP는 삭제할 수 없습니다. 메모만 수정하거나 차단·복구함에서 해제하세요.');return;}
+  const disp=String(key||'').replace(/^(ip:|fp:|net6:)/,'');
+  const isMemoOnly=curLabel==='memo';
+  const msg=isMemoOnly?`[${disp}] 일반 메모를 삭제할까요?`:`[${disp}] 딱지는 유지하고 메모 내용만 비울까요?`;
+  if(typeof confirm==='function'&&!confirm(msg))return;
+  let res=null;
+  try{
+    if(isMemoOnly){
+      res=await sb.from('visitor_ip_labels').delete().eq('key',key).eq('label','memo').select('key');
+    }else{
+      res=await sb.from('visitor_ip_labels').update({memo:'',updated_at:new Date().toISOString()}).eq('key',key).eq('label',curLabel).select('key');
+    }
+  }catch(e){res={data:null,error:{message:String((e&&e.message)||e)}};}
+  if(res&&res.error){alert('처리 실패: '+res.error.message);return;}
+  if(!(res&&Array.isArray(res.data)&&res.data.length)){alert(TRAFFIC_STALE_MSG);render();return;}
+  render();
+}
+function trafficMemoDbJumpHistory(ip){
+  if(!ip)return;
+  TRAFFIC_QUERY=String(ip).trim();
+  if(typeof document!=='undefined'){
+    const inp=document.getElementById('trafficSearch');
+    if(inp)inp.value=TRAFFIC_QUERY;
+    const clearBtn=document.getElementById('trafficSearchClear');
+    if(clearBtn)clearBtn.style.display='';
+    if(typeof window!=='undefined'&&typeof window.scrollTo==='function')window.scrollTo({top:0,behavior:'smooth'});
+  }
+  if(typeof runTrafficServerSearch==='function')runTrafficServerSearch();
+}
+function trafficMemoDbCardHtml({rows,isOwner,lblErr,lblErrLock,filter,query,labelMap}={}){
+  if(!isOwner)return '';
+  const allRows=Array.isArray(rows)?rows:[];
+  const f=String(filter||'all');
+  const q=String(query||'');
+  const cnt={all:allRows.length,memo:0,watch:0,banned:0,clinic:0};
+  allRows.forEach(r=>{if(cnt[r.group]!=null)cnt[r.group]++;});
+  const filtered=trafficMemoDbFilterRows(allRows,f,q);
+  const fmtDt=iso=>{
+    if(!iso)return '-';
+    const d=new Date(iso);
+    if(Number.isNaN(d.getTime()))return String(iso).slice(0,16);
+    const mm=String(d.getMonth()+1).padStart(2,'0'),dd=String(d.getDate()).padStart(2,'0');
+    const hh=String(d.getHours()).padStart(2,'0'),mi=String(d.getMinutes()).padStart(2,'0');
+    return `${mm}-${dd} ${hh}:${mi}`;
+  };
+  const bodyRows=filtered.map(r=>{
+    const info=trafficMemoDbLabelInfo(r.label);
+    const metaParts=[r.loc,r.dev,r.visits30?`30일 ${r.visits30}회`:'',r.lastAt?`최근 ${fmtDt(r.lastAt)}`:''].filter(Boolean).join(' · ');
+    const vidHtml=r.playerUrl?` <a class="mini" href="${esc(r.playerUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none;font-size:11px">🎥 영상</a>`:'';
+    const actBtns=[];
+    if(lblErrLock){
+      actBtns.push('<span class="sub">조회 실패 — 새로고침 후 조작</span>');
+    }else{
+      if(r.ip)actBtns.push(`<button type="button" class="mini" onclick="trafficMemoDbJumpHistory('${jevJsArg(r.ip)}')">🔍 1년 이력</button>`);
+      if(r.ip&&r.label!=='banned'&&r.label!=='clinic_ignore'){
+        actBtns.push(`<button type="button" class="mini" style="border-color:#ff4d4f;color:#ff7875" onclick="banVisitorPermanently('${jevJsArg(r.ip)}','','${jevJsArg(r.memo)}')">🚫 영구차단</button>`);
+      }
+      if(r.label==='memo'){
+        actBtns.push(`<button type="button" class="mini" onclick="trafficMemoDbDeleteRow('${jevJsArg(r.key)}','memo')">🗑️ 삭제</button>`);
+      }else if(r.label!=='banned'){
+        actBtns.push(`<button type="button" class="mini" onclick="trafficMemoDbDeleteRow('${jevJsArg(r.key)}','${jevJsArg(r.label)}')">메모 비우기</button>`);
+      }
+    }
+    const memoCell=lblErrLock
+      ?esc(r.memo||'-')
+      :`<div style="display:flex;gap:4px;align-items:center"><input type="text" class="memo-db-input" value="${esc(r.memo||'')}" style="flex:1;min-width:160px;padding:4px 7px;font-size:12.5px" onkeydown="if(event.key==='Enter'){event.preventDefault();trafficMemoDbSaveInline('${jevJsArg(r.key)}','${jevJsArg(r.label)}',this.nextElementSibling);}"><button type="button" class="mini" onclick="trafficMemoDbSaveInline('${jevJsArg(r.key)}','${jevJsArg(r.label)}',this)">저장</button></div>`;
+    return `<tr>
+      <td style="white-space:nowrap"><span class="${info.cls}">${esc(info.text)}</span></td>
+      <td><b style="font-family:monospace;font-size:12.5px">${esc(r.disp)}</b>${vidHtml}${metaParts?`<div class="sub">${esc(metaParts)}</div>`:''}</td>
+      <td>${memoCell}</td>
+      <td class="sub" style="white-space:nowrap">${esc(fmtDt(r.updated_at))}</td>
+      <td style="white-space:nowrap"><span class="tr-btn-group">${actBtns.join('')}</span></td>
+    </tr>`;
+  }).join('');
+  const addForm=(isOwner&&!lblErr)?`<div data-owner-only="1" class="rowflex" style="gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px;padding:9px 10px;background:rgba(255,255,255,.025);border:1px solid var(--line);border-radius:9px">
+    <input id="manualMemoIp" placeholder="메모할 IP 직접 입력" style="width:165px;padding:5px 8px;font-size:12px">
+    <select id="manualMemoLabel" style="padding:5px 8px;font-size:12px;background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:6px">
+      <option value="memo">📝 일반 메모 (미차단·무알림)</option>
+      <option value="watch">👁️ 주시 대상 (재접속 알림)</option>
+      <option value="competitor">🕵️ 경쟁치과 추정 (재접속 알림)</option>
+      <option value="agency">📣 대행사 추정 (재접속 알림)</option>
+    </select>
+    <input id="manualMemoText" placeholder="메모 내용 (예: 아산 문의 환자, 추후 확인)" style="flex:1;min-width:190px;padding:5px 8px;font-size:12px" onkeydown="if(event.key==='Enter'){event.preventDefault();saveManualIpMemo();}">
+    <button type="button" class="mini stamp" onclick="saveManualIpMemo()">➕ 메모 저장</button>
+  </div>`:'';
+  const emptyHtml=q
+    ?trafficEmptyStateHtml('🔎',`검색어("${q}")와 일치하는 메모가 없습니다.`,'검색어를 지우거나 다른 구분 탭을 눌러 보세요.','<button type="button" class="mini" onclick="onTrafficMemoSearchInput(\'\')">✕ 검색 초기화</button>')
+    :trafficEmptyStateHtml('📝','저장된 IP 메모가 아직 없습니다.','위 입력창이나 의심 감시·달력·최근 방문 목록의 「✏️ 메모」 버튼으로 차단 없이 참고 메모를 남길 수 있습니다.','');
+  return `<div class="card" id="trafficMemoDbCard" data-tr-sec="memo" style="border-color:rgba(159,230,233,0.35)">
+    <div class="rowflex" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">
+      <h2 style="margin:0;color:#9fe6e9">📝 IP 메모 DB <span class="sub">(${filtered.length}${filtered.length!==allRows.length?`/${allRows.length}`:''}건 · 미차단 일반 메모 + 감시·차단·복구 통합)</span></h2>
+      ${(isOwner&&!lblErr)?`<span class="tr-btn-group"><button type="button" class="mini" onclick="trafficMemoDbExportCsv()">📥 CSV</button><button type="button" class="mini stamp" onclick="trafficMemoDbCopyTsv()">📋 구글시트</button></span>`:''}
+    </div>
+    <div class="hint" style="margin-bottom:10px">「📝 일반 메모」는 <b>영구 차단·텔레그램 재접속 알림·의심 목록 강제 편입 없이</b> 참고용으로만 보관됩니다. 나중에 해당 IP를 영구 차단하면 적어 둔 메모가 차단 사유로 자동 이어집니다.</div>
+    ${addForm}
+    <div class="tr-ban-filters" style="margin-bottom:10px">
+      <button type="button" class="tr-chip${f==='all'?' on':''}" onclick="setTrafficMemoFilter('all')">전체 메모 ${cnt.all}</button>
+      <button type="button" class="tr-chip${f==='memo'?' on':''}" onclick="setTrafficMemoFilter('memo')">📝 일반 메모(미차단) ${cnt.memo}</button>
+      <button type="button" class="tr-chip${f==='watch'?' on':''}" onclick="setTrafficMemoFilter('watch')">👁️ 감시·경쟁 ${cnt.watch}</button>
+      <button type="button" class="tr-chip${f==='banned'?' on':''}" onclick="setTrafficMemoFilter('banned')">🚫 영구차단 ${cnt.banned}</button>
+      <button type="button" class="tr-chip${f==='clinic'?' on':''}" onclick="setTrafficMemoFilter('clinic')">↩️ 복구·병원 ${cnt.clinic}</button>
+      <input id="trafficMemoSearch" type="search" value="${esc(q)}" placeholder="IP·메모·지역·Clarity ID 검색" style="margin-left:auto;min-width:190px;padding:5px 9px;font-size:12px" oninput="onTrafficMemoSearchInput(this.value)">
+    </div>
+    ${bodyRows
+      ?`<div class="tblwrap"><table><thead><tr><th>구분</th><th>IP / 지역·최근 활동</th><th>메모</th><th>수정 시각</th><th>관리</th></tr></thead><tbody id="trafficMemoDbTbody">${bodyRows}</tbody></table></div>`
+      :emptyHtml}
   </div>`;
 }
 

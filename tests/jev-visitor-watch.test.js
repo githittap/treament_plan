@@ -1228,3 +1228,52 @@ test('신규: 딥링크 7일 초과 과거 날짜 mkFeed 자동 확장 · 역순
   assert.match(html, /if\(!isTrafficDeepLink&&typeof HubIntro!=='undefined'&&HubIntro\.shouldShow/);
   assert.match(html, /trafficCalLoadAllVisitors\(st\.start,st\.end\)/);
 });
+
+test('신규: Jev 리포트·상세·달력에 📝 메모 버튼 및 일반 메모 표시 + IP 메모 DB 필터·내보내기', () => {
+  const ctx = makeSandbox({ window: {}, trafficEmptyStateHtml: (_i, t) => String(t || '') });
+  const rep = {
+    generated_at: '2026-12-23T12:00:00Z',
+    items: [
+      { ip: '203.0.113.44', visit_dates: ['2026-12-23'], last_seen: '2026-12-23T03:00:00Z', visits_30d: 2, total_dwell_sec: 90, fits: 0.72, intensity: 1.4, suspect_type: 'competitor_recon', sections_viewed: ['pricing'] },
+    ],
+  };
+  const labelMap = new Map([
+    ['ip:203.0.113.44', { key: 'ip:203.0.113.44', label: 'memo', memo: '지인 치과 확인 <script>alert(1)</script>' }],
+  ]);
+  const jwHtml = ctx.jevWatchReportCardInnerHtml({ report: rep, isOwner: true, labelMap });
+  assert.match(jwHtml, /📝 메모/);
+  assert.match(jwHtml, /지인 치과 확인 &lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(jwHtml, /<script>alert\(1\)<\/script>/);
+
+  ctx.window._trafficCalState = {
+    month: '2026-12', start: '2026-12-23', end: '2026-12-23', mode: 'suspect', query: '지인', expandedIp: '',
+    dayCounts: { '2026-12-23': 1 }, dayIps: {}, dayBlockedIps: {}, dayHome403: {}, loadedMonths: { '2026-12': true }, loadingMonths: {},
+    allRows: [], allKey: '', allLoading: false, allError: '',
+  };
+  const calHtml = ctx.trafficCalCardHtml({ report: rep, isOwner: true, labelMap });
+  assert.match(calHtml, /203\.0\.113\.44/);
+  assert.match(calHtml, /📝 메모/);
+  assert.match(calHtml, /지인 치과 확인/);
+
+  const memoRows = ctx.trafficMemoDbCollectRows({
+    labelRows: [
+      { key: 'ip:203.0.113.44', label: 'memo', memo: '미차단 참고', updated_at: '2026-12-23T12:00:00Z' },
+      { key: 'ip:203.0.113.45', label: 'banned', memo: '차단 메모', updated_at: '2026-12-23T11:00:00Z' },
+      { key: 'ip:203.0.113.46', label: 'clinic_ignore', memo: '', updated_at: '2026-12-23T10:00:00Z' },
+    ],
+    report: rep,
+    settings: {},
+    sessions: [],
+  });
+  assert.equal(memoRows.length, 2);
+  assert.equal(ctx.trafficMemoDbFilterRows(memoRows, 'memo', '').length, 1);
+  assert.equal(ctx.trafficMemoDbFilterRows(memoRows, 'banned', '').length, 1);
+  assert.equal(ctx.trafficMemoDbFilterRows(memoRows, 'all', '미차단').length, 1);
+  const exp = ctx.trafficMemoDbRowsForExport(memoRows);
+  assert.equal(exp.length, 3);
+  assert.equal(exp[0][0], '구분');
+  const cardHtml = ctx.trafficMemoDbCardHtml({ rows: memoRows, isOwner: true, lblErr: null, lblErrLock: '', filter: 'all', query: '', labelMap });
+  assert.match(cardHtml, /IP 메모 DB/);
+  assert.match(cardHtml, /일반 메모\(미차단\) 1/);
+  assert.match(cardHtml, /영구차단 1/);
+});

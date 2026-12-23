@@ -1406,3 +1406,57 @@ test('신규: 가안 4탭 워크스페이스, 상단 경고 띠 점프, 버튼 �
   assert.match(errHtml, /class="tr-error-state"/);
   assert.match(errHtml, /🔄 다시 불러오기/);
 });
+
+test('신규: 미차단 IP 일반 메모(memo) 저장·삭제·의심목록 비오염·차단 시 메모 상속·IP 메모 DB 탭', async () => {
+  const labels = [
+    { key: 'ip:198.51.100.10', label: 'memo', memo: '아산 문의 확인 필요', updated_at: dayAgo(0) },
+    { key: 'ip:198.51.100.11', label: 'watch', memo: '재접속 주시', updated_at: dayAgo(1) },
+    { key: 'ip:198.51.100.12', label: 'banned', memo: '퇴사자 의심', updated_at: dayAgo(2) },
+    { key: 'ip:198.51.100.13', label: 'auto_ban_exempt', memo: '동네 환자 복구', updated_at: dayAgo(3) },
+  ];
+  const events = [
+    ev(901, 'sMemo1', '198.51.100.10', { detail: { site: 'homepage', device_fp: 'fp_m1', vid: 'v_m1', path: '/' }, stay_sec: 12, created_at: dayAgo(0) }),
+    ev(902, 'sMemo2', '198.51.100.20', { detail: { site: 'homepage', device_fp: 'fp_m2', vid: 'v_m2', path: '/' }, stay_sec: 10, created_at: dayAgo(0) }),
+  ];
+  const h = loadFullTrafficModule({ events, labels });
+  h.ctx.jevJsArg = s => String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const m = { innerHTML: '' };
+  await h.api.renderTraffic(m);
+
+  // 1) 5개 탭에 IP 메모 DB 포함 + 일반 메모 IP는 의심 IP 목록/수(watchlistNow)에 강제 편입되지 않음
+  const tabsHtml = h.elements.get('trafficSubTabs').innerHTML;
+  assert.match(tabsHtml, /📝 IP 메모 DB/);
+  assert.match(tabsHtml, /data-tr-tab="memo"/);
+  const wrapHtml = h.elements.get('trafficTablesWrap').innerHTML;
+  assert.doesNotMatch(
+    sectionOf(wrapHtml, '단기 의심 IP·기기 감시반', '채널별 요약'),
+    /198\.51\.100\.10/
+  );
+  // (trafficMemoDbCardHtml은 jev-visitor-watch.test.js에서 전체 슬라이스로 검증하고, 여기선 hr.html 통합 배선 확인)
+  assert.match(hr, /id="trafficMemoDbCard" data-tr-sec="memo"/);
+  assert.match(hr, /typeof trafficMemoDbCardHtml==='function'\?trafficMemoDbCardHtml\(/);
+
+  // 2) 새 미차단 IP에 editVisitorMemo 호출 -> watch가 아니라 memo로 저장됨
+  h.ctx.prompt = () => '전화 문의 예정 환자';
+  await h.api.editVisitorMemo('ip:198.51.100.20', '', '');
+  assert.ok(h.inserts.flat().some(r => r && r.key === 'ip:198.51.100.20' && r.label === 'memo' && r.memo === '전화 문의 예정 환자'));
+
+  // 3) 기존 memo 행을 빈 문자열로 수정 -> 삭제 처리
+  h.ctx.prompt = () => '';
+  await h.api.editVisitorMemo('ip:198.51.100.10', 'memo', '아산 문의 확인 필요');
+  assert.ok(h.deletes.includes('ip:198.51.100.10'));
+
+  // 4) 기존 memo가 있는 IP를 banVisitorPermanently로 차단하면 기존 메모가 prompt 기본값으로 전달됨
+  const h2 = loadFullTrafficModule({ events, labels });
+  let promptDefault = null;
+  h2.ctx.prompt = (_msg, def) => { promptDefault = def; return null; };
+  await h2.api.renderTraffic({ innerHTML: '' });
+  await h2.api.banVisitorPermanently('198.51.100.10', '', '');
+  assert.equal(promptDefault, '아산 문의 확인 필요');
+
+  // 5) lblErr 시 IP 메모 DB 입력창·조작 버튼 숨김
+  const errMod = loadFullTrafficModule({ labelsError: { message: 'db down' }, labels });
+  await errMod.api.renderTraffic({ innerHTML: '' });
+  const errWrap = errMod.elements.get('trafficTablesWrap').innerHTML;
+  assert.doesNotMatch(errWrap, /id="manualMemoIp"/);
+});
