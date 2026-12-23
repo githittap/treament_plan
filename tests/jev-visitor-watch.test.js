@@ -714,3 +714,86 @@ test('신규: 영구 차단 목록 이력 서랍(banGroupLandingRowsToVisits · 
   assert.match(ownerHtml, /유료광고/);
   assert.equal(ctx.banHistoryDrawerHtml({ ip: '180.67.122.155', snapshot: snap, visits, isOwner: false }), '');
 });
+
+test('신규: banIsFalseBanAlert 불리언/문자열 통일, 위험점수·버튼그룹 및 keepBannedDismissWarn', async () => {
+  const ctx = makeSandbox({ trafficNormalizeIp: x => String(x || '').trim() });
+  assert.equal(ctx.banIsFalseBanAlert({ false_ban_alert: true }), true);
+  assert.equal(ctx.banIsFalseBanAlert({ false_ban_alert: 1 }), true);
+  assert.equal(ctx.banIsFalseBanAlert({ false_ban_alert: 'warn_local_patient' }), true);
+  assert.equal(ctx.banIsFalseBanAlert({ false_ban_alert: 'true' }), true);
+  assert.equal(ctx.banIsFalseBanAlert({ false_ban_alert: false }), false);
+  assert.equal(ctx.banIsFalseBanAlert({ false_ban_alert: 'false' }), false);
+  assert.equal(ctx.banIsFalseBanAlert({ false_ban_alert: null }), false);
+  assert.equal(ctx.banIsFalseBanAlert({}), false);
+
+  const boolSnap = {
+    ip: '180.67.122.155',
+    cities: ['Asan'],
+    country: 'KR',
+    device_type: 'mobile',
+    false_ban_alert: true,
+    false_ban_patient_prob: 0.88,
+    false_ban_risk_score: 2.3,
+  };
+  const drawerHtml = ctx.banHistoryDrawerHtml({ ip: '180.67.122.155', snapshot: boolSnap, visits: [], loading: false, error: '', isOwner: true });
+  assert.match(drawerHtml, /동네환자 오차단 가능성/);
+  assert.match(drawerHtml, /88%/);
+  assert.match(drawerHtml, /위험 2\.3\/3/);
+  assert.match(drawerHtml, /class="tr-btn-group"/);
+  assert.match(drawerHtml, /keepBannedDismissWarn\('180\.67\.122\.155'\)/);
+
+  const archHtml = ctx.banArchivePanelHtml({
+    settings: { 'visitor_watch.ban_archive': JSON.stringify({ items: [boolSnap] }) },
+    isOwner: true,
+    labelMap: new Map([['ip:180.67.122.155', { label: 'banned' }]]),
+  });
+  assert.match(archHtml, /동네환자 가능 88%/);
+  assert.match(archHtml, /🚫 차단 유지/);
+  assert.match(archHtml, /class="tr-arch-details"/);
+
+  const noWarnDrawer = ctx.banHistoryDrawerHtml({ ip: '180.67.122.155', snapshot: { ...boolSnap, false_ban_alert: false }, visits: [], isOwner: true });
+  assert.doesNotMatch(noWarnDrawer, /동네환자 오차단 가능성/);
+
+  // keepBannedDismissWarn 가드 및 app_settings 갱신 (visitor_ip_labels 무변경)
+  const upserts = [];
+  const labelCalls = [];
+  let rendered = 0;
+  const settings = { 'visitor_watch.ban_archive': JSON.stringify({ updated_at: '', items: [{ ...boolSnap }] }) };
+  const makeWarnCtx = (role, locked = false) => makeSandbox({
+    ME: { role },
+    TRAFFIC_LABELS_LOCKED: locked,
+    TRAFFIC_LOCK_MSG: '잠김',
+    SETTINGS: settings,
+    confirm: () => true,
+    alert: () => {},
+    render: async () => { rendered++; },
+    sb: {
+      from: tbl => ({
+        upsert: async payload => {
+          if (tbl === 'visitor_ip_labels') labelCalls.push(payload);
+          else upserts.push({ tbl, payload });
+          return { error: null };
+        },
+      }),
+    },
+  });
+  await makeWarnCtx('manager').keepBannedDismissWarn('180.67.122.155');
+  assert.equal(upserts.length, 0);
+  await makeWarnCtx('owner', true).keepBannedDismissWarn('180.67.122.155');
+  assert.equal(upserts.length, 0);
+  await makeWarnCtx('owner', false).keepBannedDismissWarn('180.67.122.155');
+  assert.equal(upserts.length, 1);
+  assert.equal(labelCalls.length, 0);
+  const saved = JSON.parse(upserts[0].payload.value);
+  assert.equal(saved.items[0].false_ban_alert, false);
+  assert.equal(saved.items[0].false_ban_reviewed, 'kept_banned');
+  assert.equal(rendered, 1);
+});
+
+test('신규: panel.js 충돌 방지(jevWatchReportCard는 .card 미사용) 및 data-tr-sec 탭 소속 확인', () => {
+  const ctx = makeSandbox();
+  const out = ctx.jevWatchPanelHtml({ report: null, config: ctx.jevWatchConfig({}), isOwner: true });
+  assert.match(out, /<div class="tr-card" id="jevWatchReportCard" data-tr-sec="suspect">/);
+  assert.match(out, /<div class="card" id="jevWatchConfigCard" data-tr-sec="cfg">/);
+  assert.match(out, /class="tr-empty-state"/);
+});

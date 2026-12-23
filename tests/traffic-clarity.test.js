@@ -47,7 +47,7 @@ function loadFullTrafficModule(opts = {}) {
     get innerHTML() { return this._innerHTML; },
     querySelectorAll() { return []; }
   });
-  ['trafficTablesWrap', 'trafficSearch', 'trafficSearchClear', 'trafficSearchMeta', 'trafficKpiRow', 'trafficHideClinicBtn', 'manualBanIp', 'manualBanMemo'].forEach(id => elements.set(id, makeEl(id)));
+  ['trafficTablesWrap', 'trafficSearch', 'trafficSearchClear', 'trafficSearchMeta', 'trafficKpiRow', 'trafficHideClinicBtn', 'manualBanIp', 'manualBanMemo', 'trafficAlertSlot', 'trafficSubTabs'].forEach(id => elements.set(id, makeEl(id)));
 
   const copied = [];
   const alerts = [];
@@ -163,7 +163,7 @@ function loadFullTrafficModule(opts = {}) {
   };
   vm.createContext(ctx);
   vm.runInContext(
-    `${escLine}\n${slice}\nthis.api={renderTraffic,trafficCanView,fetchAllTrafficLabels,onTrafficSearchInput,clearTrafficSearch,copyTrafficClarityId,runTrafficServerSearch,trafficBanBtn,trafficLabelBtn,trafficMemoBtn,setVisitorLabel,banManualIp,banVisitorPermanently,editVisitorMemo,excludeCurrentClinicIp,copyFixedSuspectIps,getQuery:()=>TRAFFIC_QUERY};`,
+    `${escLine}\n${slice}\nthis.api={renderTraffic,trafficCanView,fetchAllTrafficLabels,onTrafficSearchInput,clearTrafficSearch,copyTrafficClarityId,runTrafficServerSearch,trafficBanBtn,trafficLabelBtn,trafficMemoBtn,setVisitorLabel,banManualIp,banVisitorPermanently,editVisitorMemo,excludeCurrentClinicIp,copyFixedSuspectIps,setTrafficSubTab,setTrafficBanFilter,trafficJumpToFalseBanWarn,trafficLocalIsFalseBanAlert,getQuery:()=>TRAFFIC_QUERY,getSubTab:()=>TRAFFIC_SUB_TAB,getBanFilter:()=>TRAFFIC_BAN_FILTER};`,
     ctx
   );
   return { ctx, api: ctx.api, elements, copied, timers, alerts, rpcCalls, upserts, deletes, confirms, prompts, updates, inserts, live, deleteConds };
@@ -1340,4 +1340,54 @@ test('Opus1-O1: Clarity ID가 __proto__·constructor 같은 특수 글자여도 
   assert.match(elements.get('trafficTablesWrap').innerHTML, /192\.0\.2\.215/);
   const h = loadTrafficHelpers();
   assert.doesNotThrow(() => h.trafficResolveRowActionTarget(['192.0.2.215'], ['__proto__', 'constructor'], ltMap, 'fp_proto01', false, 'constructor'));
+});
+
+test('신규: 가안 4탭 워크스페이스, 상단 경고 띠 점프, 버튼 그룹·빈 화면·오류 화면 상태', async () => {
+  const h = loadFullTrafficModule({
+    labels: [{ key: 'ip:203.0.113.55', label: 'banned', memo: '자동BAN', updated_at: dayAgo(0) }],
+  });
+  h.ctx.jevJsArg = s => String(s == null ? '' : s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  h.ctx.SETTINGS = {
+    'visitor_watch.ban_archive': JSON.stringify({
+      items: [{ ip: '203.0.113.55', false_ban_alert: true, false_ban_patient_prob: 0.82, false_ban_risk_score: 2.1 }],
+    }),
+  };
+  h.ctx.banFindSnapshotForIp = (ip, settings) => {
+    const items = JSON.parse((settings && settings['visitor_watch.ban_archive']) || '{}').items || [];
+    return items.find(x => x.ip === ip) || null;
+  };
+  const m = { innerHTML: '' };
+  await h.api.renderTraffic(m);
+  assert.match(m.innerHTML, /class="tr-card"/);
+  assert.match(m.innerHTML, /class="tr-btn-group"/);
+  assert.match(m.innerHTML, /id="trafficSubTabs"/);
+  assert.match(m.innerHTML, /data-tr-active="suspect"/);
+  assert.match(h.elements.get('trafficAlertSlot').innerHTML, /id="trafficFalseBanBanner"/);
+  assert.match(h.elements.get('trafficAlertSlot').innerHTML, /동네환자 오차단 확인 1건/);
+  assert.match(h.elements.get('trafficSubTabs').innerHTML, /🚨 의심 감시/);
+  assert.match(h.elements.get('trafficSubTabs').innerHTML, /🚫 차단·복구함/);
+  assert.match(h.elements.get('trafficSubTabs').innerHTML, /📅 날짜·방문통계/);
+  assert.match(h.elements.get('trafficSubTabs').innerHTML, /⚙️ 감시·통계 설정/);
+  assert.match(h.elements.get('trafficTablesWrap').innerHTML, /class="tr-mkfeed-slot" data-tr-sec="cal"/);
+  assert.match(h.elements.get('trafficTablesWrap').innerHTML, /id="mkFeedAnchorCard"/);
+
+  // 상단 경고 띠 클릭 -> 차단·복구함 / 동네환자 가능 필터로 이동
+  h.api.trafficJumpToFalseBanWarn();
+  assert.equal(h.api.getSubTab(), 'ban');
+  assert.equal(h.api.getBanFilter(), 'warn');
+  assert.match(h.elements.get('trafficTablesWrap').innerHTML, /203\.0\.113\.55/);
+
+  // 경고 0건일 때 빈 화면(Empty State) 확인
+  h.ctx.banFindSnapshotForIp = () => ({ ip: '203.0.113.55', false_ban_alert: false });
+  await h.api.renderTraffic(m);
+  assert.equal(h.elements.get('trafficAlertSlot').innerHTML, '');
+  assert.match(h.elements.get('trafficTablesWrap').innerHTML, /class="tr-empty-state"/);
+  assert.match(h.elements.get('trafficTablesWrap').innerHTML, /남은 동네환자 오차단 경고가 없습니다/);
+
+  // 딱지 조회 오류 시 오류 화면(Error State) + 새로고침 복구 버튼 확인
+  const errMod = loadFullTrafficModule({ labelsError: { message: 'boom' } });
+  await errMod.api.renderTraffic({ innerHTML: '' });
+  const errHtml = errMod.elements.get('trafficTablesWrap').innerHTML;
+  assert.match(errHtml, /class="tr-error-state"/);
+  assert.match(errHtml, /🔄 다시 불러오기/);
 });
