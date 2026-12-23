@@ -1154,3 +1154,77 @@ test('신규: 달력 의심자 상세 열기 시 ?tab=traffic 포함 새 탭 URL
   assert.equal(ctx.window._trafficCalState.start, null);
   assert.equal(ctx.window._trafficCalState.end, null);
 });
+
+test('신규: 딥링크 7일 초과 과거 날짜 mkFeed 자동 확장 · 역순 tr_cal 정규화 · 달력 필터 배지/빈 상태 · HubIntro 생략 · cal 서브탭 방문자 자동 조회', () => {
+  const kstDayAgo = (n) => new Date(Date.now() + 9 * 3600 * 1000 - n * 86400000).toISOString().slice(0, 10);
+  const d10 = kstDayAgo(10);
+  const d9 = kstDayAgo(9);
+  const d45 = kstDayAgo(45);
+  const d2 = kstDayAgo(2);
+
+  // 1) 10일 전 역순 tr_cal(d9_d10) → start<=end 정규화 + mkFeed days=30 자동 확장 + 스크롤 대기 플래그
+  const ctx10 = makeSandbox({
+    window: {},
+    location: {
+      origin: 'https://jung-plant.com',
+      pathname: '/hr.html',
+      search: `?tr_tab=suspect&tr_row=ip%3A211.218.83.233&tr_cal=${d9}_${d10}`,
+    },
+    TRAFFIC_SUB_TAB: 'cal',
+    URLSearchParams,
+    trafficNormalizeIp: (x) => String(x || '').trim(),
+  });
+  ctx10.trafficCalApplyUrlDeepLink();
+  assert.equal(ctx10.window._trafficCalState.start, d10);
+  assert.equal(ctx10.window._trafficCalState.end, d9);
+  assert.equal(ctx10.jevWatchMkState().days, 30);
+  assert.equal(ctx10.window._trafficDeepLinkScrollPending, true);
+
+  // 2) 45일 전 tr_cal → mkFeed days=90 자동 확장
+  const ctx45 = makeSandbox({
+    window: {},
+    location: {
+      origin: 'https://jung-plant.com',
+      pathname: '/hr.html',
+      search: `?tr_tab=suspect&tr_cal=${d45}_${d45}`,
+    },
+    URLSearchParams,
+  });
+  ctx45.trafficCalApplyUrlDeepLink();
+  assert.equal(ctx45.jevWatchMkState().days, 90);
+
+  // 3) 최근 2일 tr_cal → 기본 days=7 유지
+  const ctx2 = makeSandbox({
+    window: {},
+    location: {
+      origin: 'https://jung-plant.com',
+      pathname: '/hr.html',
+      search: `?tr_tab=suspect&tr_cal=${d2}_${d2}`,
+    },
+    URLSearchParams,
+  });
+  ctx2.trafficCalApplyUrlDeepLink();
+  assert.equal(ctx2.jevWatchMkState().days, 7);
+
+  // 4) effectiveFilter==='cal' 일 때 필터 배지 노출 + 0건일 때 달력 전용 빈 상태 안내(리포트 없음 오표시 방지)
+  const rep = {
+    generated_at: '2026-12-23T12:00:00Z',
+    items: [
+      { ip: '211.218.83.233', visit_dates: [d10], last_seen: `${d10}T03:00:00Z`, visits_30d: 2, total_dwell_sec: 120, fits: 0.79, intensity: 1.65, suspect_type: 'competitor_recon', sections_viewed: ['pricing'] },
+    ],
+  };
+  const activeHtml = ctx10.jevWatchReportCardInnerHtml({ report: rep, isOwner: true, labelMap: new Map() });
+  assert.match(activeHtml, new RegExp(`📅 ${d10} ~ ${d9} \\(1건\\) ✕`));
+
+  ctx10.window._trafficCalState.start = '2026-11-01';
+  ctx10.window._trafficCalState.end = '2026-11-02';
+  ctx10.jevWatchMkState().selectedRowKey = '';
+  const emptyCalHtml = ctx10.jevWatchReportCardInnerHtml({ report: rep, isOwner: true, labelMap: new Map() });
+  assert.match(emptyCalHtml, /선택 날짜\(2026-11-01 ~ 2026-11-02\)에 해당하는 의심 방문자가 없습니다/);
+  assert.doesNotMatch(emptyCalHtml, /아직 저장된 Jev 판정 리포트가 없습니다/);
+
+  // 5) hr.html 소스 확인: tr_tab 딥링크 시 HubIntro 생략 & setTrafficSubTab('cal') 시 미조회 기간 자동 로드
+  assert.match(html, /new URLSearchParams\(location\.search\)\.has\('tr_tab'\)/);
+  assert.match(html, /if\(!isTrafficDeepLink&&typeof HubIntro!=='undefined'&&HubIntro\.shouldShow/);
+  assert.match(html, /trafficCalLoadAllVisitors\(st\.start,st\.end\)/);
+});

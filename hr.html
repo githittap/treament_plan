@@ -6308,6 +6308,9 @@ function setTrafficSubTab(tab){
       try{
         const st=trafficCalState();
         if(st&&st.month&&!st.loadedMonths[st.month]&&!st.loadingMonths[st.month])trafficCalEnsureMonthCounts(st.month);
+        if(st&&st.start&&(st.mode==='all'||st.mode==='banned'||st.mode==='combo')&&st.allKey!==st.start+'_'+st.end&&!st.allLoading&&typeof trafficCalLoadAllVisitors==='function'){
+          trafficCalLoadAllVisitors(st.start,st.end);
+        }
       }catch(_){}
     }
   }
@@ -8781,6 +8784,9 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
     rep&&rep.generated_at?`<span class="sub">${esc(rep.generated_at.replace('T',' ').slice(0,16))}</span>`:''
   ].filter(Boolean).join(' ');
   const detailHtml=repRows?jevWatchDetailHtml({item:activeItem,mkFeed,isOwner,labelMap,rowKey:activeKey}):'';
+  const calSt=(typeof window!=='undefined'&&window._trafficCalState)||null;
+  const calRangeLabel=(calSt&&calSt.start)?(calSt.end&&calSt.end!==calSt.start?`${calSt.start} ~ ${calSt.end}`:String(calSt.start)):'';
+  const calFilterPill=(effectiveFilter==='cal'&&calRangeLabel)?`<button type="button" class="mini stamp" title="달력 날짜 필터 해제 (전체 90일 보기)" onclick="jevWatchSetView('all',null)">📅 ${esc(calRangeLabel)} (${items.length}건) ✕</button>`:'';
   return `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
       <h2 style="margin:0">🤖 Jev 의심 리포트 <span class="sub">(원장 1클릭 처리 · 자동BAN 기준 적용)</span></h2>
       <div class="chips">${repStatusTags}</div>
@@ -8791,6 +8797,7 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
         <button type="button" class="mini${effectiveFilter==='24h'?' stamp':''}" onclick="jevWatchSetView('24h',null)">오늘(24시간) ${items24h.length}건</button>
         <button type="button" class="mini${effectiveFilter==='all'?' stamp':''}" onclick="jevWatchSetView('all',null)">전체(90일) ${allItems.length}건</button>
       </span>
+      ${calFilterPill}
       <span class="tr-btn-group">
         <button type="button" class="mini${activeSort==='recent'?' stamp':''}" onclick="jevWatchSetView(null,'recent')">최신 접속순</button>
         <button type="button" class="mini${activeSort==='score'?' stamp':''}" onclick="jevWatchSetView(null,'score')">의심 점수순</button>
@@ -8799,9 +8806,11 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
     </div>`:''}
     ${repRows
       ?`<div class="jw-split"><div class="jw-split-left"><div class="tblwrap"><table class="jw-table"><thead><tr><th>판정 / 최근 접속</th><th>IP / 지역·기기</th><th>30일 방문·구역</th><th>Jev 점수·유형</th><th>1클릭 조치</th></tr></thead><tbody>${repRows}</tbody></table></div></div><div class="jw-split-right" id="jevWatchSplitDetail">${detailHtml}</div></div>`
-      :(allItems.length&&effectiveFilter==='24h'
-        ?'<div class="tr-empty-state"><div class="tr-es-icon">✅</div><div class="tr-es-title">최근 24시간 내 신규 의심 방문자가 없습니다.</div><div class="tr-es-desc">과거 누적 의심 방문 기록을 보려면 전체(90일) 보기로 전환하세요.</div><div class="tr-es-act"><button type="button" class="mini" onclick="jevWatchSetView(\'all\',null)">전체(90일) 보기</button></div></div>'
-        :'<div class="tr-empty-state"><div class="tr-es-icon">🤖</div><div class="tr-es-title">아직 저장된 Jev 판정 리포트가 없습니다.</div><div class="tr-es-desc">감시 스크립트 실행 후 즉시 보고·21:00 요약 후보가 이곳에 표시됩니다.</div></div>')}`;
+      :(allItems.length&&effectiveFilter==='cal'
+        ?`<div class="tr-empty-state"><div class="tr-es-icon">📅</div><div class="tr-es-title">선택 날짜(${esc(calRangeLabel||'지정 기간')})에 해당하는 의심 방문자가 없습니다.</div><div class="tr-es-desc">전체 기간 의심 방문 기록을 보려면 전체(90일) 보기로 전환하세요.</div><div class="tr-es-act"><button type="button" class="mini" onclick="jevWatchSetView('all',null)">전체(90일) 보기</button></div></div>`
+        :(allItems.length&&effectiveFilter==='24h'
+          ?'<div class="tr-empty-state"><div class="tr-es-icon">✅</div><div class="tr-es-title">최근 24시간 내 신규 의심 방문자가 없습니다.</div><div class="tr-es-desc">과거 누적 의심 방문 기록을 보려면 전체(90일) 보기로 전환하세요.</div><div class="tr-es-act"><button type="button" class="mini" onclick="jevWatchSetView(\'all\',null)">전체(90일) 보기</button></div></div>'
+          :'<div class="tr-empty-state"><div class="tr-es-icon">🤖</div><div class="tr-es-title">아직 저장된 Jev 판정 리포트가 없습니다.</div><div class="tr-es-desc">감시 스크립트 실행 후 즉시 보고·21:00 요약 후보가 이곳에 표시됩니다.</div></div>'))}`;
 }
 function jevWatchPanelHtml({report,config,isOwner,labelMap,mkFeed}={}){
   if(typeof window!=='undefined'){
@@ -8809,7 +8818,16 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap,mkFeed}={}){
     if(!window._jevWatchFilter)window._jevWatchFilter='24h';
     if(!window._jevWatchSort)window._jevWatchSort='recent';
     if(!mkFeed&&typeof setTimeout==='function'&&typeof fetch==='function'){
-      setTimeout(()=>{try{jevWatchEnsureMkFeed();}catch(_){}},0);
+      setTimeout(()=>{
+        try{jevWatchEnsureMkFeed();}catch(_){}
+        try{
+          if(window._trafficDeepLinkScrollPending&&typeof document!=='undefined'){
+            window._trafficDeepLinkScrollPending=false;
+            const activeTr=document.querySelector('#jevWatchReportCard tbody tr.jw-row.jw-active');
+            if(activeTr&&typeof activeTr.scrollIntoView==='function')activeTr.scrollIntoView({block:'nearest'});
+          }
+        }catch(_){}
+      },0);
     }
   }
   const cfg=config||jevWatchConfig({});
@@ -9071,14 +9089,27 @@ function trafficCalApplyUrlDeepLink(){
   const trCal=params.get('tr_cal')||'';
   const m=/^(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})$/.exec(trCal);
   if(m){
+    const s=m[1]<=m[2]?m[1]:m[2];
+    const e=m[1]<=m[2]?m[2]:m[1];
     const st=trafficCalState();
-    st.start=m[1];
-    st.end=m[2];
-    st.month=m[1].slice(0,7);
+    st.start=s;
+    st.end=e;
+    st.month=s.slice(0,7);
+    if(typeof jevWatchMkState==='function'){
+      const todayMs=Date.parse(new Date(Date.now()+9*3600*1000).toISOString().slice(0,10)+'T00:00:00Z');
+      const startMs=Date.parse(s+'T00:00:00Z');
+      const ageDays=(Number.isFinite(todayMs)&&Number.isFinite(startMs))?Math.max(1,Math.floor((todayMs-startMs)/86400000)+1):0;
+      if(ageDays>7){
+        const needDays=ageDays<=30?30:(ageDays<=90?90:Math.min(180,ageDays));
+        const mkSt=jevWatchMkState();
+        if((Number(mkSt.days)||7)<needDays)mkSt.days=needDays;
+      }
+    }
   }
   const trRow=params.get('tr_row')||'';
   if(trRow){
     window._jevWatchFilter='all';
+    window._trafficDeepLinkScrollPending=true;
     if(typeof jevWatchMkState==='function'){
       jevWatchMkState().selectedRowKey=trRow;
     }
@@ -11414,7 +11445,8 @@ async function onAuthed(session){
       }catch(e){ME.confidAccess=false;} // 조회 실패 시 fail closed — 탭을 숨기는 쪽으로
       if(typeof HubUi!=='undefined')await HubUi.load(sb);setStatus('idle'); // 원장이 고친 허브 글(hub_ui_texts)을 한 번 읽어 둠 — 실패하면 기본 글 그대로
       if(typeof HubActivity!=='undefined')HubActivity.start({sb,me:ME,url:SB_URL,key:SB_KEY,token:()=>hubActivityAccessToken});
-      if(typeof HubIntro!=='undefined'&&HubIntro.shouldShow({userId:ME.id}))HubIntro.show(hubIntroOptions()); // 첫 화면(3D) — 밑에서 허브는 그대로 그려 둠
+      const isTrafficDeepLink=typeof location!=='undefined'&&typeof URLSearchParams==='function'&&new URLSearchParams(location.search).has('tr_tab');
+      if(!isTrafficDeepLink&&typeof HubIntro!=='undefined'&&HubIntro.shouldShow({userId:ME.id}))HubIntro.show(hubIntroOptions()); // 첫 화면(3D) — 밑에서 허브는 그대로 그려 둠
       const requestedTab=typeof location!=='undefined'&&typeof URLSearchParams==='function'?new URLSearchParams(location.search).get('tab'):null;
       if(requestedTab&&visibleTabKeys().has(requestedTab))TAB=requestedTab;
       $('#meName').textContent=ME.name;$('#meRole').textContent=ME.role;
