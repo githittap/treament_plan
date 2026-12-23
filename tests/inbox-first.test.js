@@ -84,3 +84,32 @@ test('알림 주소 ?tab= 은 볼 수 있는 탭일 때만 열고, 한 번 쓴 �
 test('로그인 뒤 첫 그리기 바로 앞에서 부른다', () => {
   assert.match(hr, /applyInboxFirst\(\);applyTabFromUrl\(\);\n\s*renderNav\(\);await render\(\);await refreshBadges\(\);/);
 });
+
+test('방문자 관제 딥링크(?tab=traffic + tr_* 및 새로고침 시 #traffic/tr_tab 폴백)는 원장에게만 열린다', () => {
+  let ctx = load({ role: 'owner' }, 'https://jung-plant.com/hr.html?tab=traffic&tr_tab=suspect&tr_row=ip%3A210.210.237.186&tr_cal=2026-12-15_2026-12-16#traffic');
+  ctx.applyTabFromUrl();
+  assert.equal(ctx.TAB, 'traffic');
+  assert.equal(ctx.replaced, '/hr.html?tr_tab=suspect&tr_row=ip%3A210.210.237.186&tr_cal=2026-12-15_2026-12-16#traffic');
+
+  // tab 파라미터가 지워진 주소에서 새로고침(F5)하거나 #traffic 해시만으로 열어도 원장은 방문자 관제로 유지된다
+  ctx = load({ role: 'owner' }, 'https://jung-plant.com/hr.html?tr_tab=suspect&tr_row=ip%3A210.210.237.186&tr_cal=2026-12-15_2026-12-16#traffic');
+  ctx.applyTabFromUrl();
+  assert.equal(ctx.TAB, 'traffic');
+  assert.equal(ctx.replaced, null);
+
+  ctx = load({ role: 'owner' }, 'https://jung-plant.com/hr.html#traffic');
+  ctx.applyTabFromUrl();
+  assert.equal(ctx.TAB, 'traffic');
+  assert.equal(ctx.replaced, null);
+
+  ctx = load({ role: 'owner' }, 'https://jung-plant.com/hr.html?tr_tab=suspect&tr_row=ip%3A210.210.237.186');
+  ctx.applyTabFromUrl();
+  assert.equal(ctx.TAB, 'traffic');
+  assert.equal(ctx.replaced, null);
+
+  // 직원은 #traffic·?tr_tab=suspect 딥링크로 원장 전용 탭에 접근할 수 없다
+  ctx = load({ role: 'staff', department: '진료실' }, 'https://jung-plant.com/hr.html?tr_tab=suspect#traffic');
+  ctx.applyTabFromUrl();
+  assert.equal(ctx.TAB, 'home');
+  assert.equal(ctx.replaced, null);
+});

@@ -1069,36 +1069,69 @@ test('신규: 공식 홈 서버 403 차단 재시도(dayHome403) 달력 건수·
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
 });
 
-test('신규: 달력 의심자 상세 열기 시 새 탭 URL 생성·window.open 호출·딥링크 자동 선택', () => {
+test('신규: 달력 의심자 상세 열기 시 ?tab=traffic 포함 새 탭 URL·네이티브 <a> 링크·원래 탭 고정·딥링크 자동 선택', () => {
   const opened = [];
+  const subTabCalls = [];
+  const selectRowCalls = [];
+  const fakeWin = { opener: { original: true } };
   const ctx = makeSandbox({
     window: {
-      open: (url, target, features) => { opened.push({ url, target, features }); return {}; },
+      open: (url, target, features) => { opened.push({ url, target, features }); return fakeWin; },
     },
     location: {
       origin: 'https://jung-plant.com',
       pathname: '/hr.html',
-      search: '?tr_tab=suspect&tr_row=ip%3A211.229.241.221&tr_cal=2026-12-21_2026-12-21',
+      search: '?tab=traffic&tr_tab=suspect&tr_row=ip%3A211.229.241.221&tr_cal=2026-12-21_2026-12-21',
     },
     TRAFFIC_SUB_TAB: 'cal',
+    setTrafficSubTab: (t) => { subTabCalls.push(t); },
     URLSearchParams,
     trafficNormalizeIp: (x) => String(x || '').trim(),
   });
+  const origSelect = ctx.jevWatchSelectRow;
+  ctx.jevWatchSelectRow = (rk) => { selectRowCalls.push(rk); return origSelect(rk); };
+
   ctx.window._trafficCalState = {
-    month: '2026-12', start: '2026-12-21', end: '2026-12-21', mode: 'suspect', query: '', expandedIp: '',
+    month: '2026-12', start: '2026-12-21', end: '2026-12-21', mode: 'suspect', query: '', expandedIp: '211.229.241.221',
     dayCounts: {}, dayIps: {}, dayBlockedIps: {}, dayHome403: {}, loadedHome403Months: {}, loadingHome403Months: {},
     loadedMonths: {}, loadingMonths: {}, allRows: [], allKey: '', allLoading: false, allError: '',
   };
   const url = ctx.trafficCalDetailTabUrl('ip:211.229.241.221');
-  assert.equal(url, 'https://jung-plant.com/hr.html?tr_tab=suspect&tr_row=ip%3A211.229.241.221&tr_cal=2026-12-21_2026-12-21#traffic');
+  assert.equal(url, 'https://jung-plant.com/hr.html?tab=traffic&tr_tab=suspect&tr_row=ip%3A211.229.241.221&tr_cal=2026-12-21_2026-12-21#traffic');
   assert.doesNotMatch(url, /\?k=/);
 
-  ctx.trafficCalOpenSuspectDetail('ip:211.229.241.221');
+  // window.open 호출 시 noopener 문자열을 넘기지 않고 반환 창의 opener를 null 처리하며 원래 탭을 바꾸지 않는다
+  const ok = ctx.trafficCalOpenSuspectDetail('ip:211.229.241.221');
+  assert.equal(ok, true);
   assert.equal(opened.length, 1);
   assert.equal(opened[0].url, url);
   assert.equal(opened[0].target, '_blank');
-  assert.equal(opened[0].features, 'noopener');
+  assert.equal(opened[0].features, undefined);
+  assert.equal(fakeWin.opener, null);
+  assert.equal(subTabCalls.length, 0, '원래 탭의 서브탭을 suspect로 바꾸지 않아야 한다');
+  assert.equal(selectRowCalls.length, 0, '원래 탭의 선택 행을 바꾸지 않아야 한다');
 
+  // window.open 이 null을 반환하더라도(팝업 차단·브라우저 정책) 원래 탭을 다른 화면으로 이탈시키지 않는다
+  ctx.window.open = () => null;
+  const blocked = ctx.trafficCalOpenSuspectDetail('ip:211.229.241.221');
+  assert.equal(blocked, false);
+  assert.equal(subTabCalls.length, 0, 'window.open null 반환 시에도 원래 탭을 이탈시키지 않는다');
+  assert.equal(ctx.TRAFFIC_SUB_TAB, 'cal');
+
+  // 달력 HTML은 네이티브 <a target="_blank" rel="noopener noreferrer"> 링크로 ?tab=traffic 포함 URL을 렌더링한다
+  const rep = {
+    generated_at: '2026-12-23T12:00:00Z',
+    items: [
+      { ip: '211.229.241.221', visit_dates: ['2026-12-21'], last_seen: '2026-12-21T03:00:00Z', visits_30d: 3, total_dwell_sec: 120, fits: 0.85, intensity: 1.5, suspect_type: 'competitor_recon', sections_viewed: ['pricing'] },
+      { ip: '198.51.100.9', visit_dates: ['2026-12-10'], last_seen: '2026-12-10T03:00:00Z', visits_30d: 2, total_dwell_sec: 90, fits: 0.81, intensity: 1.2, suspect_type: 'competitor_recon', sections_viewed: ['doctor'] },
+    ],
+  };
+  const calHtml = ctx.trafficCalCardHtml({ report: rep, isOwner: true, labelMap: new Map() });
+  assert.match(calHtml, /<a class="mini"[^>]*href="https:\/\/jung-plant\.com\/hr\.html\?tab=traffic&amp;tr_tab=suspect&amp;tr_row=ip%3A211\.229\.241\.221&amp;tr_cal=2026-12-21_2026-12-21#traffic"[^>]*target="_blank"[^>]*rel="noopener noreferrer"[^>]*>🔍 상세 ↗<\/a>/);
+  assert.match(calHtml, /<a class="mini stamp"[^>]*target="_blank"[^>]*rel="noopener noreferrer"[^>]*>🚨 의심 감시 새 탭에서 열기 ↗<\/a>/);
+  assert.doesNotMatch(calHtml, /trafficCalOpenSuspectDetail\(/, '달력 버튼은 JS 폴백 대신 네이티브 새 탭 링크를 써야 한다');
+
+  // 새 탭 딥링크 복원 검증
   ctx.window._trafficDeepLinkApplied = false;
   ctx.window._trafficCalState.start = null;
   ctx.window._trafficCalState.end = null;
@@ -1107,4 +1140,17 @@ test('신규: 달력 의심자 상세 열기 시 새 탭 URL 생성·window.open
   assert.equal(ctx.jevWatchMkState().selectedRowKey, 'ip:211.229.241.221');
   assert.equal(ctx.window._trafficCalState.start, '2026-12-21');
   assert.equal(ctx.window._trafficCalState.end, '2026-12-21');
+
+  // tr_cal 범위 밖이지만 report.items에 존재하는 tr_row(예: all 모드 서랍에서 연 경우)도 탈락시키지 않고 선택 유지
+  ctx.jevWatchMkState().selectedRowKey = 'ip:198.51.100.9';
+  const sorted = ctx.jevWatchGetSortedItems(rep);
+  assert.equal(sorted.effectiveFilter, 'all');
+  assert.ok(sorted.items.some((it) => it.ip === '198.51.100.9'));
+
+  // 새 탭에서 전체(90일) / 오늘(24시간) 버튼을 누르면 cal 날짜 필터가 풀려 정상 전환된다
+  ctx.window._trafficCalState.start = '2026-12-21';
+  ctx.window._trafficCalState.end = '2026-12-21';
+  ctx.jevWatchSetView('all', null);
+  assert.equal(ctx.window._trafficCalState.start, null);
+  assert.equal(ctx.window._trafficCalState.end, null);
 });
