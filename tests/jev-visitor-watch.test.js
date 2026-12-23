@@ -1033,3 +1033,38 @@ test('신규: 팝업·원스크롤 구역 한글 라벨(jevWatchSectionMeta) · 
   assert.match(calClinicHiddenHtml, /🎯 팝업\+의료진 \(1\)/);
   assert.doesNotMatch(calClinicHiddenHtml, /112\.222\.12\.124/);
 });
+
+test('신규: 공식 홈 서버 403 차단 재시도(dayHome403) 달력 건수·차단·재접속 탭·타임라인 합성·XSS 이스케이프', () => {
+  const ctx = makeSandbox({ window: {}, trafficNormalizeIp: (x) => String(x || '').trim() });
+  ctx.window._trafficCalState = {
+    month: '2026-12', start: '2026-12-23', end: '2026-12-23', mode: 'banned', query: '', expandedIp: '203.0.113.77',
+    dayCounts: { '2026-12-23': 10 },
+    dayIps: { '2026-12-23': [] },
+    dayBlockedIps: { '2026-12-23': [] },
+    dayHome403: {
+      '2026-12-23': {
+        '203.0.113.77': {
+          count: 4,
+          last_ts: '2026-12-23T18:30:00+09:00',
+          paths: ['/doctor.php', '/<script>alert(1)</script>'],
+          ua: 'Mozilla/5.0 (iPhone)',
+        },
+      },
+    },
+    loadedHome403Months: { '2026-12': true },
+    loadingHome403Months: {},
+    loadedMonths: { '2026-12': true },
+    loadingMonths: {},
+    allKey: '2026-12-23_2026-12-23',
+    allLoading: false,
+    allError: '',
+    allRows: [],
+  };
+  const html = ctx.trafficCalCardHtml({ report: { items: [] }, isOwner: true, labelMap: new Map() });
+  assert.match(html, /차단 1/);
+  assert.match(html, /🚫 차단·재접속 \(1\)/);
+  assert.match(html, /203\.0\.113\.77/);
+  assert.match(html, /🏛️ 홈 403 막음 4회/);
+  assert.match(html, /🏛️ 공식 홈 403 차단/);
+  assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
+});

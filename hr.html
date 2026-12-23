@@ -8848,14 +8848,82 @@ function jevWatchCopyCid(cid){
 
 /* ===== 날짜별 방문자 캘린더 + 전체 방문자 기간 조회 ===== */
 function trafficCalState(){
-  if(typeof window==='undefined')return {month:'2026-12',start:null,end:null,mode:'all',query:'',expandedIp:'',dayCounts:Object.create(null),dayIps:Object.create(null),dayBlockedIps:Object.create(null),loadedMonths:Object.create(null),loadingMonths:Object.create(null),allRows:[],allKey:'',allLoading:false,allError:''};
+  if(typeof window==='undefined')return {month:'2026-12',start:null,end:null,mode:'all',query:'',expandedIp:'',dayCounts:Object.create(null),dayIps:Object.create(null),dayBlockedIps:Object.create(null),dayHome403:Object.create(null),loadedHome403Months:Object.create(null),loadingHome403Months:Object.create(null),loadedMonths:Object.create(null),loadingMonths:Object.create(null),allRows:[],allKey:'',allLoading:false,allError:''};
   if(!window._trafficCalState){
     const kstNow=new Date(Date.now()+9*3600*1000).toISOString().slice(0,7);
-    window._trafficCalState={month:kstNow,start:null,end:null,mode:'all',query:'',expandedIp:'',dayCounts:Object.create(null),dayIps:Object.create(null),dayBlockedIps:Object.create(null),loadedMonths:Object.create(null),loadingMonths:Object.create(null),allRows:[],allKey:'',allLoading:false,allError:''};
+    window._trafficCalState={month:kstNow,start:null,end:null,mode:'all',query:'',expandedIp:'',dayCounts:Object.create(null),dayIps:Object.create(null),dayBlockedIps:Object.create(null),dayHome403:Object.create(null),loadedHome403Months:Object.create(null),loadingHome403Months:Object.create(null),loadedMonths:Object.create(null),loadingMonths:Object.create(null),allRows:[],allKey:'',allLoading:false,allError:''};
   }
   if(!window._trafficCalState.dayIps)window._trafficCalState.dayIps=Object.create(null);
   if(!window._trafficCalState.dayBlockedIps)window._trafficCalState.dayBlockedIps=Object.create(null);
+  if(!window._trafficCalState.dayHome403)window._trafficCalState.dayHome403=Object.create(null);
+  if(!window._trafficCalState.loadedHome403Months)window._trafficCalState.loadedHome403Months=Object.create(null);
+  if(!window._trafficCalState.loadingHome403Months)window._trafficCalState.loadingHome403Months=Object.create(null);
   return window._trafficCalState;
+}
+async function trafficCalEnsureHome403Month(ym){
+  if(typeof ME==='undefined'||ME.role!=='owner'||typeof sb==='undefined'||typeof fetch!=='function')return;
+  if(!/^\d{4}-\d{2}$/.test(String(ym||'')))return;
+  const st=trafficCalState();
+  if(st.loadedHome403Months[ym]||st.loadingHome403Months[ym])return;
+  st.loadingHome403Months[ym]=true;
+  try{
+    let jwt='';
+    try{
+      const sess=await sb.auth.getSession();
+      jwt=(sess&&sess.data&&sess.data.session&&sess.data.session.access_token)||'';
+    }catch(_){}
+    if(jwt){
+      const base=typeof JEV_MKSTAT_FEED_API==='string'?JEV_MKSTAT_FEED_API:'https://jungplantdental.co.kr/plugin/track/feed.php';
+      const resp=await fetch(`${base}?ban_hits=1&month=${encodeURIComponent(ym)}`,{headers:{'X-Mkstat-Jwt':jwt},cache:'no-store'});
+      if(resp&&resp.ok){
+        const json=await resp.json();
+        if(json&&json.ok&&json.by_day&&typeof json.by_day==='object'){
+          Object.keys(json.by_day).forEach(ds=>{
+            const rawMap=json.by_day[ds];
+            if(!rawMap||typeof rawMap!=='object')return;
+            const normMap=Object.create(null);
+            Object.keys(rawMap).forEach(rawIp=>{
+              const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(rawIp):String(rawIp||'').trim();
+              if(!nip)return;
+              normMap[nip]=rawMap[rawIp];
+            });
+            st.dayHome403[ds]=normMap;
+          });
+          st.loadedHome403Months[ym]=true;
+        }
+      }
+    }
+  }catch(_){}
+  st.loadingHome403Months[ym]=false;
+  trafficCalRerender();
+}
+function trafficCalAggregateHome403(st,startDs,endDs){
+  const out=new Map();
+  if(!st||!st.dayHome403||!startDs)return out;
+  const s=String(startDs);
+  const e=String(endDs||startDs);
+  Object.keys(st.dayHome403).forEach(ds=>{
+    if(ds<s||ds>e)return;
+    const m=st.dayHome403[ds];
+    if(!m||typeof m!=='object')return;
+    Object.keys(m).forEach(rawIp=>{
+      const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(rawIp):String(rawIp||'').trim();
+      const rec=m[rawIp];
+      if(!nip||!rec||typeof rec!=='object')return;
+      const cnt=Number(rec.count||0);
+      if(cnt<=0)return;
+      if(!out.has(nip))out.set(nip,{ip:nip,count:0,last_ts:'',paths:[],ua:''});
+      const g=out.get(nip);
+      g.count+=cnt;
+      const ts=String(rec.last_ts||'');
+      if(ts>=g.last_ts){g.last_ts=ts;g.ua=String(rec.ua||'');}
+      (Array.isArray(rec.paths)?rec.paths:[]).forEach(p=>{
+        const sp=String(p||'');
+        if(sp&&g.paths.length<8&&!g.paths.includes(sp))g.paths.push(sp);
+      });
+    });
+  });
+  return out;
 }
 function trafficCalIsBannedIp(rawIp,labelMap){
   if(!labelMap||!rawIp)return false;
@@ -9035,6 +9103,7 @@ async function trafficCalEnsureMonthCounts(ym){
     st.loadedMonths[ym]=true;
   }catch(_){}
   st.loadingMonths[ym]=false;
+  trafficCalEnsureHome403Month(ym);
   trafficCalRerender();
 }
 function trafficCalIsPopupDoctorCombo(r,sus){
@@ -9237,7 +9306,7 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
     popup_show:'팝업 노출',popup_slide:'팝업 넘김',popup_action:'팝업 닫기/클릭',
     section_view:'구역 열람',section_dwell:'구역 체류',
     tab_click:'탭 이동',price_item:'수가 확인',video_play:'영상 재생',video_pause:'영상 정지',
-    video_end:'영상 완료',video_embed:'영상 보기',tab_hide:'탭 이탈',banned_blocked:'🛡️ 차단됨(접속 막힘)'
+    video_end:'영상 완료',video_embed:'영상 보기',tab_hide:'탭 이탈',banned_blocked:'🛡️ 차단됨(접속 막힘)',home_403:'🏛️ 공식 홈 403 차단'
   }[t]||String(t||'활동'));
 
   if(st.mode==='suspect'){
@@ -9301,9 +9370,37 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
 
   if(st.allLoading)return '<div class="empty" style="margin-top:8px">선택 날짜 방문자 IP 목록 불러오는 중…</div>';
   if(st.allError)return `<div class="tr-error-state" style="margin-top:8px"><div><div class="tr-err-title">선택 날짜 방문자 조회 실패</div><div class="tr-err-desc">${esc(st.allError)}</div></div><div class="tr-err-act"><button type="button" class="mini stamp" onclick="trafficCalLoadAllVisitors('${jevJsArg(st.start)}','${jevJsArg(st.end)}')">🔄 다시 조회</button></div></div>`;
-  const sourceRows=Array.isArray(st.allRows)?st.allRows.slice():[];
+  const home403Map=trafficCalAggregateHome403(st,st.start,st.end);
+  const sourceRows=(Array.isArray(st.allRows)?st.allRows:[]).map(r=>Object.assign({},r,{timeline:Array.isArray(r.timeline)?r.timeline.slice():[]}));
+  const seenNorm=new Set();
+  sourceRows.forEach(r=>{
+    const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(r.ip):String(r.ip||'').trim();
+    if(nip)seenNorm.add(nip);
+    const h4=nip?home403Map.get(nip):null;
+    if(h4){
+      r.home403Count=h4.count;
+      h4.paths.forEach(p=>{
+        if(r.timeline.length<80){
+          r.timeline.push({at:h4.last_ts||r.lastAt||'',path:p,type:'home_403',label:'',stay:0});
+        }
+      });
+    }
+  });
+  if(st.mode==='banned'||st.mode==='all'){
+    home403Map.forEach((h4,nip)=>{
+      if(seenNorm.has(nip))return;
+      seenNorm.add(nip);
+      sourceRows.push({
+        ip:h4.ip,country:'',city:'',isMobile:/Mobi|Android|iPhone|iPad/i.test(h4.ua||''),
+        events:h4.count,blockedCount:0,home403Count:h4.count,dwell:0,
+        paths:h4.paths.slice(0,8),sections:[],popupSlides:[],hasPopupInteract:false,hasDoctor:false,
+        clicks:[],cid:'',
+        timeline:h4.paths.map(p=>({at:h4.last_ts||'',path:p,type:'home_403',label:'',stay:0})),
+        firstAt:h4.last_ts||'',lastAt:h4.last_ts||''
+      });
+    });
+  }
   if(st.mode==='banned'){
-    const seenNorm=new Set(sourceRows.map(r=>typeof trafficNormalizeIp==='function'?trafficNormalizeIp(r.ip):String(r.ip||'').trim()));
     trafficCalSuspectsForRange(report,st.start,st.end).forEach(it=>{
       if(!trafficCalIsReentryItem(it))return;
       const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(it.ip):String(it.ip||'').trim();
@@ -9316,6 +9413,7 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
         isMobile:String(it.device_type||'').toLowerCase()==='mobile',
         events:Number(it.visits_30d||0),
         blockedCount:0,
+        home403Count:0,
         dwell:Number(it.total_dwell_sec||0),
         paths:Array.isArray(it.sections_viewed)?it.sections_viewed:[],
         clicks:[],
@@ -9333,7 +9431,7 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
     const sus=suspectByIp.get(nip)||null;
     if(st.mode==='banned'){
       const isBan=Boolean(lbl&&lbl.label==='banned');
-      const isBlk=Number(r.blockedCount||0)>0;
+      const isBlk=Number(r.blockedCount||0)>0||Number(r.home403Count||0)>0;
       const isRe=trafficCalIsReentryItem(sus);
       if(!isBan&&!isBlk&&!isRe)return false;
     }
@@ -9366,7 +9464,9 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
     const isRe=trafficCalIsReentryItem(sus);
     const isCombo=trafficCalIsPopupDoctorCombo(r,sus);
     const blkCnt=Number(r.blockedCount||0);
+    const h403Cnt=Number(r.home403Count||0);
     const blkBdg=blkCnt>0?` <span class="b no">🛡️ 재진입 막음 ${blkCnt}회</span>`:'';
+    const h403Bdg=h403Cnt>0?` <span class="b no">🏛️ 홈 403 막음 ${h403Cnt}회</span>`:'';
     const reBdg=isRe?` <span class="b no">🔄 차단기기 재접속</span>`:'';
     const comboBdg=isCombo?` <span class="b" style="background:rgba(250,173,20,.16);color:#ffd666;border:1px solid rgba(250,173,20,.45)">🎯 팝업+의료진</span>`:'';
     const reSub=isRe?trafficReentryMemoSubHtml(sus,labelMap):'';
@@ -9428,7 +9528,7 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
     }
     return `<tr class="jw-cal-row${isOpen?' open':''}" onclick="trafficCalToggleExpand('${jevJsArg(r.ip)}')">
       <td class="sub" style="white-space:nowrap">${isOpen?'▾':'▸'} ${esc(tLast.slice(5))}</td>
-      <td><b>${esc(r.ip)}</b> ${labelBadge(lbl)}${blkBdg}${reBdg}${comboBdg}${susBdg}<div class="sub">${esc(jevKoLoc(r.city,r.country))} · ${r.isMobile?'모바일':'PC'}</div>${banMemoSub}${reSub}</td>
+      <td><b>${esc(r.ip)}</b> ${labelBadge(lbl)}${blkBdg}${h403Bdg}${reBdg}${comboBdg}${susBdg}<div class="sub">${esc(jevKoLoc(r.city,r.country))} · ${r.isMobile?'모바일':'PC'}</div>${banMemoSub}${reSub}</td>
       <td style="white-space:nowrap">${r.events}건 · ${esc(jevWatchFmtDwell(r.dwell))}</td>
       <td><div class="chips">${secChips||'-'}</div>${clkTxt}</td>
       <td style="white-space:nowrap"><div class="chips">${vidBtn}${cidBtn}${banBtn}</div></td>
@@ -9463,6 +9563,8 @@ function trafficCalCardHtml({report,isOwner,labelMap}={}){
     const bset=new Set();
     ((st.dayIps&&st.dayIps[ds])||[]).forEach(ip=>{if(trafficCalIsBannedIp(ip,labelMap))bset.add(ip);});
     ((st.dayBlockedIps&&st.dayBlockedIps[ds])||[]).forEach(ip=>{if(ip)bset.add(ip);});
+    const h4=st.dayHome403&&st.dayHome403[ds];
+    if(h4&&typeof h4==='object')Object.keys(h4).forEach(ip=>{if(ip)bset.add(ip);});
     if(reentryByDay[ds])reentryByDay[ds].forEach(ip=>bset.add(ip));
     return bset;
   };
@@ -9491,6 +9593,7 @@ function trafficCalCardHtml({report,isOwner,labelMap}={}){
   const allBadgeCnt=allLoadedForRange?((st.allRows||[]).length):'…';
   const bannedRangeSet=new Set();
   if(st.start){
+    trafficCalAggregateHome403(st,st.start,st.end).forEach((_,nip)=>bannedRangeSet.add(nip));
     susMatched.forEach(it=>{
       if(!trafficCalIsReentryItem(it))return;
       const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(it.ip):String(it.ip||'').trim();
@@ -9503,7 +9606,7 @@ function trafficCalCardHtml({report,isOwner,labelMap}={}){
         if(trafficCalIsBannedIp(nip,labelMap)||Number(r.blockedCount||0)>0)bannedRangeSet.add(nip);
       });
     }else{
-      const allDayKeys=new Set([...Object.keys(st.dayIps||{}),...Object.keys(st.dayBlockedIps||{})]);
+      const allDayKeys=new Set([...Object.keys(st.dayIps||{}),...Object.keys(st.dayBlockedIps||{}),...Object.keys(st.dayHome403||{})]);
       allDayKeys.forEach(ds=>{
         if(ds>=st.start&&ds<=st.end)banSetForDay(ds).forEach(ip=>bannedRangeSet.add(ip));
       });
