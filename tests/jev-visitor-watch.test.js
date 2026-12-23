@@ -1277,3 +1277,43 @@ test('신규: Jev 리포트·상세·달력에 📝 메모 버튼 및 일반 메
   assert.match(cardHtml, /일반 메모\(미차단\) 1/);
   assert.match(cardHtml, /영구차단 1/);
 });
+
+test('신규: mkstat 직접 클릭(top_clicks) 배지·달력 자체통계 병합·크롤러 403 배지 표시', () => {
+  const ctx = makeSandbox({
+    window: {
+      _jevWatchMkState: {
+        days: 7,
+        sessionsByDays: {
+          7: [
+            { mk_id: 'mk1', ip: '121.147.206.38', last_dt: '2026-12-23 14:10:00', first_dt: '2026-12-23 14:05:00', events: 9, device: 'desktop', entry_path: '/doctor.php', top_clicks: ['정용태 대표원장', '의료진 소개'] },
+          ],
+        },
+      },
+      _trafficCalState: {
+        month: '2026-12', start: '2026-12-23', end: '2026-12-23', mode: 'all', query: '', expandedIp: '',
+        dayCounts: { '2026-12-23': 1 }, dayIps: {}, dayBlockedIps: {},
+        dayHome403: { '2026-12-23': { '112.169.13.38': { count: 3, crawler_count: 3, last_ts: '2026-12-23T15:00:00+09:00', paths: ['/doctor.php'], ua: 'TTE-DentalHomepageArchive/0.1' } } },
+        loadedMonths: { '2026-12': true }, loadingMonths: {},
+        allRows: [], allKey: '2026-12-23_2026-12-23', allLoading: false, allError: '',
+      },
+    },
+    trafficEmptyStateHtml: (_i, t) => String(t || ''),
+  });
+  const rep = {
+    generated_at: '2026-12-23T12:00:00Z',
+    items: [
+      { ip: '106.101.194.92', visit_dates: ['2026-12-23'], last_seen: '2026-12-23T05:00:00Z', visits_30d: 1, total_dwell_sec: 45, fits: 0.65, intensity: 1.2, suspect_type: 'competitor_recon', direct_clicks: ['정용태 대표원장', '비급여 비용 안내'] },
+    ],
+  };
+  const jwHtml = ctx.jevWatchReportCardInnerHtml({ report: rep, isOwner: true, labelMap: new Map() });
+  assert.match(jwHtml, /👆 직접 클릭:/);
+  assert.match(jwHtml, /정용태 대표원장/);
+  assert.match(jwHtml, /비급여 비용 안내/);
+
+  const calHtml = ctx.trafficCalCardHtml({ report: rep, isOwner: true, labelMap: new Map() });
+  assert.match(calHtml, /121\.147\.206\.38/);
+  assert.match(calHtml, /📡 자체통계/);
+  assert.match(calHtml, /정용태 대표원장/);
+  assert.match(calHtml, /112\.169\.13\.38/);
+  assert.match(calHtml, /🤖 크롤러 403 3회/);
+});
