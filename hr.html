@@ -8825,7 +8825,7 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
     const mk=(it.mkstat&&typeof it.mkstat==='object')?it.mkstat:null;
     const mkCapture=!!(mk&&(Number(mk.copy_count||0)>0||Number(mk.print_count||0)>0||Number(mk.rightclick_count||0)>=2));
     const v5Badges=[
-      it.banned_device_reentry?'<span class="b no" title="이미 영구 차단된 기기와 같은 브라우저 지문·흔적으로 IP만 바꿔 다시 들어온 시도입니다.">🔄 차단기기 재접속</span>':'',
+      trafficReentryBadgeHtml(it,labelMap),
       trigs.includes('doctor_or_price_scrutiny')?'<span class="b no" title="정용태 대표원장 약력·의료진 소개·비급여 수가를 집중해서 본 방문입니다.">🩺 의료진·수가 집중</span>':'',
       trigs.includes('steady_methodical_scrutiny')?'<span class="b wait" title="신고·민원 수집자처럼 너무 빠르지도 느리지도 않게 여러 구역을 찬찬히 정독한 흐름입니다.">🔎 찬찬한 정독</span>':'',
       trigs.includes('feature_probing')?'<span class="b wait" title="단순 팝업 닫기가 아니라 메뉴·버튼·게시판·약관 등 여러 기능을 두루 눌러본 탐색입니다.">🔍 기능탐색</span>':'',
@@ -9090,8 +9090,49 @@ function trafficCalIsReentryItem(it){
   if(!it)return false;
   return Boolean(it.banned_device_reentry||(Array.isArray(it.triggers)&&it.triggers.includes('banned_device_reentry')));
 }
+function trafficReentryInfo(it,labelMap){
+  if(!trafficCalIsReentryItem(it))return {isReentry:false,afterBan:false,bannedAt:''};
+  let bannedAt=typeof it.matched_banned_at==='string'?it.matched_banned_at.trim():'';
+  if(typeof it.reentry_after_ban==='boolean'){
+    return {isReentry:true,afterBan:it.reentry_after_ban,bannedAt};
+  }
+  const matched=Array.isArray(it.matched_banned_ips)?it.matched_banned_ips:[];
+  let archItems=[];
+  if(typeof banArchiveGet==='function'&&typeof SETTINGS==='object'&&SETTINGS){
+    try{archItems=banArchiveGet(SETTINGS).items||[];}catch(_){}
+  }
+  let earliestMs=Infinity,earliestRaw=bannedAt;
+  matched.forEach(rawOld=>{
+    const oldIp=String(rawOld||'').trim();
+    if(!oldIp)return;
+    const normOld=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(oldIp):oldIp;
+    const lbl=labelMap&&typeof labelMap.get==='function'?labelMap.get('ip:'+normOld):null;
+    let rawTs=(lbl&&lbl.updated_at)?String(lbl.updated_at).trim():'';
+    if(!rawTs&&archItems.length){
+      const hit=archItems.find(x=>x&&(typeof trafficNormalizeIp==='function'?trafficNormalizeIp(x.ip):String(x.ip||'').trim())===normOld);
+      if(hit&&hit.banned_at)rawTs=String(hit.banned_at).trim();
+    }
+    const ms=rawTs?Date.parse(rawTs):NaN;
+    if(Number.isFinite(ms)&&ms<earliestMs){earliestMs=ms;earliestRaw=rawTs;}
+  });
+  if(!Number.isFinite(earliestMs)){
+    return {isReentry:true,afterBan:false,bannedAt:earliestRaw};
+  }
+  const lastMs=it.last_seen?Date.parse(String(it.last_seen)):NaN;
+  const afterBan=Number.isFinite(lastMs)&&(lastMs>=earliestMs);
+  return {isReentry:true,afterBan,bannedAt:earliestRaw};
+}
+function trafficReentryBadgeHtml(it,labelMap){
+  const info=trafficReentryInfo(it,labelMap);
+  if(!info.isReentry)return '';
+  if(info.afterBan){
+    return '<span class="b no" title="영구 차단된 시각 이후에 같은 기기 지문·흔적으로 IP만 바꿔 다시 들어온 시도입니다.">🚨 차단 후 재접속</span>';
+  }
+  return '<span class="b wait" title="매칭된 차단 IP의 차단 시각보다 이전(또는 시각 미확인)에 접속했던 옛 IP 기록입니다. 차단이 뚫린 것은 아닙니다.">🔗 차단기기 옛 IP</span>';
+}
 function trafficReentryMemoSubHtml(it,labelMap){
-  if(!trafficCalIsReentryItem(it)||!Array.isArray(it.matched_banned_ips)||!it.matched_banned_ips.length)return '';
+  const info=trafficReentryInfo(it,labelMap);
+  if(!info.isReentry||!Array.isArray(it.matched_banned_ips)||!it.matched_banned_ips.length)return '';
   const memoObj=(it.matched_banned_memos&&typeof it.matched_banned_memos==='object')?it.matched_banned_memos:{};
   let archItems=[];
   if(typeof banArchiveGet==='function'&&typeof SETTINGS==='object'&&SETTINGS){
@@ -9111,7 +9152,12 @@ function trafficReentryMemoSubHtml(it,labelMap){
     const memo=String(fromReport||fromLabel||fromArch||'').trim();
     return memo?`${esc(oldIp)} (메모: ${esc(memo)})`:esc(oldIp);
   }).filter(Boolean);
-  return parts.length?`<div class="sub" style="color:#ff9c9e">과거 차단IP: ${parts.join(', ')}</div>`:'';
+  const banDate=info.bannedAt?trafficCalKstDate(info.bannedAt).slice(5):'';
+  const banTime=info.bannedAt?trafficCalKstTime(info.bannedAt):'';
+  const banAtTxt=banDate&&banTime?` · 차단 ${esc(banDate+' '+banTime)}`:'';
+  const subColor=info.afterBan?'#ff9c9e':'#ffd666';
+  const labelPrefix=info.afterBan?'차단 후 재접속 대상: ':'차단 전 옛 접속 · 차단IP: ';
+  return parts.length?`<div class="sub" style="color:${subColor}">${labelPrefix}${parts.join(', ')}${banAtTxt}</div>`:'';
 }
 function trafficCalKstDate(iso){
   const ms=iso?Date.parse(String(iso)):NaN;
@@ -9572,7 +9618,7 @@ function trafficCalResultsBodyHtml({report,labelMap,isOwner}={}){
       }
       return `<tr class="jw-cal-row${isOpen?' open':''}" onclick="trafficCalToggleExpand('${jevJsArg(it.ip)}')">
         <td class="sub" style="white-space:nowrap">${isOpen?'▾':'▸'} ${esc(tLast.slice(5))}</td>
-        <td><b>${esc(it.ip)}</b>${extraIps} ${labelBadge(lbl)}${trafficCalIsReentryItem(it)?' <span class="b no">🔄 차단기기 재접속</span>':''}<div class="sub">${esc(locTxt||'-')} · ${esc(devTxt||'-')}</div>${memoSubCal}${trafficReentryMemoSubHtml(it,labelMap)}</td>
+        <td><b>${esc(it.ip)}</b>${extraIps} ${labelBadge(lbl)}${trafficCalIsReentryItem(it)?(' '+trafficReentryBadgeHtml(it,labelMap)):''}<div class="sub">${esc(locTxt||'-')} · ${esc(devTxt||'-')}</div>${memoSubCal}${trafficReentryMemoSubHtml(it,labelMap)}</td>
         <td style="white-space:nowrap">${Number(it.visits_30d||0)}회 · ${esc(jevWatchFmtDwell(Number(it.total_dwell_sec||0)))}</td>
         <td style="white-space:nowrap">의심 <b>${Number(it.fits||0).toFixed(2)}</b> · 심각 <b>${Number(it.intensity||0).toFixed(2)}</b><div class="sub">${esc(typeof jevWatchSuspectLabel==='function'?jevWatchSuspectLabel(it.suspect_type):(it.suspect_type||'-'))}</div></td>
         <td><div class="chips">${secChips||'-'}</div></td>
@@ -9730,7 +9776,7 @@ function trafficCalResultsBodyHtml({report,labelMap,isOwner}={}){
     const blkBdg=blkCnt>0?` <span class="b no">🛡️ 재진입 막음 ${blkCnt}회</span>`:'';
     const h403Bdg=h403Cnt>0?` <span class="b no">${crw403Cnt>0?`🤖 크롤러 403 ${crw403Cnt}회`:`🏛️ 홈 403 막음 ${h403Cnt}회`}</span>`:'';
     const mkOnlyBdg=r.mkstatOnly?' <span class="b mid">📡 자체통계</span>':'';
-    const reBdg=isRe?` <span class="b no">🔄 차단기기 재접속</span>`:'';
+    const reBdg=isRe?(' '+trafficReentryBadgeHtml(sus,labelMap)):'';
     const comboBdg=isCombo?` <span class="b" style="background:rgba(250,173,20,.16);color:#ffd666;border:1px solid rgba(250,173,20,.45)">🎯 팝업+의료진</span>`:'';
     const reSub=isRe?trafficReentryMemoSubHtml(sus,labelMap):'';
     const banMemoSub=(lbl&&lbl.memo)?`<div class="sub" style="color:#ffd666">📝 ${esc(lbl.memo)}</div>`:'';
@@ -9963,7 +10009,8 @@ function trafficGuideSections(){
       title:'2. 의심·차단 배지 (왜 이 딱지가 떴나?)',
       items:[
         {term:'📅 주간재방문',badge:'b mid',desc:'하루에 여러 번 온 게 아니라, 며칠 또는 매주 간격을 두고 다시 들어온 반복 방문자입니다.'},
-        {term:'🔄 차단기기 재접속',badge:'b no',desc:'차단된 IP와 같은 기기 흔적(① 브라우저 출입증 ② 클래리티 ID ③ 화면·그래픽·소리 기기 지문 ④ 공식 홈 자체통계 지문)이 90일 안에 겹치는 미차단 IP에 붙습니다. ⚠️ 차단 전부터 쓰던 짝꿍 IP에도 붙을 수 있으니 왼쪽 「최근 접속」 시각이 차단 시각보다 나중인지 꼭 비교하세요.'},
+        {term:'🚨 차단 후 재접속',badge:'b no',desc:'이미 영구 차단된 IP의 「차단 시각 이후」에 같은 기기 흔적(① 브라우저 출입증 ② 클래리티 ID ③ 화면·그래픽·소리 기기 지문 ④ 공식 홈 자체통계 지문)으로 IP만 바꿔 다시 들어온 시도입니다. 즉시 점검·추가 차단 대상입니다.'},
+        {term:'🔗 차단기기 옛 IP',badge:'b wait',desc:'같은 기기 흔적이 겹치지만, 이 IP의 마지막 접속 시각이 매칭된 차단 IP의 「차단 시각 이전」인 옛 접속 기록입니다. 차단이 뚫린 것은 아니며, 차단 전부터 쓰던 짝꿍 IP입니다.'},
         {term:'IP 옆 +1 · +3 / 지역 불일치',badge:'b mid',desc:'「+N」은 같은 기기로 묶인 추가 IP 개수입니다. 통신사 공용 IP나 모바일 망은 수원·하남처럼 인접 도시로 위치가 흔들릴 수 있어 지역 하나만으로 판단하지 않고 행동·영상을 함께 봅니다.'},
         {term:'WinPC (관리 프로그램 아님)',badge:'b mid',desc:'홈페이지 관리 프로그램(WinSCP)이 아니라 일반 「윈도우 컴퓨터(데스크톱·노트북)」에서 크롬·엣지 등으로 접속했다는 뜻입니다.'},
         {term:'🔍 기능탐색',badge:'b wait',desc:'단순 팝업 닫기나 화살표가 아니라, 메뉴·버튼·게시판·약관 등 여러 기능을 두루 눌러 본 탐색입니다.'},

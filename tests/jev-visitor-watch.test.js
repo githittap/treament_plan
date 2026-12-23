@@ -888,7 +888,7 @@ test('신규: 캘린더 날짜 칸 차단 건수·차단·재접속 필터·재�
     items: [{
       ip: '8.8.8.8', ips: ['8.8.8.8'], visit_dates: ['2026-12-23'], last_seen: '2026-12-23T10:00:00+09:00',
       visits_30d: 2, total_dwell_sec: 40, fits: 0.92, intensity: 1.5, suspect_type: 'hostile_reporter_or_ex_staff',
-      sections_viewed: ['home'], triggers: ['banned_device_reentry'], banned_device_reentry: true, matched_banned_ips: ['125.138.128.118'],
+      sections_viewed: ['home'], triggers: ['banned_device_reentry'], banned_device_reentry: true, reentry_after_ban: true, matched_banned_at: '2026-12-22T10:00:00Z', matched_banned_ips: ['125.138.128.118'],
       cities: ['Seongnam-si'], country: 'KR', device_type: 'mobile',
     }],
   };
@@ -898,9 +898,32 @@ test('신규: 캘린더 날짜 칸 차단 건수·차단·재접속 필터·재�
   assert.match(html, /🚫 차단·재접속 \(2\)/);
   assert.match(html, /🛡️ 재진입 막음 2회/);
   assert.match(html, /🛡️ 차단됨\(접속 막힘\)/);
-  assert.match(html, /🔄 차단기기 재접속/);
-  assert.match(html, /과거 차단IP: 125\.138\.128\.118/);
+  assert.match(html, /🚨 차단 후 재접속/);
+  assert.match(html, /차단 후 재접속 대상: 125\.138\.128\.118/);
   assert.doesNotMatch(html, /7\.7\.7\.7/);
+});
+
+test('신규: 재접속 배지 2종 구분(차단 후 재접속 vs 차단기기 옛 IP) 및 legacy labelMap 폴백', () => {
+  const ctx = makeSandbox({ window: { _jevWatchFilter: 'all', _jevWatchSort: 'recent' }, trafficNormalizeIp: (x) => String(x || '').trim() });
+  const labelMap = new Map([
+    ['ip:61.32.229.82', { label: 'banned', memo: '수원 차단', updated_at: '2026-12-23T10:00:00Z' }],
+  ]);
+  const rep = {
+    generated_at: '2026-12-24T01:00:00+09:00',
+    items: [
+      { ip: '106.101.4.223', last_seen: '2026-12-18T14:37:46Z', visits_30d: 1, total_dwell_sec: 15, banned_device_reentry: true, reentry_after_ban: false, matched_banned_at: '2026-12-23T10:00:00Z', matched_banned_ips: ['61.32.229.82'], fits: 0.84, intensity: 1.42, suspect_type: 'hostile_reporter_or_ex_staff' },
+      { ip: '211.235.99.10', last_seen: '2026-12-23T12:00:00Z', visits_30d: 2, total_dwell_sec: 40, banned_device_reentry: true, reentry_after_ban: true, matched_banned_at: '2026-12-23T10:00:00Z', matched_banned_ips: ['61.32.229.82'], fits: 0.91, intensity: 1.85, suspect_type: 'hostile_reporter_or_ex_staff' },
+      { ip: '106.101.9.99', last_seen: '2026-12-19T01:00:00Z', visits_30d: 1, total_dwell_sec: 10, banned_device_reentry: true, matched_banned_ips: ['61.32.229.82'], fits: 0.72, intensity: 1.1, suspect_type: 'periodic_monitor' },
+    ],
+  };
+  const jwHtml = ctx.jevWatchReportCardInnerHtml({ report: rep, isOwner: true, labelMap });
+  assert.match(jwHtml, /<span class="b wait"[^>]*>🔗 차단기기 옛 IP<\/span>/);
+  assert.match(jwHtml, /<span class="b no"[^>]*>🚨 차단 후 재접속<\/span>/);
+  assert.match(jwHtml, /차단 전 옛 접속 · 차단IP: 61\.32\.229\.82 \(메모: 수원 차단\) · 차단 12-23 19:00/);
+  assert.match(jwHtml, /차단 후 재접속 대상: 61\.32\.229\.82 \(메모: 수원 차단\) · 차단 12-23 19:00/);
+  // legacy 항목(reentry_after_ban 없음)도 labelMap.updated_at 비교로 차단기기 옛 IP 판별
+  assert.equal(ctx.trafficReentryInfo(rep.items[2], labelMap).afterBan, false);
+  assert.equal(ctx.trafficReentryInfo({ banned_device_reentry: true, last_seen: '2026-12-23T15:00:00Z', matched_banned_ips: ['61.32.229.82'] }, labelMap).afterBan, true);
 });
 
 test('신규: 재접속 시 과거 차단IP 메모 자동 표시(XSS 이스케이프) 및 달력 차단 IP 메모 노출', () => {
@@ -908,12 +931,13 @@ test('신규: 재접속 시 과거 차단IP 메모 자동 표시(XSS 이스케�
   const sub = ctx.trafficReentryMemoSubHtml(
     {
       banned_device_reentry: true,
+      reentry_after_ban: true,
       matched_banned_ips: ['125.138.128.118'],
       matched_banned_memos: { '125.138.128.118': 'OO 퇴사자 의심 <script>x</script>' },
     },
     new Map()
   );
-  assert.match(sub, /과거 차단IP: 125\.138\.128\.118 \(메모: OO 퇴사자 의심/);
+  assert.match(sub, /차단 후 재접속 대상: 125\.138\.128\.118 \(메모: OO 퇴사자 의심/);
   assert.doesNotMatch(sub, /<script>x<\/script>/);
 
   ctx.window._trafficCalState = {
@@ -1321,12 +1345,14 @@ test('신규: mkstat 직접 클릭(top_clicks) 배지·달력 자체통계 병�
 test('신규: 용어·사용설명서 데이터·검색 필터 및 배지 마우스 툴팁(title)', () => {
   const ctx = makeSandbox({ window: {} });
   const allHtml = ctx.trafficGuideBodyHtml('');
-  for (const term of ['자연검색', '직접방문', '주간재방문', '차단기기 재접속', '복구', '차단 해제', '영구차단', '일반 메모', '크롤러 403', 'WinPC', '페이지 숨김', '지역 불일치', '달력 기간 vs 최근 접속']) {
+  for (const term of ['자연검색', '직접방문', '주간재방문', '차단 후 재접속', '차단기기 옛 IP', '복구', '차단 해제', '영구차단', '일반 메모', '크롤러 403', 'WinPC', '페이지 숨김', '지역 불일치', '달력 기간 vs 최근 접속']) {
     assert.ok(allHtml.includes(term), `설명서에 ${term} 누락`);
   }
   const filtered = ctx.trafficGuideBodyHtml('재접속');
-  assert.match(filtered, /차단기기 재접속/);
+  assert.match(filtered, /차단 후 재접속/);
   assert.doesNotMatch(filtered, /자연검색/);
+  const filteredOld = ctx.trafficGuideBodyHtml('옛 IP');
+  assert.match(filteredOld, /차단기기 옛 IP/);
   const none = ctx.trafficGuideBodyHtml('존재하지않는단어xyz');
   assert.match(none, /해당하는 설명 항목이 없습니다/);
 
@@ -1335,11 +1361,13 @@ test('신규: 용어·사용설명서 데이터·검색 필터 및 배지 마우
   const rep = {
     generated_at: '2026-12-23T12:00:00Z',
     items: [
-      { ip: '218.38.23.162', last_seen: '2026-12-23T13:39:00Z', visits_30d: 2, total_dwell_sec: 21, traffic_source: 'organic', weekly_revisit: true, banned_device_reentry: true, fits: 0.92, intensity: 1.77, suspect_type: 'repeat_monitor' },
+      { ip: '218.38.23.162', last_seen: '2026-12-23T13:39:00Z', visits_30d: 2, total_dwell_sec: 21, traffic_source: 'organic', weekly_revisit: true, banned_device_reentry: true, reentry_after_ban: true, fits: 0.92, intensity: 1.77, suspect_type: 'repeat_monitor' },
+      { ip: '106.101.4.223', last_seen: '2026-12-23T12:30:00Z', visits_30d: 1, total_dwell_sec: 10, traffic_source: 'direct', weekly_revisit: false, banned_device_reentry: true, reentry_after_ban: false, fits: 0.84, intensity: 1.42, suspect_type: 'hostile_reporter_or_ex_staff' },
     ],
   };
   const jwHtml = ctx.jevWatchReportCardInnerHtml({ report: rep, isOwner: true, labelMap: new Map() });
   assert.match(jwHtml, /title="[^"]*간격을 두고 다시 들어온/);
   assert.match(jwHtml, /title="[^"]*IP만 바꿔 다시 들어온/);
+  assert.match(jwHtml, /title="[^"]*차단 시각보다 이전/);
   assert.match(jwHtml, /title="[^"]*직접 검색해 무료 결과로 들어온/);
 });
