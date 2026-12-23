@@ -6846,6 +6846,7 @@ async function excludeCurrentClinicIp(myIp){
 async function renderTraffic(m){
   TRAFFIC_APPLY_FILTER=null;
   if(!trafficCanView()){m.innerHTML='<div class="card"><div class="empty">원장 전용 화면입니다.</div></div>';return;}
+  if(typeof trafficCalApplyUrlDeepLink==='function')trafficCalApplyUrlDeepLink();
   const isOwner=ME.role==='owner';
   const since=new Date(Date.now()-TRAFFIC_DAYS*86400000).toISOString();
   const [evRes,lblRes,myIpData,ltRes]=await Promise.all([
@@ -9036,7 +9037,46 @@ function trafficCalToggleExpand(ip){
   st.expandedIp=(st.expandedIp===target?'':target);
   if(!trafficCalRerenderResultsOnly())trafficCalRerender();
 }
+function trafficCalDetailTabUrl(rowKey){
+  const st=trafficCalState();
+  const base=(typeof location!=='undefined'&&location.origin&&location.pathname)?(location.origin+location.pathname):'https://jung-plant.com/hr.html';
+  const params=new URLSearchParams();
+  params.set('tr_tab','suspect');
+  if(rowKey)params.set('tr_row',String(rowKey));
+  if(st&&st.start)params.set('tr_cal',`${st.start}_${st.end||st.start}`);
+  return `${base}?${params.toString()}#traffic`;
+}
+function trafficCalApplyUrlDeepLink(){
+  if(typeof window==='undefined'||typeof location==='undefined'||typeof URLSearchParams!=='function')return;
+  if(window._trafficDeepLinkApplied)return;
+  window._trafficDeepLinkApplied=true;
+  const params=new URLSearchParams(location.search||'');
+  const trTab=params.get('tr_tab');
+  if(trTab&&['suspect','ban','cal','cfg'].includes(trTab)){
+    if(typeof TRAFFIC_SUB_TAB!=='undefined')TRAFFIC_SUB_TAB=trTab;
+  }
+  const trCal=params.get('tr_cal')||'';
+  const m=/^(\d{4}-\d{2}-\d{2})_(\d{4}-\d{2}-\d{2})$/.exec(trCal);
+  if(m){
+    const st=trafficCalState();
+    st.start=m[1];
+    st.end=m[2];
+    st.month=m[1].slice(0,7);
+  }
+  const trRow=params.get('tr_row')||'';
+  if(trRow){
+    window._jevWatchFilter='all';
+    if(typeof jevWatchMkState==='function'){
+      jevWatchMkState().selectedRowKey=trRow;
+    }
+  }
+}
 function trafficCalOpenSuspectDetail(rowKey){
+  const url=trafficCalDetailTabUrl(rowKey);
+  if(typeof window!=='undefined'&&typeof window.open==='function'){
+    const win=window.open(url,'_blank','noopener');
+    if(win)return;
+  }
   if(typeof jevWatchSelectRow==='function')jevWatchSelectRow(rowKey);
   if(typeof setTrafficSubTab==='function')setTrafficSubTab('suspect');
 }
@@ -9335,7 +9375,7 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
       const extraIps=Array.isArray(it.ips)&&it.ips.length>1?` <span class="sub">+${it.ips.length-1}</span>`:'';
       const vidBtn=it.clarity_player_url?`<a class="mini" href="${esc(it.clarity_player_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">🎬 영상</a>`:'';
       const banBtn=(!lbl||(lbl.label!=='banned'&&lbl.label!=='clinic_ignore'))?`<button type="button" class="mini" style="border-color:#ff4d4f;color:#ff7875" onclick="event.stopPropagation();banVisitorPermanently('${jevJsArg(it.ip)}','','날짜조회 차단 (${jevJsArg(rangeTxt)})')">🚫 영구차단</button>`:'';
-      const detBtn=`<button type="button" class="mini" onclick="event.stopPropagation();trafficCalOpenSuspectDetail('${jevJsArg(rowKey)}')">🔍 상세</button>`;
+      const detBtn=`<button type="button" class="mini" title="새 탭에서 의심 감시 상세 열기" onclick="event.stopPropagation();trafficCalOpenSuspectDetail('${jevJsArg(rowKey)}')">🔍 상세 ↗</button>`;
       let drawer='';
       if(isOpen){
         const dwellObj=(it.dwell_per_section&&typeof it.dwell_per_section==='object')?it.dwell_per_section:{};
@@ -9351,7 +9391,7 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
           <div class="rowflex" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
             <b>${esc(it.ip)}</b>
             <span class="sub">감지 신호: ${esc(trigTxt)}</span>
-            <button type="button" class="mini stamp" style="margin-left:auto" onclick="event.stopPropagation();trafficCalOpenSuspectDetail('${jevJsArg(rowKey)}')">🚨 의심 감시 탭에서 상세 열기</button>
+            <button type="button" class="mini stamp" style="margin-left:auto" title="새 탭에서 의심 감시 상세 열기" onclick="event.stopPropagation();trafficCalOpenSuspectDetail('${jevJsArg(rowKey)}')">🚨 의심 감시 새 탭에서 열기 ↗</button>
           </div>
           <div class="chips">${secDetail}</div>
         </td></tr>`;
@@ -9488,7 +9528,7 @@ function trafficCalResultsBodyHtml({report,labelMap}={}){
     if(isOpen){
       const tl=Array.isArray(r.timeline)?r.timeline:[];
       const susKey=sus?(typeof jevWatchRowKeyOf==='function'?jevWatchRowKeyOf(sus):('ip:'+nip)):'';
-      const susBtn=sus?`<button type="button" class="mini stamp" style="margin-left:auto" onclick="event.stopPropagation();trafficCalOpenSuspectDetail('${jevJsArg(susKey)}')">🚨 의심 감시 탭에서 상세 보기</button>`:'';
+      const susBtn=sus?`<button type="button" class="mini stamp" style="margin-left:auto" title="새 탭에서 의심 감시 상세 열기" onclick="event.stopPropagation();trafficCalOpenSuspectDetail('${jevJsArg(susKey)}')">🚨 의심 감시 새 탭에서 열기 ↗</button>`:'';
       const tlHtml=tl.length?tl.map(ev=>{
         const evT=trafficCalKstTime(ev.at);
         const evPath=ev.path?jevWatchPathLabel(ev.path):'';
@@ -9671,7 +9711,7 @@ function trafficCalCardHtml({report,isOwner,labelMap}={}){
         <button type="button" class="mini${st.mode==='banned'?' stamp':''}" onclick="trafficCalSetMode('banned')">🚫 차단·재접속</button>
         <button type="button" class="mini${st.mode==='combo'?' stamp':''}" onclick="trafficCalSetMode('combo')">🎯 팝업+의료진</button>
       </span>
-      ${st.mode==='suspect'&&st.start?`<button type="button" class="mini" onclick="if(typeof setTrafficSubTab==='function')setTrafficSubTab('suspect')">🚨 의심 감시 탭에서 보기</button>`:''}
+      ${st.mode==='suspect'&&st.start?`<button type="button" class="mini" title="새 탭에서 의심 감시 보기" onclick="trafficCalOpenSuspectDetail('')">🚨 의심 감시 새 탭에서 보기 ↗</button>`:''}
       <span class="sub" style="margin-left:auto">첫 클릭=하루 · 둘째 클릭=기간 · 줄 클릭=상세 펼침</span>
     </div>
     <div class="jw-cal-grid">

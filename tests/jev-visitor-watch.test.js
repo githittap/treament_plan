@@ -1068,3 +1068,43 @@ test('신규: 공식 홈 서버 403 차단 재시도(dayHome403) 달력 건수·
   assert.match(html, /🏛️ 공식 홈 403 차단/);
   assert.doesNotMatch(html, /<script>alert\(1\)<\/script>/);
 });
+
+test('신규: 달력 의심자 상세 열기 시 새 탭 URL 생성·window.open 호출·딥링크 자동 선택', () => {
+  const opened = [];
+  const ctx = makeSandbox({
+    window: {
+      open: (url, target, features) => { opened.push({ url, target, features }); return {}; },
+    },
+    location: {
+      origin: 'https://jung-plant.com',
+      pathname: '/hr.html',
+      search: '?tr_tab=suspect&tr_row=ip%3A211.229.241.221&tr_cal=2026-12-21_2026-12-21',
+    },
+    TRAFFIC_SUB_TAB: 'cal',
+    URLSearchParams,
+    trafficNormalizeIp: (x) => String(x || '').trim(),
+  });
+  ctx.window._trafficCalState = {
+    month: '2026-12', start: '2026-12-21', end: '2026-12-21', mode: 'suspect', query: '', expandedIp: '',
+    dayCounts: {}, dayIps: {}, dayBlockedIps: {}, dayHome403: {}, loadedHome403Months: {}, loadingHome403Months: {},
+    loadedMonths: {}, loadingMonths: {}, allRows: [], allKey: '', allLoading: false, allError: '',
+  };
+  const url = ctx.trafficCalDetailTabUrl('ip:211.229.241.221');
+  assert.equal(url, 'https://jung-plant.com/hr.html?tr_tab=suspect&tr_row=ip%3A211.229.241.221&tr_cal=2026-12-21_2026-12-21#traffic');
+  assert.doesNotMatch(url, /\?k=/);
+
+  ctx.trafficCalOpenSuspectDetail('ip:211.229.241.221');
+  assert.equal(opened.length, 1);
+  assert.equal(opened[0].url, url);
+  assert.equal(opened[0].target, '_blank');
+  assert.equal(opened[0].features, 'noopener');
+
+  ctx.window._trafficDeepLinkApplied = false;
+  ctx.window._trafficCalState.start = null;
+  ctx.window._trafficCalState.end = null;
+  ctx.trafficCalApplyUrlDeepLink();
+  assert.equal(ctx.window._jevWatchFilter, 'all');
+  assert.equal(ctx.jevWatchMkState().selectedRowKey, 'ip:211.229.241.221');
+  assert.equal(ctx.window._trafficCalState.start, '2026-12-21');
+  assert.equal(ctx.window._trafficCalState.end, '2026-12-21');
+});
