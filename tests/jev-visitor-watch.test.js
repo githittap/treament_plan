@@ -902,3 +902,28 @@ test('신규: 캘린더 날짜 칸 차단 건수·차단·재접속 필터·재�
   assert.match(html, /과거 차단IP: 125\.138\.128\.118/);
   assert.doesNotMatch(html, /7\.7\.7\.7/);
 });
+
+test('신규: 재접속 시 과거 차단IP 메모 자동 표시(XSS 이스케이프) 및 달력 차단 IP 메모 노출', () => {
+  const ctx = makeSandbox({ window: {}, trafficNormalizeIp: (x) => String(x || '').trim() });
+  const sub = ctx.trafficReentryMemoSubHtml(
+    {
+      banned_device_reentry: true,
+      matched_banned_ips: ['125.138.128.118'],
+      matched_banned_memos: { '125.138.128.118': 'OO 퇴사자 의심 <script>x</script>' },
+    },
+    new Map()
+  );
+  assert.match(sub, /과거 차단IP: 125\.138\.128\.118 \(메모: OO 퇴사자 의심/);
+  assert.doesNotMatch(sub, /<script>x<\/script>/);
+
+  ctx.window._trafficCalState = {
+    month: '2026-12', start: '2026-12-23', end: '2026-12-23', mode: 'banned', query: '', expandedIp: '',
+    dayCounts: { '2026-12-23': 1 }, dayIps: { '2026-12-23': ['9.9.9.9'] }, dayBlockedIps: {},
+    loadedMonths: { '2026-12': true }, loadingMonths: {},
+    allKey: '2026-12-23_2026-12-23', allLoading: false, allError: '',
+    allRows: [{ ip: '9.9.9.9', country: 'KR', city: 'Seoul', isMobile: true, events: 1, blockedCount: 0, dwell: 0, paths: ['/'], clicks: [], cid: '', timeline: [], firstAt: '2026-12-23T01:00:00Z', lastAt: '2026-12-23T01:00:00Z' }],
+  };
+  const labelMap = new Map([['ip:9.9.9.9', { label: 'banned', memo: '김OO 지인 추정' }]]);
+  const calHtml = ctx.trafficCalCardHtml({ report: { items: [] }, isOwner: true, labelMap });
+  assert.match(calHtml, /📝 김OO 지인 추정/);
+});

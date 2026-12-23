@@ -1181,6 +1181,21 @@ test('R7-02: 병원 보호 IP·IPv6 망은 직접 차단으로 덮이지 않고(
   assert.equal(c.live.find(x => x.key === 'ip:192.0.2.52').label, 'clinic_ignore');
 });
 
+test('신규: 영구차단 버튼은 메모 입력창(prompt)으로 메모를 저장하고, 취소 시 중단한다', async () => {
+  const h = loadFullTrafficModule({ events: [], promptValue: 'OO 퇴사자 의심' });
+  await h.api.renderTraffic({ innerHTML: '' });
+  await h.api.banVisitorPermanently('198.51.100.77', '', '기본 사유');
+  assert.equal(h.prompts.length, 1);
+  assert.equal(h.inserts.length, 1);
+  assert.equal(h.live.find(x => x.key === 'ip:198.51.100.77').memo, 'OO 퇴사자 의심');
+
+  const hCancel = loadFullTrafficModule({ events: [], promptValue: null });
+  await hCancel.api.renderTraffic({ innerHTML: '' });
+  await hCancel.api.banVisitorPermanently('198.51.100.78', '', '기본 사유');
+  assert.equal(hCancel.prompts.length, 1);
+  assert.equal(hCancel.inserts.length, 0);
+});
+
 test('R7-02: 축약 IPv6 차단을 해제해도 같은 주소로 풀어 쓴 병원 보호 키는 지워지지 않는다', async () => {
   const labels = [{ key: 'ip:2001:db8:9::1', label: 'banned', memo: '차단', updated_at: NOW() }, { key: 'ip:2001:0db8:0009:0000:0000:0000:0000:0001', label: 'clinic_ignore', memo: '병원', updated_at: NOW() }];
   const h = loadFullTrafficModule({ events: [], labels });
