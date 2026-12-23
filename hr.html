@@ -7431,7 +7431,7 @@ function jevWatchValidateConfig(cfg){
       version:1,
       target_regions:normRegions,
       thresholds:{...t,fits_high:Number(fitsHigh.toFixed(2)),fits_low:Number(fitsLow.toFixed(2)),intensity_high:Number(intHigh.toFixed(2)),intensity_low:Number((t.intensity_low!=null?Number(t.intensity_low):1.0).toFixed(2))},
-      auto_ban:(cfg&&cfg.auto_ban&&typeof cfg.auto_ban==='object')?{enabled:Boolean(cfg.auto_ban.enabled),visits_30d_min:Math.max(2,Number(cfg.auto_ban.visits_30d_min)||5),visits_7d_min:Math.max(2,Number(cfg.auto_ban.visits_7d_min)||3),max_per_run:Math.max(1,Number(cfg.auto_ban.max_per_run)||10)}:{enabled:false,visits_30d_min:5,visits_7d_min:3,max_per_run:10},
+      auto_ban:(cfg&&cfg.auto_ban&&typeof cfg.auto_ban==='object')?{enabled:Boolean(cfg.auto_ban.enabled),visits_30d_min:Math.max(2,Number(cfg.auto_ban.visits_30d_min)||5),sections_30d_min:Math.max(1,Number(cfg.auto_ban.sections_30d_min)||3),days_7d_min:Math.max(2,Number(cfg.auto_ban.days_7d_min)||3),max_per_run:Math.max(1,Number(cfg.auto_ban.max_per_run)||15)}:{enabled:false,visits_30d_min:5,sections_30d_min:3,days_7d_min:3,max_per_run:15},
       messages:msgs
     }
   };
@@ -8211,8 +8211,8 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap,mkFeed}={}){
     </div>
     <div class="rowflex" style="gap:10px;align-items:center;margin:8px 0;padding:8px 10px;background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:8px">
       <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="jevWatchAutoBanOn" ${cfg.auto_ban&&cfg.auto_ban.enabled?'checked':''}> <b>⚡ 자동 BAN 가동</b></label>
-      <label class="sub">30일 <input type="number" min="2" max="50" id="jevWatchAb30" value="${esc((cfg.auto_ban&&cfg.auto_ban.visits_30d_min)||5)}" style="width:58px"> 회+</label>
-      <label class="sub">또는 7일 <input type="number" min="2" max="30" id="jevWatchAb7" value="${esc((cfg.auto_ban&&cfg.auto_ban.visits_7d_min)||3)}" style="width:58px"> 회+</label>
+      <label class="sub">30일 <input type="number" min="2" max="50" id="jevWatchAb30" value="${esc((cfg.auto_ban&&cfg.auto_ban.visits_30d_min)||5)}" style="width:52px"> 회+ &amp; <input type="number" min="1" max="20" id="jevWatchAbSec" value="${esc((cfg.auto_ban&&cfg.auto_ban.sections_30d_min)||3)}" style="width:52px"> 구역+</label>
+      <label class="sub">또는 7일 서로 다른 <input type="number" min="2" max="7" id="jevWatchAbDays7" value="${esc((cfg.auto_ban&&cfg.auto_ban.days_7d_min)||3)}" style="width:52px"> 일+</label>
       <span class="sub">(병원·복구면제·문의·외국어 정상은 자동 제외)</span>
     </div>
     <div class="rowflex" style="gap:8px;align-items:center;margin:8px 0">
@@ -8699,7 +8699,8 @@ async function saveJevWatchConfig(root){
   const ilEl=host.querySelector('#jevWatchIntensityLow');
   const abOnEl=host.querySelector('#jevWatchAutoBanOn');
   const ab30El=host.querySelector('#jevWatchAb30');
-  const ab7El=host.querySelector('#jevWatchAb7');
+  const abSecEl=host.querySelector('#jevWatchAbSec');
+  const abDays7El=host.querySelector('#jevWatchAbDays7');
   const miEl=host.querySelector('#jevWatchMsgImmediate');
   const mdEl=host.querySelector('#jevWatchMsgDigest');
   const next={
@@ -8715,8 +8716,9 @@ async function saveJevWatchConfig(root){
     auto_ban:{
       enabled:abOnEl?Boolean(abOnEl.checked):Boolean(base.auto_ban&&base.auto_ban.enabled),
       visits_30d_min:ab30El?Math.max(2,Number(ab30El.value)||5):((base.auto_ban&&base.auto_ban.visits_30d_min)||5),
-      visits_7d_min:ab7El?Math.max(2,Number(ab7El.value)||3):((base.auto_ban&&base.auto_ban.visits_7d_min)||3),
-      max_per_run:(base.auto_ban&&base.auto_ban.max_per_run)||10
+      sections_30d_min:abSecEl?Math.max(1,Number(abSecEl.value)||3):((base.auto_ban&&base.auto_ban.sections_30d_min)||3),
+      days_7d_min:abDays7El?Math.max(2,Number(abDays7El.value)||3):((base.auto_ban&&base.auto_ban.days_7d_min)||3),
+      max_per_run:(base.auto_ban&&base.auto_ban.max_per_run)||15
     },
     messages:{
       ...base.messages,
