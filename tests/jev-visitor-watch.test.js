@@ -1317,3 +1317,29 @@ test('신규: mkstat 직접 클릭(top_clicks) 배지·달력 자체통계 병�
   assert.match(calHtml, /112\.169\.13\.38/);
   assert.match(calHtml, /🤖 크롤러 403 3회/);
 });
+
+test('신규: 용어·사용설명서 데이터·검색 필터 및 배지 마우스 툴팁(title)', () => {
+  const ctx = makeSandbox({ window: {} });
+  const allHtml = ctx.trafficGuideBodyHtml('');
+  for (const term of ['자연검색', '직접방문', '주간재방문', '차단기기 재접속', '복구', '차단 해제', '영구차단', '일반 메모', '크롤러 403', 'WinPC', '페이지 숨김', '지역 불일치', '달력 기간 vs 최근 접속']) {
+    assert.ok(allHtml.includes(term), `설명서에 ${term} 누락`);
+  }
+  const filtered = ctx.trafficGuideBodyHtml('재접속');
+  assert.match(filtered, /차단기기 재접속/);
+  assert.doesNotMatch(filtered, /자연검색/);
+  const none = ctx.trafficGuideBodyHtml('존재하지않는단어xyz');
+  assert.match(none, /해당하는 설명 항목이 없습니다/);
+
+  assert.match(ctx.jevKoChannelTip('organic'), /검색/);
+  assert.match(ctx.jevKoChannelTip('direct'), /주소창/);
+  const rep = {
+    generated_at: '2026-12-23T12:00:00Z',
+    items: [
+      { ip: '218.38.23.162', last_seen: '2026-12-23T13:39:00Z', visits_30d: 2, total_dwell_sec: 21, traffic_source: 'organic', weekly_revisit: true, banned_device_reentry: true, fits: 0.92, intensity: 1.77, suspect_type: 'repeat_monitor' },
+    ],
+  };
+  const jwHtml = ctx.jevWatchReportCardInnerHtml({ report: rep, isOwner: true, labelMap: new Map() });
+  assert.match(jwHtml, /title="[^"]*간격을 두고 다시 들어온/);
+  assert.match(jwHtml, /title="[^"]*IP만 바꿔 다시 들어온/);
+  assert.match(jwHtml, /title="[^"]*직접 검색해 무료 결과로 들어온/);
+});

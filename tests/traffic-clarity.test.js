@@ -1460,3 +1460,17 @@ test('신규: 미차단 IP 일반 메모(memo) 저장·삭제·의심목록 비�
   const errWrap = errMod.elements.get('trafficTablesWrap').innerHTML;
   assert.doesNotMatch(errWrap, /id="manualMemoIp"/);
 });
+
+test('신규: 원장 화면에 📖 용어·사용설명서 버튼 노출 및 비원장 차단 유지', async () => {
+  const h = loadFullTrafficModule({ role: 'owner' });
+  const m = { innerHTML: '' };
+  await h.api.renderTraffic(m);
+  assert.match(m.innerHTML, /id="trafficGuideBtn"/);
+  assert.match(m.innerHTML, /📖 용어·사용설명서/);
+  assert.match(m.innerHTML, /openTrafficGuideModal\(\)/);
+
+  const mgr = loadFullTrafficModule({ role: 'manager' });
+  const mm = { innerHTML: '' };
+  await mgr.api.renderTraffic(mm);
+  assert.doesNotMatch(mm.innerHTML, /trafficGuideBtn|openTrafficGuideModal/);
+});

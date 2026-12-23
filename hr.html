@@ -379,6 +379,13 @@ tr.ban-warn-row{box-shadow:inset 3px 0 0 #faad14;background:rgba(250,173,20,.05)
 .tr-arch-details>summary{cursor:pointer;list-style:none;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
 .tr-arch-details>summary::-webkit-details-marker{display:none}
 .tr-arch-body{margin-top:10px}
+.tr-guide-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px}
+.tr-guide-sec{border:1px solid var(--line);border-radius:11px;padding:12px 14px;background:rgba(255,255,255,.02)}
+.tr-guide-sec h4{margin:0 0 8px;font-size:13.5px;color:var(--mint)}
+.tr-guide-item{padding:7px 0;border-top:1px dashed rgba(255,255,255,.08);font-size:12.5px;line-height:1.55}
+.tr-guide-item:first-of-type{border-top:0;padding-top:2px}
+.tr-guide-term{display:inline-flex;align-items:center;gap:4px;font-weight:700;color:var(--ink);margin-right:4px}
+.tr-guide-desc{color:#c9d6dc;margin-top:2px}
 /* 버튼 그룹 (Button Group) */
 .tr-btn-group{display:inline-flex;align-items:stretch;vertical-align:middle;max-width:100%}
 .tr-btn-group>.mini,.tr-btn-group>a.mini{border-radius:0;margin:0;position:relative;white-space:nowrap}
@@ -7441,6 +7448,7 @@ async function renderTraffic(m){
     <div class="rowflex" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
       <h2 style="margin:0">📡 방문자·광고 관제 <span class="sub">(원장 전용)</span></h2>
       <span class="tr-btn-group">
+        <button type="button" id="trafficGuideBtn" class="mini stamp" onclick="openTrafficGuideModal()">📖 용어·사용설명서</button>
         <button id="trafficHideClinicBtn" class="mini ${TRAFFIC_HIDE_CLINIC?'stamp':''}" onclick="toggleTrafficClinic()">${hideBtnText(K0)}</button>
         <button class="mini" onclick="render()">🔄 새로고침</button>
       </span>
@@ -7768,6 +7776,16 @@ const JEV_KO_CITY={
   tongyeong:'통영',jeju:'제주',seogwipo:'서귀포'
 };
 function jevKoChannel(ch){const k=String(ch||'').trim().toLowerCase();return Object.prototype.hasOwnProperty.call(JEV_KO_CHANNEL,k)?JEV_KO_CHANNEL[k]:(String(ch||'').trim()||'-');}
+function jevKoChannelTip(ch){
+  const k=String(ch||'').trim().toLowerCase();
+  const tips={
+    organic:'네이버·구글 등에서 병원 이름이나 키워드를 직접 검색해 무료 결과로 들어온 방문입니다.',
+    direct:'주소창 직접 입력, 즐겨찾기, 카톡/메신저 링크, 또는 이전 경로가 숨겨진 브라우저 접속입니다.',
+    paid_search:'네이버 파워링크·구글 광고 등 돈을 내고 노출한 유료 광고를 눌러 들어온 방문입니다.',
+    referral:'블로그·카페·지식인·외부 사이트 링크를 눌러 넘어온 방문입니다.'
+  };
+  return Object.prototype.hasOwnProperty.call(tips,k)?tips[k]:'';
+}
 function jevKoChannelCls(ch){const k=String(ch||'').trim().toLowerCase();return k==='paid_search'?'jw-ch-paid':((k==='organic'||k==='referral')?'jw-ch-org':'jw-ch-dir');}
 function jevKoDevice(d){const k=String(d||'').trim().toLowerCase();return Object.prototype.hasOwnProperty.call(JEV_KO_DEVICE,k)?JEV_KO_DEVICE[k]:(String(d||'').trim()||'-');}
 function jevKoIsp(isp){const k=String(isp||'').trim().toLowerCase();if(!k||k==='-')return '';return Object.prototype.hasOwnProperty.call(JEV_KO_ISP,k)?JEV_KO_ISP[k]:String(isp||'').trim();}
@@ -8807,15 +8825,15 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
     const mk=(it.mkstat&&typeof it.mkstat==='object')?it.mkstat:null;
     const mkCapture=!!(mk&&(Number(mk.copy_count||0)>0||Number(mk.print_count||0)>0||Number(mk.rightclick_count||0)>=2));
     const v5Badges=[
-      it.banned_device_reentry?'<span class="b no">🔄 차단기기 재접속</span>':'',
-      trigs.includes('doctor_or_price_scrutiny')?'<span class="b no">🩺 의료진·수가 집중</span>':'',
-      trigs.includes('steady_methodical_scrutiny')?'<span class="b wait">🔎 찬찬한 정독</span>':'',
-      trigs.includes('feature_probing')?'<span class="b wait">🔍 기능탐색</span>':'',
-      it.weekly_revisit?'<span class="b mid">📅 주간재방문</span>':'',
-      mkCapture?'<span class="b no">📋 복사/인쇄</span>':'',
-      mk&&mk.tz_mismatch?'<span class="b wait">🌐 시간대불일치</span>':'',
-      mk&&mk.ip_kind_vpn_or_dc?'<span class="b no">🛡️ VPN/DC</span>':'',
-      mk&&Number(mk.tab_switch_count||0)>=4?`<span class="b mid">🔁 탭전환 ${Number(mk.tab_switch_count)}</span>`:''
+      it.banned_device_reentry?'<span class="b no" title="이미 영구 차단된 기기와 같은 브라우저 지문·흔적으로 IP만 바꿔 다시 들어온 시도입니다.">🔄 차단기기 재접속</span>':'',
+      trigs.includes('doctor_or_price_scrutiny')?'<span class="b no" title="정용태 대표원장 약력·의료진 소개·비급여 수가를 집중해서 본 방문입니다.">🩺 의료진·수가 집중</span>':'',
+      trigs.includes('steady_methodical_scrutiny')?'<span class="b wait" title="신고·민원 수집자처럼 너무 빠르지도 느리지도 않게 여러 구역을 찬찬히 정독한 흐름입니다.">🔎 찬찬한 정독</span>':'',
+      trigs.includes('feature_probing')?'<span class="b wait" title="단순 팝업 닫기가 아니라 메뉴·버튼·게시판·약관 등 여러 기능을 두루 눌러본 탐색입니다.">🔍 기능탐색</span>':'',
+      it.weekly_revisit?'<span class="b mid" title="며칠 또는 매주 간격을 두고 다시 들어온 반복 방문자입니다. (하루에 여러 번 온 것은 제외)">📅 주간재방문</span>':'',
+      mkCapture?'<span class="b no" title="병원 자체 통계에서 복사·인쇄·우클릭 시도가 감지되었습니다.">📋 복사/인쇄</span>':'',
+      mk&&mk.tz_mismatch?'<span class="b wait" title="국내 IP인데 브라우저 시간대가 한국(Asia/Seoul)과 다릅니다. VPN·자동화 도구 가능성.">🌐 시간대불일치</span>':'',
+      mk&&mk.ip_kind_vpn_or_dc?'<span class="b no" title="일반 가정/모바일이 아닌 VPN·클라우드·데이터센터 서버 IP입니다.">🛡️ VPN/DC</span>':'',
+      mk&&Number(mk.tab_switch_count||0)>=4?`<span class="b mid" title="다른 창·탭을 4회 이상 오가며 확인한 행동입니다. (캡처·비교·메모 가능)">🔁 탭전환 ${Number(mk.tab_switch_count)}</span>`:''
     ].filter(Boolean).join(' ');
     const mkParts=[];
     if(mk){
@@ -8874,7 +8892,7 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
     const rowClicksSub=jevWatchDirectClicksBadgeHtml(jevWatchCollectDirectClicks(it,matchedSess));
     return `<tr class="jw-row${isActive?' jw-active':''}" data-jw-rowkey="${esc(rk)}" onclick="jevWatchSelectRow('${jevJsArg(rk)}',event)">
       <td>${actBadge} ${typeBadge}${seenBadge}<div>${v5Badges} ${lblBadge}</div></td>
-      <td><b>${esc(ip||it.cluster_id||'-')}</b>${extraIps}${lblMemoSub}${rowClicksSub}${reentrySub}<div class="sub">${esc(jevKoLoc(it.cities,it.country))} · ${esc(jevKoDevice(it.device_type))}${jevKoIsp(it.isp_type)?` · ${esc(jevKoIsp(it.isp_type))}`:''}${it.traffic_source?` · <span class="jw-ch-tag ${jevKoChannelCls(it.traffic_source)}">${esc(jevKoChannel(it.traffic_source))}</span>`:''}${fp2Tag?`<span title="${esc(fp2Tag.replace(/^ · /,''))}"> · 🧬</span>`:''}</div>${feedPreview}</td>
+      <td><b>${esc(ip||it.cluster_id||'-')}</b>${extraIps}${lblMemoSub}${rowClicksSub}${reentrySub}<div class="sub">${esc(jevKoLoc(it.cities,it.country))} · ${esc(jevKoDevice(it.device_type))}${jevKoIsp(it.isp_type)?` · ${esc(jevKoIsp(it.isp_type))}`:''}${it.traffic_source?` · <span class="jw-ch-tag ${jevKoChannelCls(it.traffic_source)}" title="${esc(jevKoChannelTip(it.traffic_source))}">${esc(jevKoChannel(it.traffic_source))}</span>`:''}${fp2Tag?`<span title="${esc(fp2Tag.replace(/^ · /,''))}"> · 🧬</span>`:''}</div>${feedPreview}</td>
       <td title="최근 30일 방문 횟수(30분 이상 간격 기준) / 최근 90일 탐색 구역·체류·행동 누적"><b>30일 ${Number(it.visits_30d||0)}회</b> / ${Number(it.section_count||0)}구역<div class="sub">${esc(jevWatchFmtDwell(it.total_dwell_sec||0))} · ${esc(jevKoArea(it.service_area_match))}${densitySub}</div></td>
       <td class="jw-score-cell"><div class="jw-score-line">의심 <b>${esc(fitsTxt)}</b></div><div class="jw-score-line">심각 <b>${esc(intTxt)}</b></div><div class="sub jw-type-txt">${esc(jevWatchSuspectLabel(it.suspect_type))}</div></td>
       <td style="white-space:nowrap"><div class="chips">${btns.join('')||'<span class="sub">-</span>'}</div></td>
@@ -9927,6 +9945,113 @@ function trafficCalCardHtml({report,isOwner,labelMap}={}){
     </div>
     ${resultsSection}
   </div>`;
+}
+
+/* ===== 📖 방문자 관제 용어·사용설명서 모달 ===== */
+function trafficGuideSections(){
+  return [
+    {
+      title:'1. 유입 경로 (어디서 들어왔나?)',
+      items:[
+        {term:'자연검색',badge:'b ok',desc:'네이버·구글 등에서 병원 이름이나 키워드를 직접 검색해 무료 검색 결과로 들어온 방문입니다.'},
+        {term:'직접방문',badge:'b mid',desc:'주소창에 주소를 직접 입력하거나, 즐겨찾기·카톡 링크·이전 경로를 숨기는 브라우저로 바로 들어온 방문입니다.'},
+        {term:'유료광고',badge:'b wait',desc:'네이버 파워링크·구글 광고 등 비용을 내고 노출한 광고를 눌러 들어온 방문입니다.'},
+        {term:'외부경유',badge:'b ok',desc:'블로그·카페·지식인·외부 사이트의 링크를 눌러 넘어온 방문입니다.'}
+      ]
+    },
+    {
+      title:'2. 의심·차단 배지 (왜 이 딱지가 떴나?)',
+      items:[
+        {term:'📅 주간재방문',badge:'b mid',desc:'하루에 여러 번 온 게 아니라, 며칠 또는 매주 간격을 두고 다시 들어온 반복 방문자입니다.'},
+        {term:'🔄 차단기기 재접속',badge:'b no',desc:'차단된 IP와 같은 기기 흔적(① 브라우저 출입증 ② 클래리티 ID ③ 화면·그래픽·소리 기기 지문 ④ 공식 홈 자체통계 지문)이 90일 안에 겹치는 미차단 IP에 붙습니다. ⚠️ 차단 전부터 쓰던 짝꿍 IP에도 붙을 수 있으니 왼쪽 「최근 접속」 시각이 차단 시각보다 나중인지 꼭 비교하세요.'},
+        {term:'IP 옆 +1 · +3 / 지역 불일치',badge:'b mid',desc:'「+N」은 같은 기기로 묶인 추가 IP 개수입니다. 통신사 공용 IP나 모바일 망은 수원·하남처럼 인접 도시로 위치가 흔들릴 수 있어 지역 하나만으로 판단하지 않고 행동·영상을 함께 봅니다.'},
+        {term:'WinPC (관리 프로그램 아님)',badge:'b mid',desc:'홈페이지 관리 프로그램(WinSCP)이 아니라 일반 「윈도우 컴퓨터(데스크톱·노트북)」에서 크롬·엣지 등으로 접속했다는 뜻입니다.'},
+        {term:'🔍 기능탐색',badge:'b wait',desc:'단순 팝업 닫기나 화살표가 아니라, 메뉴·버튼·게시판·약관 등 여러 기능을 두루 눌러 본 탐색입니다.'},
+        {term:'🩺 의료진·수가 집중',badge:'b no',desc:'정용태 대표원장 약력·의료진 소개·비급여 수가표를 집중해서 열어 본 방문입니다.'},
+        {term:'🔎 찬찬한 정독',badge:'b wait',desc:'단순 빠르게 스쳐 간 게 아니라, 민원·신고 수집자처럼 중간 속도로 여러 구역을 꼼꼼히 읽어 내려간 패턴입니다.'},
+        {term:'📋 복사/인쇄 · 🛡️ VPN/DC · 🔁 탭전환',badge:'b no',desc:'병원 자체 통계에서 복사·인쇄·우클릭 시도, VPN/클라우드 서버 IP, 또는 4회 이상 다른 창을 오간 행동이 잡힌 표시입니다.'},
+        {term:'📡 자체통계 · 👆 직접 클릭',badge:'b mid',desc:'외부 추적 차단 기능을 쓴 방문자도 병원 서버 내부 통계로 잡아 표시한 행이며, 실제로 누른 버튼 글자(예: 정용태 대표원장)를 바로 보여 줍니다.'},
+        {term:'🛡️ 재진입 막음 / 🏛️ 홈 403 / 🤖 크롤러 403',badge:'b no',desc:'차단된 IP가 랜딩·공식 홈에 다시 오다 막힌 횟수입니다. 「🤖 크롤러 403」은 악성 AI 수집기·자동화 봇이 입구에서 막힌 기록입니다. (GPT·Claude·Google·네이버 Yeti는 허용)'}
+      ]
+    },
+    {
+      title:'3. 점수 · 방문 횟수 · 자동 BAN 기준',
+      items:[
+        {term:'의심 점수 (0 ~ 1)',badge:'b wait',desc:'Jev가 신고·퇴사자·경쟁사 패턴에 얼마나 닮았는지 매긴 확률입니다. 0.75 이상이면 즉시 보고, 0.60 이상이면 21시 요약 후보입니다.'},
+        {term:'심각도 (0 ~ 3)',badge:'b no',desc:'탐색 깊이와 위험 신호 강도입니다. 1.8 이상이면 즉시 보고, 1.0 이상이면 요약 후보입니다.'},
+        {term:'30일 방문 횟수',badge:'b mid',desc:'같은 날 10번 새로고침해도 30분 안이면 1회로 셉니다. 30분 이상 끊겼다가 다시 들어오면 새 1회로 계산됩니다.'},
+        {term:'자동 BAN 조건',badge:'b no',desc:'최근 30일 5회 이상 + 3구역 이상 둘러보거나, 최근 7일 중 서로 다른 3일 이상 방문(하루에 3번은 제외)하면 자동 차단됩니다. 우리 병원·환자 복구 면제·문의 완료·러시아어 등 외국어 정상 방문·팝업 닫기/화살표 단순 클릭은 제외됩니다.'},
+        {term:'⚠️ 동네환자 가능 %',badge:'b wait',desc:'자동 차단된 IP 중 실제 아산·천안 등 동네 환자일 가능성입니다. 눌러서 복구할지 차단 유지할지 결정하면 됩니다.'}
+      ]
+    },
+    {
+      title:'4. 버튼 차이 & 차단 적용 범위',
+      items:[
+        {term:'↩️ 복구 vs 차단 해제 vs 🚫 차단 유지',badge:'b ok',desc:'「복구」=차단 즉시 해제+앞으로 자동 차단 영구 제외(실제 환자용, AI를 거치지 않고 공식 홈 60초·광고 10분 내 자동 해제). 「차단 해제」=지금만 풀기(조건 걸리면 재차단 가능). 「차단 유지」=차단은 그대로 두고 경고 딱지만 끄기.'},
+        {term:'📝 일반 메모 vs 🕵️ 감시 vs 🚫 영구차단',badge:'b mid',desc:'「일반 메모」=차단·텔레그램 알림·의심 목록 편입 없이 참고용으로만 보관(3번째 「📝 IP 메모 DB」 탭에서 모아 보기 가능). 나중에 차단하면 메모가 사유로 자동 이어집니다. 「감시」=재접속 시 텔레그램 알림.'},
+        {term:'영구차단 적용 범위 (4중 차단)',badge:'b no',desc:'① 공식 홈페이지 서버(60초 내 403 차단) ② 상담랜딩(즉시 차단) ③ 네이버 검색광고 6계정(10분 내 제외 · 단 네이버는 IPv6 미지원) ④ 구글 광고(10분 내 제외 · IPv4/IPv6 모두 지원). 자연검색·지도·블로그·인스타는 플랫폼 특성상 광고 제외 불가(클릭해 들어오면 ①에서 403 차단).'},
+        {term:'🔍 상세 ↗ (새 탭) · 달력 기간 vs 최근 접속',badge:'b mid',desc:'달력에서 「상세 ↗」를 누르면 원래 달력 창은 그대로 두고 새 탭에서 해당 날짜·IP 의심 상세 화면이 바로 열립니다. 선택한 달력 기간보다 「최근 접속」이 더 나중일 때는, 기간 안에 방문 기록이 있어 잡혔고 최근 접속은 그 기기의 가장 최신 방문 시각을 보여 주기 때문입니다.'}
+      ]
+    },
+    {
+      title:'5. 클래리티(Clarity) 녹화 영상 · 공유 · 판독 팁',
+      items:[
+        {term:'🎬 영상 분석 맡기기 (다운로드 불가)',badge:'b mid',desc:'Clarity는 자체 MP4 다운로드 버튼이 없습니다. 대신 녹화 주소(URL)만 복사해 채팅에 붙여 주면 AI가 브라우저로 직접 열어 판독합니다. 영상 파일로 직접 보내려면 Win + Shift + S → 🎥 녹화로 10~30초 캡처해 첨부하세요.'},
+        {term:'페이지 숨김 = 딴 창 전환',badge:'b wait',desc:'체류 시간이 6분으로 길게 찍혀도 Clarity 타임라인에 「페이지 숨김」이 길다면, 화면을 계속 정독한 게 아니라 다른 탭·프로그램으로 갔다가 돌아온 시간입니다.'}
+      ]
+    }
+  ];
+}
+function trafficGuideBodyHtml(query){
+  const q=String(query||'').trim().toLowerCase();
+  const secs=trafficGuideSections().map(sec=>{
+    const items=q?sec.items.filter(it=>(it.term+' '+it.desc+' '+sec.title).toLowerCase().includes(q)):sec.items;
+    return {title:sec.title,items};
+  }).filter(sec=>sec.items.length>0);
+  if(!secs.length){
+    return `<div class="empty" style="padding:28px 12px">"${esc(query)}"에 해당하는 설명 항목이 없습니다.</div>`;
+  }
+  return `<div class="tr-guide-grid">${secs.map(sec=>`<div class="tr-guide-sec"><h4>${esc(sec.title)}</h4>${sec.items.map(it=>`<div class="tr-guide-item"><div class="tr-guide-term"><span class="${it.badge}">${esc(it.term)}</span></div><div class="tr-guide-desc">${esc(it.desc)}</div></div>`).join('')}</div>`).join('')}</div>`;
+}
+function filterTrafficGuideModal(val){
+  const body=document.getElementById('trafficGuideBody');
+  if(body)body.innerHTML=trafficGuideBodyHtml(val);
+}
+function closeTrafficGuideModal(){
+  const mask=document.getElementById('trafficGuideMask');
+  if(mask)mask.style.display='none';
+}
+function openTrafficGuideModal(){
+  if(!trafficCanView())return;
+  if(typeof document==='undefined')return;
+  let mask=document.getElementById('trafficGuideMask');
+  if(!mask){
+    mask=document.createElement('div');
+    mask.className='mask';
+    mask.id='trafficGuideMask';
+    mask.style.cssText='display:flex;align-items:center;justify-content:center;z-index:9500';
+    mask.onclick=e=>{if(e&&e.target===mask)closeTrafficGuideModal();};
+    mask.innerHTML=`<div class="modal wide" style="max-height:86vh;display:flex;flex-direction:column;gap:10px" role="dialog" aria-modal="true" aria-label="방문자 관제 용어·사용설명서">
+      <h3 style="margin:0"><span>📖 방문자 관제 용어·사용설명서</span><button type="button" class="x" onclick="closeTrafficGuideModal()" aria-label="닫기">✕</button></h3>
+      <div class="rowflex" style="gap:8px;align-items:center;flex-wrap:wrap">
+        <input id="trafficGuideSearch" type="search" placeholder="궁금한 용어 검색 (예: 자연검색, 재접속, 복구, 자동 BAN, 크롤러)" style="flex:1;min-width:220px;padding:6px 10px;font-size:13px" oninput="filterTrafficGuideModal(this.value)">
+        <span class="sub">각 배지에 마우스를 올려도 1줄 설명이 바로 뜹니다.</span>
+      </div>
+      <div id="trafficGuideBody" style="overflow-y:auto;padding-right:4px"></div>
+    </div>`;
+    document.body.appendChild(mask);
+    if(typeof document.addEventListener==='function'){
+      document.addEventListener('keydown',ev=>{
+        if(ev&&ev.key==='Escape'&&mask.style.display!=='none')closeTrafficGuideModal();
+      });
+    }
+  }
+  const inp=document.getElementById('trafficGuideSearch');
+  if(inp)inp.value='';
+  const body=document.getElementById('trafficGuideBody');
+  if(body)body.innerHTML=trafficGuideBodyHtml('');
+  mask.style.display='flex';
+  if(inp&&typeof inp.focus==='function')setTimeout(()=>{try{inp.focus();}catch(_){}},30);
 }
 
 /* ===== 📝 IP 메모 DB (미차단·감시·차단·복구 메모 통합 조회·편집·내보내기) ===== */
