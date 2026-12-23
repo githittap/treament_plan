@@ -800,3 +800,71 @@ test('신규: panel.js 충돌 방지(jevWatchReportCard는 .card 미사용) 및 
   assert.match(out, /<div class="card" id="jevWatchConfigCard" data-tr-sec="cfg">/);
   assert.match(out, /class="tr-empty-state"/);
 });
+
+test('신규: 캘린더 날짜 클릭 기본값(all)·인라인 IP 목록·의심자 교차 배지·검색·행 펼침 타임라인·XSS 방지', () => {
+  const ctxDefault = makeSandbox({ window: {}, trafficNormalizeIp: (x) => String(x || '').trim() });
+  assert.equal(ctxDefault.trafficCalState().mode, 'all');
+
+  const rep = {
+    generated_at: '2026-12-23T20:00:00+09:00',
+    items: [{
+      ip: '1.1.1.1',
+      ips: ['1.1.1.1'],
+      visit_dates: ['2026-12-21'],
+      last_seen: '2026-12-21T10:00:00+09:00',
+      visits_30d: 3,
+      total_dwell_sec: 120,
+      fits: 0.91,
+      intensity: 1.82,
+      suspect_type: 'organic_competitor_spy',
+      sections_viewed: ['pricing_non_covered'],
+      dwell_per_section: { pricing_non_covered: 120 },
+      scroll_levels: { pricing_non_covered: 80 },
+      triggers: ['pricing_focus'],
+      cities: ['Seoul'],
+      country: 'KR',
+      device_type: 'desktop',
+    }],
+  };
+  const labelMap = new Map([
+    ['ip:2.2.2.2', { label: 'auto_ban_exempt' }],
+  ]);
+
+  // 1) suspect 모드: 달력 아래에 매칭 의심자 목록 + 펼침 서랍 바로 렌더
+  const ctxSus = makeSandbox({ window: {}, trafficNormalizeIp: (x) => String(x || '').trim() });
+  ctxSus.window._trafficCalState = {
+    month: '2026-12', start: '2026-12-21', end: '2026-12-21', mode: 'suspect', query: '', expandedIp: '1.1.1.1',
+    dayCounts: { '2026-12-21': 191 }, loadedMonths: { '2026-12': true }, loadingMonths: {}, allRows: [], allKey: '', allLoading: false, allError: '',
+  };
+  const susHtml = ctxSus.trafficCalCardHtml({ report: rep, isOwner: true, labelMap });
+  assert.match(susHtml, /📋 2026-12-21 방문자 목록/);
+  assert.match(susHtml, /1\.1\.1\.1/);
+  assert.match(susHtml, /비급여 수가/);
+  assert.match(susHtml, /jw-cal-drawer/);
+  assert.match(susHtml, /스크롤 80%/);
+
+  // 2) all 모드: 전체 방문자 IP + 환자 복구 배지 + 의심 교차 배지 + 타임라인 + XSS 방지
+  const ctxAll = makeSandbox({ window: {}, trafficNormalizeIp: (x) => String(x || '').trim() });
+  ctxAll.window._trafficCalState = {
+    month: '2026-12', start: '2026-12-21', end: '2026-12-21', mode: 'all', query: '', expandedIp: '2.2.2.2',
+    dayCounts: { '2026-12-21': 191 }, loadedMonths: { '2026-12': true }, loadingMonths: {}, allKey: '2026-12-21_2026-12-21', allLoading: false, allError: '',
+    allRows: [
+      { ip: '1.1.1.1', country: 'KR', city: 'Seoul', isMobile: false, events: 5, dwell: 120, paths: ['/'], clicks: ['예약'], cid: 'abc123', timeline: [], firstAt: '2026-12-21T01:00:00Z', lastAt: '2026-12-21T01:02:00Z' },
+      { ip: '2.2.2.2', country: 'KR', city: 'Asan', isMobile: true, events: 3, dwell: 45, paths: ['/'], clicks: ['<script>alert(1)</script>'], cid: '', timeline: [{ at: '2026-12-21T02:00:00Z', path: '/', type: 'click', label: '<img src=x onerror=alert(2)>', stay: 12 }], firstAt: '2026-12-21T02:00:00Z', lastAt: '2026-12-21T02:01:00Z' },
+    ],
+  };
+  const allHtml = ctxAll.trafficCalCardHtml({ report: rep, isOwner: true, labelMap });
+  assert.match(allHtml, /👥 전체 방문자 \(2\)/);
+  assert.match(allHtml, /🤖 의심자 \(1\)/);
+  assert.match(allHtml, /🤖 의심 0\.91/);
+  assert.match(allHtml, /✅ 환자 복구/);
+  assert.match(allHtml, /jw-cal-tl-row/);
+  assert.doesNotMatch(allHtml, /<script>alert\(1\)<\/script>/);
+  assert.doesNotMatch(allHtml, /<img src=x onerror=alert\(2\)>/);
+
+  // 3) 검색 필터 동작
+  ctxAll.window._trafficCalState.query = '2.2.2.2';
+  const filteredBody = ctxAll.trafficCalResultsBodyHtml({ report: rep, labelMap });
+  assert.match(filteredBody, /2\.2\.2\.2/);
+  assert.doesNotMatch(filteredBody, /1\.1\.1\.1/);
+});
