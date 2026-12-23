@@ -466,7 +466,9 @@ test('feed.php 매칭 세션이 없으면 30일·90일 확장 조회 버튼과 �
   assert.match(out, /최근 7일 공식 홈페이지 상세 기록에서 일치하는 세션이 없습니다/);
   assert.match(out, /🔍 30일 기록에서 더 찾기/);
   assert.match(out, /🔍 90일 전체 조회/);
-  assert.match(out, /implant · price/);
+  assert.match(out, /jw-sec-chip/);
+  assert.match(out, /implant/);
+  assert.match(out, /비급여 수가/);
 });
 
 test('jevWatchLoadMkFeed·jevWatchLoadSessionEvents는 원장에게만 X-Mkstat-Jwt 헤더로 호출하고 URL 토큰과 매니저 호출을 차단한다', async () => {
@@ -503,4 +505,121 @@ test('jevWatchLoadMkFeed·jevWatchLoadSessionEvents는 원장에게만 X-Mkstat-
     assert.doesNotMatch(c.url, /[?&]token=/);
     assert.equal(c.opts.headers['X-Mkstat-Jwt'], 'OWNER_JWT_FOR_FEED');
   }
+});
+
+test('신규: 구역 한글·체류시간·스크롤 시각화 & 낮은 의심 한글화 & 타임라인 3탭 분리', () => {
+  const ctx = makeSandbox();
+  assert.equal(ctx.jevWatchSuspectLabel('(not_used_below_0.70)'), '낮은 의심(0.70 미만)');
+  const item = {
+    cluster_id: 'ip:1.2.3.4',
+    ip: '1.2.3.4',
+    ips: ['1.2.3.4'],
+    cities: ['Seoul'],
+    country: 'KR',
+    sections_viewed: ['home', 'pricing_non_covered', 'doctors_staff'],
+    dwell_per_section: { home: 25, pricing_non_covered: 132, doctors_staff: 45 },
+    scroll_levels: { home: 50, pricing_non_covered: 95, doctors_staff: 75 },
+  };
+  const secHtml = ctx.jevWatchRenderSectionsHtml(item);
+  assert.match(secHtml, /비급여 수가/);
+  assert.match(secHtml, /2분 12초/);
+  assert.match(secHtml, /스크롤 95%/);
+  assert.match(secHtml, /jw-sec-chip sens/);
+
+  const mkFeed = {
+    days: 7,
+    fetchedAt: { 7: Date.now() },
+    loadingDays: {},
+    errDays: {},
+    sessionsByDays: { 7: [{ mk_id: 'm1', ip: '1.2.3.4', events: 5, last_dt: '2026-12-23 12:00:00' }] },
+    evById: {
+      m1: [
+        { ev_dt: '2026-12-23 12:00:00', path: '/price.php', ev_type: 'price_item', ev_val: '오스템 임플란트' },
+        { ev_dt: '2026-12-23 12:00:38', path: '/price.php', ev_type: 'video_play', ev_val: '병원소개 (0:10)' },
+        { ev_dt: '2026-12-23 12:00:40', path: '/price.php', ev_type: 'click', ev_val: '' },
+        { ev_dt: '2026-12-23 12:00:45', path: '/price.php', ev_type: 'mouse', ev_val: '4,100,2' },
+        { ev_dt: '2026-12-23 12:00:50', path: '/price.php', ev_type: 'tabhide', ev_val: '10' },
+      ],
+    },
+    evBusy: {},
+    selectedRowKey: 'ip:1.2.3.4',
+    selectedMkIdByRow: { 'ip:1.2.3.4': 'm1' },
+    evFilter: 'key',
+  };
+  const keyOut = ctx.jevWatchDetailHtml({ item, mkFeed, isOwner: true, rowKey: 'ip:1.2.3.4' });
+  assert.match(keyOut, /🎯 실질 행동 2/);
+  assert.match(keyOut, /🛡️ 보안 신호 1/);
+  assert.match(keyOut, /📋 전체 5/);
+  assert.match(keyOut, /오스템 임플란트/);
+  assert.match(keyOut, /병원소개 \(0:10\)/);
+  assert.match(keyOut, /약 38초 체류/);
+  assert.doesNotMatch(keyOut, /4,100,2/);
+  assert.doesNotMatch(keyOut, /이름 없는 버튼/);
+
+  mkFeed.evFilter = 'sec';
+  const secOut = ctx.jevWatchDetailHtml({ item, mkFeed, isOwner: true, rowKey: 'ip:1.2.3.4' });
+  assert.match(secOut, /다른 탭으로 이동 \(10초 화면 유지\)/);
+});
+
+test('신규: 월간 캘린더 기간필터(visit_dates 매칭) & BAN 기록부 렌더·CSV/TSV 생성', () => {
+  const ctx = makeSandbox({ window: {}, trafficNormalizeIp: (x) => String(x || '').trim() });
+  ctx.window._trafficCalState = {
+    month: '2026-12',
+    start: '2026-12-18',
+    end: '2026-12-20',
+    mode: 'suspect',
+    dayCounts: { '2026-12-18': 12, '2026-12-19': 20 },
+    loadedMonths: { '2026-12': true },
+    loadingMonths: {},
+    allRows: [],
+  };
+  const rep = {
+    generated_at: '2026-12-23T12:00:00+09:00',
+    items: [
+      { ip: '1.1.1.1', visit_dates: ['2026-12-18', '2026-12-22'], last_seen: '2026-12-22T10:00:00+09:00', fits: 0.9 },
+      { ip: '2.2.2.2', visit_dates: ['2026-12-23'], last_seen: '2026-12-23T10:00:00+09:00', fits: 0.8 },
+    ],
+  };
+  const sorted = ctx.jevWatchGetSortedItems(rep);
+  assert.equal(sorted.effectiveFilter, 'cal');
+  assert.equal(sorted.items.length, 1);
+  assert.equal(sorted.items[0].ip, '1.1.1.1');
+
+  const calHtml = ctx.trafficCalCardHtml({ report: rep, isOwner: true, labelMap: new Map() });
+  assert.match(calHtml, /📅 날짜별 방문자 캘린더/);
+  assert.match(calHtml, /2026-12-18 ~ 2026-12-20/);
+  assert.match(calHtml, /12\/18~20/);
+
+  const settings = {
+    'visitor_watch.ban_archive': JSON.stringify({
+      updated_at: '2026-12-23T12:00:00+09:00',
+      items: [{
+        ip: '112.169.13.38',
+        ip_version: 4,
+        banned_at: '2026-12-23T12:40:00+09:00',
+        cities: ['Seoul'],
+        country: 'KR',
+        device_type: 'desktop',
+        visits_30d: 1,
+        total_dwell_sec: 571,
+        sections_viewed: ['pricing_non_covered'],
+        triggers: ['high_action_density'],
+        fits: 0.95,
+        intensity: 2.54,
+        suspect_type: 'organic_competitor_spy',
+        clarity_id: 'abc12345',
+        ad_sync: { naver: 'synced', google: 'synced' },
+        memo: '서울 정탐',
+      }],
+    }),
+  };
+  const banHtml = ctx.banArchivePanelHtml({ settings, isOwner: true, labelMap: new Map([['ip:112.169.13.38', { label: 'banned' }]]) });
+  assert.match(banHtml, /🚫 BAN 기록부/);
+  assert.match(banHtml, /112\.169\.13\.38/);
+  assert.match(banHtml, /비급여 수가/);
+  assert.match(banHtml, /📥 CSV 다운로드/);
+  assert.match(banHtml, /📋 구글시트 복사/);
+  // 매니저에게는 숨김
+  assert.equal(ctx.banArchivePanelHtml({ settings, isOwner: false }), '');
+  assert.equal(ctx.trafficCalCardHtml({ report: rep, isOwner: false }), '');
 });
