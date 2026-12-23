@@ -142,7 +142,8 @@ const stripBookingLookup=value=>{
     .replace(/<span class="inbox-handle-actions">([\s\S]*?)<button class="mini inbox-dismiss-btn"[^>]*>[\s\S]*?<\/button><\/span>/g,'$1')
     .replace(/<button class="mini inbox-dismiss-btn" onclick="inboxDetailDismiss\(this\)">[\s\S]*?<\/button>/g,'')
     .replace(/<div class="inbox-bulk-row">[\s\S]*?<\/div>/g,'')
-    .replace(/<div class="inbox-undo-bar"[^>]*>[\s\S]*?<\/div>/g,'');
+    .replace(/<div class="inbox-undo-bar"[^>]*>[\s\S]*?<\/div>/g,'')
+    .replace(/<details id="inboxAutoDismissPanel"[\s\S]*?<\/details>/g,'');
 };
 const BOOKING_NEW_TEXT_KEYS=new Set(['inbox.booking_stale','inbox.booking_review','inbox.booking_review_required','inbox.booking_requested','inbox.booking_confirmed','inbox.booking_cancelled','inbox.booking_state','inbox.booking_state_unknown','inbox.booking_claim','inbox.booking_release','inbox.booking_check_duplicate','inbox.booking_claim_failed','inbox.booking_cancel_record','inbox.booking_number_label','inbox.booking_find','inbox.booking_number_invalid','inbox.booking_not_found','inbox.btn_dismiss','inbox.btn_dismissing','inbox.btn_reopen','inbox.btn_undo_dismiss','inbox.btn_undo_close','inbox.btn_bulk_dismiss','inbox.dismissed_line','inbox.m_dismissed_bar','inbox.m_bulk_dismiss_confirm','inbox.m_dismiss_fail','inbox.m_dismissed_detail','inbox.m_reopen_fail','inbox.m_reopened_detail']);
 test('기본값만 있을 때: 허브 설정 엔진이 아예 없어도 두 화면이 옛 화면(8829a7a)과 글자 하나까지 같다',async()=>{

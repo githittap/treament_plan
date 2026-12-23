@@ -629,3 +629,19 @@ test('빈 알림 판정: 당근 빈 시스템 알림만 잡고 카카오 실채�
   const bulkUpd=loaded.log.filter(q=>q.op==='update'&&q.payload?.status==='dismissed');
   assert.deepEqual(JSON.parse(JSON.stringify(bulkUpd[0].filters)),[['in','id',['e1']]]);
 });
+
+test('자동 기각 규칙 도우미: 깨진 JSON이면 기본값으로 복귀하고 3자 미만/허용 밖 출처는 거부한다 · 패널은 원장 전용',()=>{
+  const o=boot('owner');
+  const def=o.ctx.inboxParseAutoDismissRules('not json');
+  assert.equal(def.length,9);
+  assert.equal(o.ctx.inboxValidateAutoDismissRules([{source:'homepage',pattern:'광고문구'}]).ok,false);
+  assert.equal(o.ctx.inboxValidateAutoDismissRules([{source:'daangn',pattern:'중'}]).ok,false);
+  const ok=o.ctx.inboxValidateAutoDismissRules([{source:'daangn',pattern:' 테스트 문구 ',require_empty_sender:true,enabled:true,note:'메모'}]);
+  assert.equal(ok.ok,true);
+  assert.equal(ok.rules[0].pattern,'테스트 문구');
+  assert.match(o.ctx.inboxCardHtml(),/id="inboxAutoDismissPanel"/);
+  const m=boot('manager');
+  assert.doesNotMatch(m.ctx.inboxCardHtml(),/id="inboxAutoDismissPanel"/);
+  const s=boot('staff');
+  assert.doesNotMatch(s.ctx.inboxCardHtml(),/id="inboxAutoDismissPanel"/);
+});
