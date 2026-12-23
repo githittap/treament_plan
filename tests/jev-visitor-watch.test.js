@@ -623,3 +623,94 @@ test('신규: 월간 캘린더 기간필터(visit_dates 매칭) & BAN 기록부 
   assert.equal(ctx.banArchivePanelHtml({ settings, isOwner: false }), '');
   assert.equal(ctx.trafficCalCardHtml({ report: rep, isOwner: false }), '');
 });
+
+test('신규: 한글 번역 헬퍼(유입·기기·통신망·진료권·도시) 및 XSS 이스케이프', () => {
+  const ctx = makeSandbox();
+  assert.equal(ctx.jevKoChannel('paid_search'), '유료광고');
+  assert.equal(ctx.jevKoChannel('organic'), '자연검색');
+  assert.equal(ctx.jevKoChannel('direct'), '직접방문');
+  assert.equal(ctx.jevKoChannel('referral'), '외부경유');
+  assert.equal(ctx.jevKoDevice('mobile'), '모바일');
+  assert.equal(ctx.jevKoDevice('desktop'), 'PC');
+  assert.equal(ctx.jevKoIsp('kr_mobile_carrier'), '국내 모바일망');
+  assert.equal(ctx.jevKoIsp('kr_wired_broadband'), '국내 유선망');
+  assert.equal(ctx.jevKoArea('in'), '진료권 안');
+  assert.equal(ctx.jevKoArea('out'), '진료권 밖');
+  assert.equal(ctx.jevKoLoc(['Cheonan', 'Goyang-si', 'Seongnam-si'], 'KR'), '천안, 고양, 성남');
+  assert.equal(ctx.jevKoLoc(['Wŏnju'], 'KR'), '원주');
+  assert.equal(ctx.jevKoLoc(['Tangjin'], 'KR'), '당진');
+  assert.equal(ctx.jevKoLoc(['Moscow'], 'RU'), 'Moscow (러시아)');
+  assert.equal(ctx.jevKoCity("Seoul'<script>"), "Seoul'<script>");
+
+  const rep = {
+    generated_at: '2026-12-23T12:00:00+09:00',
+    summary: { total_clusters: 1, candidates: 1, immediate_count: 0, digest_count: 1, dropped_count: 0 },
+    items: [{
+      cluster_id: 'ip:125.138.242.210',
+      action: 'daily_digest',
+      ip: '125.138.242.210',
+      ips: ['125.138.242.210'],
+      cities: ['Cheonan', 'Goyang-si'],
+      country: 'KR',
+      device_type: 'mobile',
+      isp_type: 'kr_mobile_carrier',
+      traffic_source: 'paid_search',
+      service_area_match: 'in',
+      visits_30d: 2,
+      section_count: 1,
+      total_dwell_sec: 13,
+      fits: 0.61,
+      intensity: 0.90,
+      suspect_type: '(not_used_below_0.70)',
+    }],
+  };
+  const out = ctx.jevWatchPanelHtml({ report: rep, config: ctx.jevWatchConfig({}), isOwner: true });
+  assert.match(out, /천안, 고양 · 모바일 · 국내 모바일망/);
+  assert.match(out, /유료광고/);
+  assert.match(out, /진료권 안/);
+  assert.match(out, /jw-score-cell/);
+  assert.doesNotMatch(out, /kr_mobile_carrier/);
+  assert.doesNotMatch(out, /paid_search/);
+});
+
+test('신규: 영구 차단 목록 이력 서랍(banGroupLandingRowsToVisits · banHistoryDrawerHtml · 동네환자 경고)', () => {
+  const ctx = makeSandbox();
+  const visits = ctx.banGroupLandingRowsToVisits([
+    { session_id: 's1', created_at: '2026-12-22T01:00:00Z', country: 'KR', city: 'Asan', user_agent: 'Mozilla/5.0 iPhone', ad: 'homepage', event_type: 'page_view', detail: { path: '/price.php', clarity_id: 'cid1234' }, stay_sec: 45, click_ids: {} },
+    { session_id: 's1', created_at: '2026-12-22T01:01:20Z', country: 'KR', city: 'Asan', user_agent: 'Mozilla/5.0 iPhone', ad: 'homepage', event_type: 'click', detail: { path: '/doctor.php', label: '대표원장 이력' }, stay_sec: 80, click_ids: { n_media: 'nm1' } },
+  ]);
+  assert.equal(visits.length, 1);
+  assert.equal(visits[0].dwellSec, 80);
+  assert.equal(visits[0].channel, 'paid_search');
+  assert.equal(visits[0].cid, 'cid1234');
+  assert.ok(visits[0].clicks.includes('대표원장 이력'));
+
+  const snap = {
+    ip: '180.67.122.155',
+    cities: ['Asan'],
+    country: 'KR',
+    device_type: 'mobile',
+    isp_type: 'kr_mobile_carrier',
+    traffic_source: 'organic',
+    visits_30d: 3,
+    total_dwell_sec: 320,
+    fits: 0.72,
+    intensity: 1.25,
+    suspect_type: 'periodic_monitor',
+    sections_viewed: ['pricing_non_covered'],
+    triggers: ['weekly_or_periodic_revisit'],
+    false_ban_alert: 'warn_local_patient',
+    false_ban_patient_prob: 0.81,
+    false_ban_reason: '진료권 내 재방문 환자 패턴',
+    ad_sync: { naver: 'synced', google: 'synced' },
+  };
+  const ownerHtml = ctx.banHistoryDrawerHtml({ ip: '180.67.122.155', snapshot: snap, visits, loading: false, error: '', isOwner: true });
+  assert.match(ownerHtml, /동네환자 오차단 가능성/);
+  assert.match(ownerHtml, /81%/);
+  assert.match(ownerHtml, /returnBannedVisitor\('180\.67\.122\.155'\)/);
+  assert.match(ownerHtml, /아산 · 모바일 · 국내 모바일망 · 자연검색/);
+  assert.match(ownerHtml, /대표원장 이력/);
+  assert.match(ownerHtml, /비급여 수가/);
+  assert.match(ownerHtml, /유료광고/);
+  assert.equal(ctx.banHistoryDrawerHtml({ ip: '180.67.122.155', snapshot: snap, visits, isOwner: false }), '');
+});
