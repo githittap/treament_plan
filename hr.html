@@ -6856,7 +6856,8 @@ async function renderTraffic(m){
     competitor:{text:'🕵️ 경쟁치과 추정',color:'#ff6b6b'},
     agency:{text:'📣 대행사 추정',color:'var(--gold)'},
     watch:{text:'👁 주시 대상',color:'var(--warn)'},
-    banned:{text:'🚫 영구 차단됨',color:'#ff4d4f'}
+    banned:{text:'🚫 영구 차단됨',color:'#ff4d4f'},
+    auto_ban_exempt:{text:'↩️ 환자 복구(자동차단 제외)',color:'var(--ok)'}
   };
 
   const allRows=(evRes.data||[]).filter(r=>r.event_type!=='cors_check').map(r=>Object.assign({},r,{ip:trafficCanonIp(r.ip)}));
@@ -7197,8 +7198,8 @@ async function renderTraffic(m){
       const pairBtns=[];
       if(histBtn)pairBtns.push(histBtn);
       if(!isFp&&cleanIp&&isWarn){
-        pairBtns.push(`<button type="button" class="mini stamp" onclick="returnBannedVisitor('${jevJsArg(cleanIp)}')">↩️ 복구</button>`);
-        pairBtns.push(`<button type="button" class="mini" onclick="keepBannedDismissWarn('${jevJsArg(cleanIp)}')">🚫 차단 유지</button>`);
+        pairBtns.push(`<button type="button" class="mini stamp" title="차단을 풀고 앞으로 자동 차단에서도 영구 제외합니다 (실제 동네환자용)" onclick="returnBannedVisitor('${jevJsArg(cleanIp)}')">↩️ 복구</button>`);
+        pairBtns.push(`<button type="button" class="mini" title="차단은 그대로 두고 동네환자 경고 딱지만 끕니다" onclick="keepBannedDismissWarn('${jevJsArg(cleanIp)}')">🚫 차단 유지</button>`);
       }
       pairBtns.push(lblBtnHtml(b.key,'',undefined,'차단 해제',{ownerOnly:true,expected:'banned'}));
       actHtml=`<span class="tr-btn-group">${pairBtns.join('')}</span>`;
@@ -7532,7 +7533,7 @@ async function renderTraffic(m){
       <button type="button" class="tr-chip${TRAFFIC_BAN_FILTER==='returned'?' on':''}" onclick="setTrafficBanFilter('returned')">복구 완료 ${returnedCount}</button>
       ${banExportGroup}
     </div>
-    <div class="hint" style="margin-bottom:10px">여기에 등록된 IP는 아산정플란트치과 공식 홈페이지(jungplantdental.co.kr, 서버 차단 목록)와 상담랜딩(lp.jung-plant.com, 브라우저 조회)에 영구히 접속할 수 없습니다. 차단은 공인 IP 기준이고, 우리병원 제외된 IP·IPv6 망은 항상 보호되어 차단되지 않습니다. 「옛 기기 기록」은 현재 차단에 적용되지 않으므로 「차단 해제」로 정리해 두세요. 필요하면 언제든 「차단 해제」를 누르면 즉시 풀립니다. 줄을 누르면 과거 방문 이력·둘러본 구역·영상을 바로 확인하고 복구(자동차단 제외)할 수 있습니다.</div>
+    <div class="hint" style="margin-bottom:10px">여기에 등록된 IP는 아산정플란트치과 공식 홈페이지(jungplantdental.co.kr, 서버 차단 목록)와 상담랜딩(lp.jung-plant.com, 브라우저 조회)에 영구히 접속할 수 없습니다. 차단은 공인 IP 기준이고, 우리병원 제외된 IP·IPv6 망은 항상 보호되어 차단되지 않습니다. 「옛 기기 기록」은 현재 차단에 적용되지 않으므로 「차단 해제」로 정리해 두세요. 줄을 누르면 과거 방문 이력·둘러본 구역·영상을 바로 확인할 수 있습니다.<br><b>💡 버튼 차이:</b> <b>복구</b> = 차단 해제 + 앞으로 자동BAN 영구 제외(실제 환자용) · <b>차단 해제</b> = 지금만 풀기(조건에 걸리면 재차단 가능) · <b>차단 유지</b> = 차단 유지 + 경고 딱지만 끄기</div>
     ${bannedRowsHtml
       ? `<div class="tblwrap"><table><thead><tr><th>차단 대상 (IP / 기기)</th><th>사유 메모</th><th>차단 시각</th><th>관리</th></tr></thead><tbody>${bannedRowsHtml}</tbody></table></div>`
       : banEmptyHtml}
@@ -9064,6 +9065,7 @@ async function returnBannedVisitor(ip){
       arch.items[idx].status='returned';
       arch.items[idx].returned_at=nowIso;
       arch.items[idx].memo=memo;
+      arch.items[idx].false_ban_alert=false;
       arch.updated_at=nowIso;
       const val=JSON.stringify(arch);
       const arRes=await sb.from('app_settings').upsert({key:'visitor_watch.ban_archive',value:val},{onConflict:'key'});
