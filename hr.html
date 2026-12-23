@@ -7722,35 +7722,42 @@ function banFindSnapshotForIp(cleanIp,settings){
 }
 function banGroupLandingRowsToVisits(rows){
   if(!Array.isArray(rows)||!rows.length)return [];
-  const byKey=Object.create(null);
-  rows.forEach(r=>{
-    if(!r||typeof r!=='object')return;
+  const valid=rows.filter(r=>r&&typeof r==='object').map(r=>{
     const ts=r.created_at?Date.parse(String(r.created_at)):NaN;
-    const day=Number.isFinite(ts)?new Date(ts+9*3600*1000).toISOString().slice(0,10):'unknown';
+    return {r,ts:Number.isFinite(ts)?ts:0};
+  }).sort((a,b)=>a.ts-b.ts);
+  const GAP_MS=30*60*1000;
+  const groups=[];
+  let cur=null;
+  valid.forEach(({r,ts})=>{
+    const day=ts>0?new Date(ts+9*3600*1000).toISOString().slice(0,10):'unknown';
+    if(!cur||(ts>0&&cur.lastMs>0&&(ts-cur.lastMs)>GAP_MS)||(!ts&&cur.day!==day)){
+      cur={day,sids:new Set(),firstAt:r.created_at||'',lastAt:r.created_at||'',firstMs:ts,lastMs:ts,country:r.country||'',city:r.city||'',ua:r.user_agent||'',ad:r.ad||'',events:0,sidMaxStay:Object.create(null),paths:new Set(),clicks:[],cids:new Set(),channel:''};
+      groups.push(cur);
+    }
+    cur.events++;
     const sid=String(r.session_id||'').trim()||day;
-    const key=day+'|'+sid;
-    if(!byKey[key])byKey[key]={key,day,sid,firstAt:r.created_at||'',lastAt:r.created_at||'',firstMs:ts,lastMs:ts,country:r.country||'',city:r.city||'',ua:r.user_agent||'',ad:r.ad||'',events:0,maxStay:0,paths:new Set(),clicks:[],cids:new Set(),channel:''};
-    const g=byKey[key];
-    g.events++;
-    if(r.created_at&&(!g.firstAt||r.created_at<g.firstAt)){g.firstAt=r.created_at;if(Number.isFinite(ts))g.firstMs=ts;}
-    if(r.created_at&&(!g.lastAt||r.created_at>g.lastAt)){g.lastAt=r.created_at;if(Number.isFinite(ts))g.lastMs=ts;}
-    const st=Number(r.stay_sec||0);if(st>g.maxStay)g.maxStay=st;
-    if(!g.city&&r.city)g.city=r.city;
-    if(!g.country&&r.country)g.country=r.country;
+    cur.sids.add(sid);
+    if(r.created_at&&(!cur.firstAt||r.created_at<cur.firstAt)){cur.firstAt=r.created_at;if(ts>0)cur.firstMs=ts;}
+    if(r.created_at&&(!cur.lastAt||r.created_at>cur.lastAt)){cur.lastAt=r.created_at;if(ts>0)cur.lastMs=ts;}
+    const st=Number(r.stay_sec||0);
+    if(st>(cur.sidMaxStay[sid]||0))cur.sidMaxStay[sid]=st;
+    if(!cur.city&&r.city)cur.city=r.city;
+    if(!cur.country&&r.country)cur.country=r.country;
     const det=(r.detail&&typeof r.detail==='object')?r.detail:{};
-    if(det.path)g.paths.add(String(det.path));
-    if(r.event_type==='click'&&det.label){const lbl=String(det.label).trim();if(lbl&&g.clicks.length<5&&!g.clicks.includes(lbl))g.clicks.push(lbl);}
-    if(det.clarity_id){const c=String(det.clarity_id).trim();if(c&&/^[A-Za-z0-9_-]{4,64}$/.test(c))g.cids.add(c);}
+    if(det.path)cur.paths.add(String(det.path));
+    if(r.event_type==='click'&&det.label){const lbl=String(det.label).trim();if(lbl&&cur.clicks.length<5&&!cur.clicks.includes(lbl))cur.clicks.push(lbl);}
+    if(det.clarity_id){const c=String(det.clarity_id).trim();if(c&&/^[A-Za-z0-9_-]{4,64}$/.test(c))cur.cids.add(c);}
     let ck=r.click_ids;if(typeof ck==='string'){try{ck=JSON.parse(ck);}catch(_){ck=null;}}
-    if(ck&&typeof ck==='object'&&(ck.gclid||ck.n_media||ck.n_ad||ck.fbclid))g.channel='paid_search';
-    else if(!g.channel&&det.source==='organic')g.channel='organic';
+    if(ck&&typeof ck==='object'&&(ck.gclid||ck.n_media||ck.n_ad||ck.fbclid))cur.channel='paid_search';
+    else if(!cur.channel&&det.source==='organic')cur.channel='organic';
   });
-  return Object.keys(byKey).map(k=>{
-    const g=byKey[k];
-    const spanSec=(Number.isFinite(g.firstMs)&&Number.isFinite(g.lastMs)&&g.lastMs>g.firstMs)?Math.round((g.lastMs-g.firstMs)/1000):0;
+  return groups.map(g=>{
+    const sumStay=Object.keys(g.sidMaxStay).reduce((acc,k)=>acc+g.sidMaxStay[k],0);
+    const spanSec=(g.firstMs>0&&g.lastMs>g.firstMs)?Math.round((g.lastMs-g.firstMs)/1000):0;
     return {
-      day:g.day,sid:g.sid,firstAt:g.firstAt,lastAt:g.lastAt,
-      dwellSec:Math.max(g.maxStay,spanSec),
+      day:g.day,sid:Array.from(g.sids)[0]||g.day,pageViews:g.sids.size,firstAt:g.firstAt,lastAt:g.lastAt,
+      dwellSec:Math.max(sumStay,spanSec),
       country:g.country,city:g.city,
       device:/Mobi|Android|iPhone|iPad/i.test(g.ua)?'mobile':'desktop',
       channel:g.channel||(g.ad&&g.ad!=='homepage'?'paid_search':'direct'),
@@ -7788,6 +7795,7 @@ function banHistoryDrawerHtml({ip,snapshot,visits,loading,error,isOwner}={}){
     <div style="font-weight:700;margin-bottom:4px">📌 차단 당시 요약</div>
     <div class="sub">${esc(jevKoLoc(s.cities,s.country))}${s.device_type?` · ${esc(jevKoDevice(s.device_type))}`:''}${jevKoIsp(s.isp_type)?` · ${esc(jevKoIsp(s.isp_type))}`:''}${s.traffic_source?` · ${esc(jevKoChannel(s.traffic_source))}`:''}</div>
     <div style="margin-top:4px">30일 <b>${Number(s.visits_30d||0)}회</b> · 체류 <b>${esc(jevWatchFmtDwell(s.total_dwell_sec||0))}</b> · 의심 <b>${s.fits!=null?Number(s.fits).toFixed(2):'-'}</b> / 심각 <b>${s.intensity!=null?Number(s.intensity).toFixed(2):'-'}</b> · ${esc(jevWatchSuspectLabel(s.suspect_type))}</div>
+    ${Array.isArray(s.visit_dates_7d)&&s.visit_dates_7d.length?`<div class="sub" style="margin-top:2px">최근 7일 방문일: ${esc(s.visit_dates_7d.map(d=>String(d).slice(5)).join(', '))}</div>`:''}
     <div class="sub" style="margin-top:3px">광고 제외 — 네이버: ${esc(ad.naver==='synced'?'✅ 제외':ad.naver==='ipv4_only'?'IPv6 미지원':(ad.naver||'-'))} · 구글: ${esc(ad.google==='synced'?'✅ 제외':(ad.google||'-'))}</div>
     ${Array.isArray(s.triggers)&&s.triggers.length?`<div class="chips" style="margin-top:5px;gap:3px">${s.triggers.map(t=>`<span class="b wait" style="font-size:10.5px">${esc(Object.prototype.hasOwnProperty.call(trigMap,t)?trigMap[t]:t)}</span>`).join('')}</div>`:''}
     ${jevWatchRenderSectionsHtml(s)}
@@ -7805,14 +7813,15 @@ function banHistoryDrawerHtml({ip,snapshot,visits,loading,error,isOwner}={}){
       const pChips=(v.paths||[]).map(p=>`<span class="mini" style="font-size:10.5px">${esc(jevWatchPathLabel(p))}</span>`).join(' ');
       const clkLine=v.clicks&&v.clicks.length?`<div class="sub">클릭: ${esc(v.clicks.join(' · '))}</div>`:'';
       const cidBtn=v.cid?` <button type="button" class="mini" style="font-size:10px;padding:1px 5px" onclick="jevWatchCopyCid('${jevJsArg(v.cid)}')">📋 영상ID</button>`:'';
+      const pvTxt=Number(v.pageViews||1)>1?` · 페이지 ${Number(v.pageViews)}회`:` · ${v.events}건`;
       return `<div class="ban-hist-sess">
-        <div><b>${esc(timeRange)}</b> · 체류 <b>${esc(jevWatchFmtDwell(v.dwellSec||0))}</b> · ${v.events}건 · <span class="jw-ch-tag ${jevKoChannelCls(v.channel)}">${esc(jevKoChannel(v.channel))}</span> · ${esc(jevKoLoc(v.city,v.country))} · ${esc(jevKoDevice(v.device))}${cidBtn}</div>
+        <div><b>${esc(timeRange)}</b> · 체류 <b>${esc(jevWatchFmtDwell(v.dwellSec||0))}</b>${pvTxt} · <span class="jw-ch-tag ${jevKoChannelCls(v.channel)}">${esc(jevKoChannel(v.channel))}</span> · ${esc(jevKoLoc(v.city,v.country))} · ${esc(jevKoDevice(v.device))}${cidBtn}</div>
         ${pChips?`<div class="chips" style="margin-top:4px;gap:3px">${pChips}</div>`:''}
         ${clkLine}
       </div>`;
     }).join('');
   }
-  const visitsCard=`<div class="ban-hist-card"><div style="font-weight:700;margin-bottom:4px">🕒 과거 방문 이력 (최근 90일${Array.isArray(visits)?` · ${visits.length}세션`:''})</div>${visitsInner}</div>`;
+  const visitsCard=`<div class="ban-hist-card"><div style="font-weight:700;margin-bottom:4px">🕒 과거 방문 이력 (최근 90일${Array.isArray(visits)?` · ${visits.length}회 방문 · 30분 기준`:''})</div>${visitsInner}</div>`;
   return `${warnHtml}<div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px"><b>🔎 ${esc(cleanIp)} 상세 이력</b><div class="chips">${actionBtns.join('')}</div></div><div class="ban-hist-grid">${summaryCard}${visitsCard}</div>`;
 }
 function banHistRerenderOne(cleanIp){

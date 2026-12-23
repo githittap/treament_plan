@@ -677,13 +677,16 @@ test('신규: 영구 차단 목록 이력 서랍(banGroupLandingRowsToVisits · 
   const ctx = makeSandbox();
   const visits = ctx.banGroupLandingRowsToVisits([
     { session_id: 's1', created_at: '2026-12-22T01:00:00Z', country: 'KR', city: 'Asan', user_agent: 'Mozilla/5.0 iPhone', ad: 'homepage', event_type: 'page_view', detail: { path: '/price.php', clarity_id: 'cid1234' }, stay_sec: 45, click_ids: {} },
-    { session_id: 's1', created_at: '2026-12-22T01:01:20Z', country: 'KR', city: 'Asan', user_agent: 'Mozilla/5.0 iPhone', ad: 'homepage', event_type: 'click', detail: { path: '/doctor.php', label: '대표원장 이력' }, stay_sec: 80, click_ids: { n_media: 'nm1' } },
+    { session_id: 's2', created_at: '2026-12-22T01:05:00Z', country: 'KR', city: 'Asan', user_agent: 'Mozilla/5.0 iPhone', ad: 'homepage', event_type: 'click', detail: { path: '/doctor.php', label: '대표원장 이력' }, stay_sec: 80, click_ids: { n_media: 'nm1' } },
+    { session_id: 's3', created_at: '2026-12-22T02:00:00Z', country: 'KR', city: 'Asan', user_agent: 'Mozilla/5.0 iPhone', ad: 'homepage', event_type: 'page_view', detail: { path: '/' }, stay_sec: 30, click_ids: {} },
   ]);
-  assert.equal(visits.length, 1);
-  assert.equal(visits[0].dwellSec, 80);
-  assert.equal(visits[0].channel, 'paid_search');
-  assert.equal(visits[0].cid, 'cid1234');
-  assert.ok(visits[0].clicks.includes('대표원장 이력'));
+  assert.equal(visits.length, 2); // 30분 내 s1+s2 병합=1회, 55분 뒤 s3=별도 1회
+  const vMerged = visits.find(v => v.pageViews === 2);
+  assert.ok(vMerged);
+  assert.equal(vMerged.dwellSec, 300);
+  assert.equal(vMerged.channel, 'paid_search');
+  assert.equal(vMerged.cid, 'cid1234');
+  assert.ok(vMerged.clicks.includes('대표원장 이력'));
 
   const snap = {
     ip: '180.67.122.155',
