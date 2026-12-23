@@ -1004,4 +1004,32 @@ test('신규: 팝업·원스크롤 구역 한글 라벨(jevWatchSectionMeta) · 
   assert.match(calHtml, /구역 열람/);
   assert.match(calHtml, /정용태 원장 약력/);
   assert.match(calHtml, /구역 체류/);
+
+  // 4) 회귀: r과 sus 둘 다 수동 노출 pop_1만 있어도 중복 합산으로 팝업+의료진 오판 금지
+  assert.equal(
+    ctx.trafficCalIsPopupDoctorCombo(
+      { sections: ['popup:pop_1', 'doctor_jung_yongtae'], popupSlides: ['pop_1'], hasPopupInteract: false, hasDoctor: true, paths: ['/'], clicks: [] },
+      { sections_viewed: ['home', 'popup:pop_1', 'doctor_jung_yongtae'], popup_slides_seen: ['pop_1'], popup_and_doctor_combo: false }
+    ),
+    false
+  );
+  // 5) 회귀: 팝업 밖 일반 메뉴 '수면임플란트' 클릭은 팝업 조작으로 오판 금지
+  assert.equal(
+    ctx.trafficCalIsPopupDoctorCombo(
+      { sections: ['doctor_jung_yongtae'], popupSlides: [], hasPopupInteract: false, hasDoctor: true, paths: ['/'], clicks: ['수면임플란트'] },
+      null
+    ),
+    false
+  );
+  // 6) 회귀: TRAFFIC_HIDE_CLINIC 활성 시 병원 보호 IP(clinic_ignore)는 배지 카운트와 목록 양쪽에서 제외
+  ctx.TRAFFIC_HIDE_CLINIC = true;
+  ctx.window._trafficCalState.allRows.push({
+    ip: '112.222.12.124', country: 'KR', city: 'Asan', isMobile: false, events: 5, blockedCount: 0, dwell: 30,
+    paths: ['/'], sections: ['popup:pop_2', 'doctor_jung_yongtae'], popupSlides: ['pop_1', 'pop_2'],
+    hasPopupInteract: true, hasDoctor: true, clicks: [], cid: '', timeline: [], firstAt: '2026-12-23T03:00:00Z', lastAt: '2026-12-23T03:01:00Z',
+  });
+  const clinicLabels = new Map([['ip:112.222.12.124', { label: 'clinic_ignore', memo: '병원 보조' }]]);
+  const calClinicHiddenHtml = ctx.trafficCalCardHtml({ report: { items: [] }, isOwner: true, labelMap: clinicLabels });
+  assert.match(calClinicHiddenHtml, /🎯 팝업\+의료진 \(1\)/);
+  assert.doesNotMatch(calClinicHiddenHtml, /112\.222\.12\.124/);
 });

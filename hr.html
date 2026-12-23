@@ -9040,29 +9040,36 @@ async function trafficCalEnsureMonthCounts(ym){
 function trafficCalIsPopupDoctorCombo(r,sus){
   if(!r&&!sus)return false;
   if((r&&r.popup_and_doctor_combo)||(sus&&sus.popup_and_doctor_combo))return true;
-  const secs=[
+  const secSet=new Set([
     ...(Array.isArray(r&&r.sections)?r.sections:[]),
     ...(Array.isArray(sus&&sus.sections_viewed)?sus.sections_viewed:[])
-  ];
-  const pops=Array.isArray(r&&r.popupSlides)?r.popupSlides:(Array.isArray(sus&&sus.popup_slides_seen)?sus.popup_slides_seen:[]);
+  ].map(s=>String(s||'').trim()).filter(Boolean));
+  const popSet=new Set();
+  const addPop=raw=>{
+    const s=String(raw||'').trim();
+    if(!s)return;
+    popSet.add(s.startsWith('popup:')?s.slice(6):s);
+  };
+  (Array.isArray(r&&r.popupSlides)?r.popupSlides:[]).forEach(addPop);
+  (Array.isArray(sus&&sus.popup_slides_seen)?sus.popup_slides_seen:[]).forEach(addPop);
+  secSet.forEach(s=>{if(s.startsWith('popup:'))addPop(s);});
   const paths=Array.isArray(r&&r.paths)?r.paths:[];
   const clicks=Array.isArray(r&&r.clicks)?r.clicks:[];
-  const popKeys=secs.filter(s=>String(s).startsWith('popup:'));
   const hasPopup=Boolean(
     (r&&r.hasPopupInteract)||
-    pops.includes('pop_2')||
-    pops.length>=2||
-    popKeys.includes('popup:pop_2')||
-    popKeys.length>=2||
-    clicks.some(c=>/^[›‹]$|공지\s*[2-9]|수면임플란트|의식하진정/i.test(String(c||'')))
+    popSet.has('pop_2')||
+    popSet.size>=2||
+    clicks.some(c=>/^[›‹]$|이전\s*공지|다음\s*공지|공지\s*[2-9]|^pop_2$|아산정플란트치과\s*의식하진정법\s*수면임플란트/i.test(String(c||'')))
   );
   const docSecSet=new Set(['doctors_staff','doctor_jung_yongtae','doctor_jung_yongtae_history','doctor_jung_kyumin','doctor_jung_dokyoung','home_doctors_banner']);
-  const hasDoctor=Boolean(
+  let hasDoctor=Boolean(
     (r&&r.hasDoctor)||
-    secs.some(s=>docSecSet.has(String(s)))||
     paths.some(p=>/doctor/i.test(String(p||'')))||
     clicks.some(c=>/의료진|정용태|협진|Чон\s*Ёнтхэ/i.test(String(c||'')))
   );
+  if(!hasDoctor){
+    for(const s of secSet){if(docSecSet.has(s)){hasDoctor=true;break;}}
+  }
   return hasPopup&&hasDoctor;
 }
 async function trafficCalLoadAllVisitors(startDs,endDs){
@@ -9140,11 +9147,21 @@ async function trafficCalLoadAllVisitors(startDs,endDs){
           if(sl==='pop_2')g.hasPopupInteract=true;
         });
       }
-      if(et==='click'&&det.label){
-        const lbl=String(det.label);
-        if(g.clicks.length<6&&!g.clicks.includes(lbl))g.clicks.push(lbl);
-        if(/^[›‹]$|공지\s*[2-9]|수면임플란트|의식하진정/i.test(lbl))g.hasPopupInteract=true;
-        if(/의료진|정용태|협진|Чон\s*Ёнтхэ/i.test(lbl))g.hasDoctor=true;
+      if(et==='click'){
+        if(det.slide_id){
+          const csl=String(det.slide_id).replace(/^popup:/,'');
+          if(csl){
+            g.popupSlides.add(csl);
+            g.sections.add('popup:'+csl);
+            if(csl==='pop_2')g.hasPopupInteract=true;
+          }
+        }
+        if(det.label){
+          const lbl=String(det.label);
+          if(g.clicks.length<6&&!g.clicks.includes(lbl))g.clicks.push(lbl);
+          if(/^[›‹]$|이전\s*공지|다음\s*공지|공지\s*[2-9]|^pop_2$|아산정플란트치과\s*의식하진정법\s*수면임플란트/i.test(lbl))g.hasPopupInteract=true;
+          if(/의료진|정용태|협진|Чон\s*Ёнтхэ/i.test(lbl))g.hasDoctor=true;
+        }
       }
       if(det.clarity_id){const c=trafficNormalizeClarityId(det.clarity_id);if(c)g.cids.add(c);}
       if(g.timeline.length<80){
@@ -9501,10 +9518,21 @@ function trafficCalCardHtml({report,isOwner,labelMap}={}){
       if(nip&&!calSusByIp.has(nip))calSusByIp.set(nip,it);
     });
   });
+  const hideClinicBadge=typeof TRAFFIC_HIDE_CLINIC!=='undefined'?TRAFFIC_HIDE_CLINIC:false;
+  const isClinicHiddenBadge=rawIp=>{
+    if(!hideClinicBadge||!labelMap)return false;
+    const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(rawIp):String(rawIp||'').trim();
+    const lbl=labelMap.get('ip:'+nip);
+    if(lbl&&lbl.label==='clinic_ignore')return true;
+    const n6=typeof trafficNet6Of==='function'?trafficNet6Of(nip):'';
+    if(n6){const n6Lbl=labelMap.get('net6:'+n6);if(n6Lbl&&n6Lbl.label==='clinic_ignore')return true;}
+    return false;
+  };
   const comboRangeCnt=allLoadedForRange?(st.allRows||[]).filter(r=>{
+    if(isClinicHiddenBadge(r.ip))return false;
     const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(r.ip):String(r.ip||'').trim();
     return trafficCalIsPopupDoctorCombo(r,calSusByIp.get(nip)||null);
-  }).length:susMatched.filter(it=>trafficCalIsPopupDoctorCombo(null,it)).length;
+  }).length:susMatched.filter(it=>!isClinicHiddenBadge(it.ip)&&trafficCalIsPopupDoctorCombo(null,it)).length;
   const resultsSection=st.start?`<div class="jw-cal-res-head">
       <b style="font-size:13.5px">📋 ${esc(rangeTxt)} 방문자 목록</b>
       <span class="tr-btn-group">
