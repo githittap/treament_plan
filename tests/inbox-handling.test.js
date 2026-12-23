@@ -554,3 +554,78 @@ test('ⓖ 오류 번호 판정: SQLSTATE 5자리(P0001·42501·23505)와 PGRST �
   const r=await known.ctx.inboxRecordReplyOnce('a1','글');
   assert.deepEqual(JSON.parse(JSON.stringify({ok:r.ok,unknown:r.unknown})),{ok:false,unknown:false});
 });
+
+test('기각 버튼: 처리 권한자에게 열린 문의만 표시되고, 카카오 예약·전환됨·비권한 직원에는 숨긴다',async()=>{
+  const open=row('d_open',{status:'new'});
+  const booking=row('d_kb',{source:'kakao',external_event_id:'kbook-r-12345678',status:'new'});
+  const conv=row('d_conv',{status:'converted',journal_id:'j1'});
+  const m=boot('manager',{tables:{consultation_inbox:[open,booking,conv]}});
+  await m.ctx.inboxLoad();
+  const listHtml=m.dom.$('#inboxList').innerHTML;
+  assert.match(listHtml,/data-inbox-handle="d_open"/);
+  assert.match(listHtml,/data-inbox-dismiss="d_open"/);
+  assert.doesNotMatch(listHtml,/data-inbox-dismiss="d_kb"/);
+  assert.doesNotMatch(listHtml,/data-inbox-dismiss="d_conv"/);
+  const s=boot('staff',{tables:{consultation_inbox:[open]}});
+  await s.ctx.inboxLoad();
+  assert.doesNotMatch(s.dom.$('#inboxList').innerHTML,/data-inbox-dismiss="d_open"/);
+});
+
+test('원클릭 기각 후 상단 되돌리기 띠가 뜨고, 되돌리기를 누르면 직전 상태(new·in_progress)로 각각 복구한다',async()=>{
+  const r1=row('u1',{status:'new'}),r2=row('u2',{status:'in_progress'});
+  const t=boot('manager',{tables:{consultation_inbox:[r1,r2]}});
+  await t.ctx.inboxLoad();
+  assert.equal(await t.ctx.inboxMarkDismissed([r1,r2],null,null),true);
+  const upd=t.log.filter(q=>q.table==='consultation_inbox'&&q.op==='update'&&q.payload?.status==='dismissed');
+  assert.equal(upd.length,1);
+  assert.deepEqual(JSON.parse(JSON.stringify(upd[0].filters)),[['in','id',['u1','u2']]]);
+  assert.match(t.dom.$('#inboxList').innerHTML,/inbox-undo-bar/);
+  assert.match(t.dom.$('#inboxList').innerHTML,/data-inbox-undo-dismiss="1"/);
+  assert.equal(await t.ctx.inboxUndoDismiss(null),true);
+  const restoreNew=t.log.filter(q=>q.op==='update'&&q.payload?.status==='new');
+  const restoreProg=t.log.filter(q=>q.op==='update'&&q.payload?.status==='in_progress');
+  assert.deepEqual(JSON.parse(JSON.stringify(restoreNew[0].filters)),[['in','id',['u1']]]);
+  assert.deepEqual(JSON.parse(JSON.stringify(restoreProg[0].filters)),[['in','id',['u2']]]);
+  assert.doesNotMatch(t.dom.$('#inboxList').innerHTML,/inbox-undo-bar/);
+});
+
+test('inboxLoad는 전체 상태일 때 기각됨을 제외하고, 기각됨 필터에서는 기각됨만 조회하며 다시 열기 버튼을 보여준다',async()=>{
+  const dismissed=row('dm1',{status:'dismissed',handled_by:'u3',handled_at:'2026-12-23T05:00:00Z'});
+  const t=boot('manager',{tables:{consultation_inbox:[dismissed]}});
+  await t.ctx.inboxLoad();
+  const qDefault=t.log.find(q=>q.table==='consultation_inbox'&&q.op==='select');
+  assert.ok(qDefault.filters.some(f=>f[0]==='neq'&&f[1]==='status'&&f[2]==='dismissed'));
+  vm.runInContext("INBOX_FILTER={source:'',status:'dismissed'};",t.ctx);
+  t.log.length=0;
+  await t.ctx.inboxLoad();
+  const qFilter=t.log.find(q=>q.table==='consultation_inbox'&&q.op==='select');
+  assert.ok(qFilter.filters.some(f=>f[0]==='eq'&&f[1]==='status'&&f[2]==='dismissed'));
+  assert.match(t.dom.$('#inboxList').innerHTML,/data-inbox-reopen="dm1"/);
+  assert.equal(await t.ctx.inboxReopenRows([dismissed],null,null),true);
+  assert.ok(t.log.some(q=>q.op==='update'&&q.payload?.status==='new'));
+});
+
+test('빈 알림 판정: 당근 빈 시스템 알림만 잡고 카카오 실채팅·홈페이지·부재중·예약은 절대 잡지 않는다',async()=>{
+  const t=boot('manager');
+  const daangnEmpty=row('e1',{source:'daangn',sender_name:null,contact:null,subject:null,message:'업로드 중'});
+  const kakaoReal=row('k1',{source:'kakao',sender_name:null,contact:null,subject:null,message:'아산정플란트치과의원 - 박철희\n예약 변경 문의'});
+  const homepage=row('h1',{source:'homepage',sender_name:'홍길동',contact:'01012345678',subject:'임플란트',message:'문의'});
+  const missed=row('m1',{source:'homepage',sender_name:null,contact:null,subject:null,message:'채널: missed_call_callback | 부재중'});
+  const booking=row('b1',{source:'kakao',external_event_id:'kbook-r-99999999',sender_name:null,contact:null,subject:null,message:'예약 알림'});
+  assert.equal(t.ctx.inboxIsEmptyNoticeCandidate(daangnEmpty),true);
+  assert.equal(t.ctx.inboxIsEmptyNoticeCandidate(kakaoReal),false);
+  assert.equal(t.ctx.inboxIsEmptyNoticeCandidate(homepage),false);
+  assert.equal(t.ctx.inboxIsEmptyNoticeCandidate(missed),false);
+  assert.equal(t.ctx.inboxIsEmptyNoticeCandidate(booking),false);
+  // 일괄 기각 confirm → dismiss + undo
+  let confirmed='';t.ctx.confirm=msg=>{confirmed=msg;return true;};
+  const loaded=boot('manager',{tables:{consultation_inbox:[daangnEmpty,kakaoReal]}});
+  loaded.ctx.confirm=msg=>{confirmed=msg;return true;};
+  await loaded.ctx.inboxLoad();
+  assert.match(loaded.dom.$('#inboxList').innerHTML,/data-inbox-bulk-dismiss="1"/);
+  assert.match(loaded.dom.$('#inboxList').innerHTML,/빈 알림 1건 한 번에 기각/);
+  assert.equal(await loaded.ctx.inboxBulkDismissEmpty(null),true);
+  assert.match(confirmed,/업로드 중/);
+  const bulkUpd=loaded.log.filter(q=>q.op==='update'&&q.payload?.status==='dismissed');
+  assert.deepEqual(JSON.parse(JSON.stringify(bulkUpd[0].filters)),[['in','id',['e1']]]);
+});

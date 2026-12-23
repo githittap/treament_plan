@@ -1630,6 +1630,15 @@ function hubTextDefsChapter5(add){
   add('inbox.th_handled',I2,'문의 목록 표 머리 — 처리(「✅ 처리」 단추 또는 처리한 사람·시각이 보이는 칸)','처리');
   add('inbox.th_views',I2,'문의 목록 표 머리 — 열람(누가 열어 봤는지 · 원장 화면에만 보임)','열람');
   add('inbox.btn_handle',I2,'문의 목록 — 처리 칸의 「✅ 처리」 단추 글(누르면 처리 메모 입력칸이 펼쳐짐)','✅ 처리');
+  add('inbox.btn_dismiss',I2,'문의 목록·상세 — 「🚫 기각」 단추 글(누르면 바로 기각되어 목록에서 숨겨짐)','🚫 기각');
+  add('inbox.btn_dismissing',I2,'기각 단추를 누른 직후 처리 중 표시 글','기각 중…');
+  add('inbox.btn_reopen',I2,'기각됨 목록·상세 — 기각된 문의를 다시 여는 단추 글','↩️ 다시 열기');
+  add('inbox.btn_undo_dismiss',I2,'기각 직후 상단 되돌리기 띠의 복구 단추 글','↩️ 되돌리기');
+  add('inbox.btn_undo_close',I2,'기각 직후 상단 되돌리기 띠의 닫기 단추 글','닫기');
+  add('inbox.btn_bulk_dismiss',I2,'빈 알림 일괄 기각 단추 글({n}=대상 건수)','🧹 빈 알림 {n}건 한 번에 기각',['n']);
+  add('inbox.dismissed_line',I2,'기각됨 목록 — 기각한 사람·시각 글({who}=기각한 사람, {time}=기각 시각)','🚫 {who} · {time}',['who','time']);
+  add('inbox.m_dismissed_bar',I2,'기각 직후 상단 되돌리기 띠 안내 글({n}=기각 건수)','🚫 {n}건 기각했습니다. (상태 필터 「기각됨」에서 복구 가능)',['n']);
+  add('inbox.m_bulk_dismiss_confirm',I2,'빈 알림 일괄 기각 확인창 글({n}=대상 건수, {preview}=미리보기)','문의자·연락처·제목이 없는 빈 알림 {n}건을 한 번에 기각할까요?\n\n{preview}',['n','preview']);
   add('inbox.handled_line',I2,'문의 목록 — 처리됨 줄의 처리한 사람·시각 글({who}=처리한 사람, {time}=처리 시각)','✅ {who} · {time}',['who','time']);
   add('inbox.views_more',I2,'문의 목록 열람 칸 — 열람한 사람이 3명 이상일 때 이름 뒤에 붙는 글({n}=보여 주지 않은 사람 수)','외 {n}명',['n']);
   add('inbox.m_views',I2,'스마트폰 화면 문의 카드의 열람 글(원장 화면 · {names}=열람한 사람 이름)','열람 {names}',['names']);
@@ -1656,6 +1665,10 @@ function hubTextDefsChapter5(add){
   add('inbox.m_handle_memo_fail',I3,'처리됨으로는 바뀌었는데 처리 메모만 저장하지 못했을 때 뜨는 글({msg}는 서버 오류)','처리됨으로 바꿨지만 메모는 저장하지 못했습니다: {msg} — 상세에서 「답변 기록」으로 다시 남겨 주세요',['msg']);
   add('inbox.m_memo_unknown',I3,'처리됨으로는 바뀌었는데 처리 메모가 저장됐는지 확인하지 못했을 때 뜨는 글(인터넷이 끊긴 때 등 · {msg}는 서버 오류)','처리됨으로 바꿨지만 메모가 저장됐는지 확인하지 못했습니다: {msg} — 문의함을 새로 열어 메모가 없을 때만 상세에서 다시 남겨 주세요',['msg']);
   add('inbox.m_handled',I3,'상세에서 처리됨으로 저장했을 때 상세 칸에 뜨는 글','처리됨으로 저장했습니다.');
+  add('inbox.m_dismiss_fail',I3,'기각 저장 실패 시 안내 글({msg}는 서버 오류)','기각 저장 실패: {msg}',['msg']);
+  add('inbox.m_dismissed_detail',I3,'상세에서 기각했을 때 상세 칸에 뜨는 글','기각 처리했습니다.');
+  add('inbox.m_reopen_fail',I3,'다시 열기 실패 시 안내 글({msg}는 서버 오류)','다시 열기 실패: {msg}',['msg']);
+  add('inbox.m_reopened_detail',I3,'상세에서 기각 문의를 다시 열었을 때 상세 칸에 뜨는 글','다시 열었습니다.');
   add('inbox.d_count',I3,'문의 상세 맨 위 줄 끝 건수({n}=이 사람의 문의 수)','{n}건',['n']);
   add('inbox.opt_unassigned',I3,'담당자 고르는 칸의 「담당 없음」 항목','미배정');
   add('inbox.btn_save',I3,'문의 상세 — 상태·담당을 저장하는 단추 글','상태·담당 저장');
@@ -3309,8 +3322,8 @@ const HUB_LIST_DEFS=[
    def:[{code:'daangn',label:'당근'},{code:'kakao',label:'카카오'},{code:'naver_email',label:'네이버메일'},{code:'naver_talktalk',label:'네이버 톡톡'},{code:'homepage',label:'홈페이지'},{code:'phone',label:'전화'},{code:'manual',label:'수기'},{code:'other',label:'기타'}]},
   {key:'list.inquiry_status',screen:'📥 문의함',label:'문의 상태 이름',addable:false,
    where:'문의함 › 목록 맨 위 「상태」 고르는 칸 · 문의 목록의 상태 표시 · 문의 상세의 상태 고르는 칸 · 카카오 예약 상세 맨 위 줄',
-   note:'문의 상태는 서버가 허락하는 7가지로 정해져 있고 문의 처리 흐름(새 문의 → 진행중 → 리콜 → 처리됨, 상담일지 전환)이 이 코드로 움직여서 코드는 못 바꾸고 새 상태도 못 늘려요. 보이는 이름만 고칠 수 있어요. 이름을 고치면 목록·필터·상세 어디서든 그 이름으로 보이고, 안 고치면 지금처럼(필터·목록은 NEW(미처리)·진행중·처리됨, 상세 고르는 칸은 신규·확인 중·처리됨)으로 보여요. 목록 맨 위 건수 줄과 풀이 글은 📝 글 고치기에서 따로 고쳐요.',
-   def:[{code:'new',label:'NEW(미처리)'},{code:'in_progress',label:'진행중'},{code:'recall_1',label:'리콜 1차'},{code:'recall_2',label:'리콜 2차'},{code:'recall_3',label:'리콜 3차'},{code:'closed',label:'처리됨'},{code:'converted',label:'상담일지 전환'}]},
+   note:'문의 상태는 서버가 허락하는 8가지로 정해져 있고 문의 처리 흐름(새 문의 → 진행중 → 리콜 → 처리됨, 상담일지 전환, 기각됨)이 이 코드로 움직여서 코드는 못 바꾸고 새 상태도 못 늘려요. 보이는 이름만 고칠 수 있어요. 이름을 고치면 목록·필터·상세 어디서든 그 이름으로 보이고, 안 고치면 지금처럼(필터·목록은 NEW(미처리)·진행중·처리됨·기각됨, 상세 고르는 칸은 신규·확인 중·처리됨·기각됨)으로 보여요. 목록 맨 위 건수 줄과 풀이 글은 📝 글 고치기에서 따로 고쳐요.',
+   def:[{code:'new',label:'NEW(미처리)'},{code:'in_progress',label:'진행중'},{code:'recall_1',label:'리콜 1차'},{code:'recall_2',label:'리콜 2차'},{code:'recall_3',label:'리콜 3차'},{code:'closed',label:'처리됨'},{code:'converted',label:'상담일지 전환'},{code:'dismissed',label:'기각됨'}]},
   {key:'list.consult_kinds',screen:'🗂 상담일지',label:'상담 구분 이름',addable:false,
    where:'상담일지 › 검색의 「전체 상담 구분」 고르는 칸 · 새 기록의 「상담 구분」 고르는 칸 · 목록 표의 구분 글',
    note:'상담 구분은 원본 엑셀의 시트 이름 6가지로 정해져 있고 서버가 이 값만 저장하며 시트별 추가 칸도 이 구분으로 움직여서 코드는 못 바꾸고 새 구분도 못 늘려요. 보이는 이름만 고칠 수 있어요. 이미 저장된 기록은 그대로예요.',

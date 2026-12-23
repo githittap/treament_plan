@@ -11,7 +11,7 @@ const legacyComparableKeys=Object.keys(golden).filter(k=>k!=='inbox.dentweb.undo
 const clone=x=>JSON.parse(JSON.stringify(x));
 const CH5=/^(inbox|cj)\./;
 const DYN_KEYS={'inbox.f_all_source':'전체 출처','inbox.f_all_status':'전체 상태'}; // inboxCardFill이 option 글을 보고 키를 고르는 두 항목
-const COUNT=189;
+const COUNT=202;
 
 function helpers(){
   const block=js.match(/\/\* hub-texts:test-start \*\/[\s\S]*?\/\* hub-texts:test-end \*\//)?.[0];
@@ -45,7 +45,7 @@ function fakeSb(opts){
   return {sb:{from},state};
 }
 const dynRows=defs=>defs.map(d=>({key:d.key,value:'«'+d.key+'»'+(d.vars?' '+d.vars.map(v=>'{'+v+'}').join(' '):'')}));
-const STATUS_SET=[{code:'new',label:'새 문의'},{code:'in_progress',label:'진행중'},{code:'recall_1',label:'1차 연락'},{code:'recall_2',label:'리콜 2차'},{code:'recall_3',label:'리콜 3차'},{code:'closed',label:'끝남'},{code:'converted',label:'상담일지 전환'}];
+const STATUS_SET=[{code:'new',label:'새 문의'},{code:'in_progress',label:'진행중'},{code:'recall_1',label:'1차 연락'},{code:'recall_2',label:'리콜 2차'},{code:'recall_3',label:'리콜 3차'},{code:'closed',label:'끝남'},{code:'converted',label:'상담일지 전환'},{code:'dismissed',label:'기각됨'}];
 const SOURCE_SET=[{code:'daangn',label:'당근마켓'},{code:'kakao',label:'카카오'},{code:'naver_email',label:'네이버메일'},{code:'naver_talktalk',label:'네이버 톡톡'},{code:'homepage',label:'홈페이지'},{code:'phone',label:'전화 문의'},{code:'manual',label:'수기'},{code:'other',label:'기타'}];
 const KIND_SET=[{code:'교정',label:'교정 상담'},{code:'확정',label:'확정'},{code:'미확정 및 부분확정',label:'미확정 및 부분확정'},{code:'홈페이지',label:'홈페이지'},{code:'카카오,네이버예약,당근',label:'카카오,네이버예약,당근'},{code:'원본',label:'원본'}];
 const CSTATUS_SET=[{code:'대기',label:'접수'},{code:'미확정',label:'미확정'},{code:'부분확정',label:'부분확정'},{code:'확정',label:'완료'},{code:'종결',label:'종결'}];
@@ -112,7 +112,7 @@ test('숫자·목록 기본값: 숫자 4개와 문의 출처·문의 상태·상
   // 목록 4개: 코드는 DB가 허락하는 값 그대로, 새 항목 못 늘림
   const src=clone(L('list.inquiry_sources').def),st=clone(L('list.inquiry_status').def),kd=clone(L('list.consult_kinds').def),cs=clone(L('list.consult_status').def);
   assert.deepEqual(src.map(i=>i.code),['daangn','kakao','naver_email','naver_talktalk','homepage','phone','manual','other']);
-  assert.deepEqual(st.map(i=>i.code),['new','in_progress','recall_1','recall_2','recall_3','closed','converted']);
+  assert.deepEqual(st.map(i=>i.code),['new','in_progress','recall_1','recall_2','recall_3','closed','converted','dismissed']);
   assert.deepEqual(kd.map(i=>i.code),clone(vm.runInNewContext(hr.match(/const CONSULTATION_SHEETS=(\[[^\n]*?\]);/)[1])));
   assert.deepEqual(cs.map(i=>i.code),clone(vm.runInNewContext(hr.match(/const CONSULTATION_STATUSES=(\[[^\n]*?\]);/)[1])));
   assert.ok(kd.every(i=>i.code===i.label)&&cs.every(i=>i.code===i.label));
@@ -134,8 +134,17 @@ test('숫자·목록 기본값: 숫자 4개와 문의 출처·문의 상태·상
 
 /* ───────────── 2. 기본값만 있을 때 옛 화면과 똑같음 ───────────── */
 // The new exact-booking lookup is intentionally added; compare every pre-existing field unchanged.
-const stripBookingLookup=value=>typeof value==='string'?value.replace(/<div class="rowflex"><label for="inboxBookingLookup">[\s\S]*?<div id="inboxBookingLookupMsg" class="msg" role="status"><\/div><\/div>/g,''):value;
-const BOOKING_NEW_TEXT_KEYS=new Set(['inbox.booking_stale','inbox.booking_review','inbox.booking_review_required','inbox.booking_requested','inbox.booking_confirmed','inbox.booking_cancelled','inbox.booking_state','inbox.booking_state_unknown','inbox.booking_claim','inbox.booking_release','inbox.booking_check_duplicate','inbox.booking_claim_failed','inbox.booking_cancel_record','inbox.booking_number_label','inbox.booking_find','inbox.booking_number_invalid','inbox.booking_not_found']);
+const stripBookingLookup=value=>{
+  if(typeof value!=='string')return value;
+  return value
+    .replace(/<div class="rowflex"><label for="inboxBookingLookup">[\s\S]*?<div id="inboxBookingLookupMsg" class="msg" role="status"><\/div><\/div>/g,'')
+    .replace(/<option value="dismissed"[^>]*>[^<]*<\/option>/g,'')
+    .replace(/<span class="inbox-handle-actions">([\s\S]*?)<button class="mini inbox-dismiss-btn"[^>]*>[\s\S]*?<\/button><\/span>/g,'$1')
+    .replace(/<button class="mini inbox-dismiss-btn" onclick="inboxDetailDismiss\(this\)">[\s\S]*?<\/button>/g,'')
+    .replace(/<div class="inbox-bulk-row">[\s\S]*?<\/div>/g,'')
+    .replace(/<div class="inbox-undo-bar"[^>]*>[\s\S]*?<\/div>/g,'');
+};
+const BOOKING_NEW_TEXT_KEYS=new Set(['inbox.booking_stale','inbox.booking_review','inbox.booking_review_required','inbox.booking_requested','inbox.booking_confirmed','inbox.booking_cancelled','inbox.booking_state','inbox.booking_state_unknown','inbox.booking_claim','inbox.booking_release','inbox.booking_check_duplicate','inbox.booking_claim_failed','inbox.booking_cancel_record','inbox.booking_number_label','inbox.booking_find','inbox.booking_number_invalid','inbox.booking_not_found','inbox.btn_dismiss','inbox.btn_dismissing','inbox.btn_reopen','inbox.btn_undo_dismiss','inbox.btn_undo_close','inbox.btn_bulk_dismiss','inbox.dismissed_line','inbox.m_dismissed_bar','inbox.m_bulk_dismiss_confirm','inbox.m_dismiss_fail','inbox.m_dismissed_detail','inbox.m_reopen_fail','inbox.m_reopened_detail']);
 test('기본값만 있을 때: 허브 설정 엔진이 아예 없어도 두 화면이 옛 화면(8829a7a)과 글자 하나까지 같다',async()=>{
   const out=await renderAll(hr,{engine:false});
   assert.deepEqual(Object.keys(out).sort(),Object.keys(golden).sort());
@@ -327,7 +336,7 @@ test('문의 상태 이름: 보이는 이름만 바뀌고 저장되는 값(코�
   // (7) 낯선 코드는 나오지 않음
   const evil=await renderAll(hr,{engine:true,textRows:[],settings:{'list.inquiry_status':JSON.stringify(STATUS_SET.concat([{code:'해고',label:'해고'}]))},probe:true});
   const re=await evil.asRole('manager');
-  assert.deepEqual(clone(re.api2.inboxStatusItems().map(i=>i.code)),['new','in_progress','recall_1','recall_2','recall_3','closed','converted']);
+  assert.deepEqual(clone(re.api2.inboxStatusItems().map(i=>i.code)),['new','in_progress','recall_1','recall_2','recall_3','closed','converted','dismissed']);
 });
 test('문의 상태 선택칸 항목이 화면 코드에서 이름(보이는 글)이 아니라 코드로 비교됨 — 이름을 고쳐도 필터·흐름이 안 깨진다',()=>{
   const region=hr.slice(hr.indexOf('/* ── 상담일지:'),hr.indexOf('/* ── 근로계약서 ── */'));
@@ -494,17 +503,17 @@ test('화면: 📋 목록에 문의 출처·문의 상태·상담 구분·상담
   await t.click('[hub-subtab]=lists');
   const sec=t.section.innerHTML;
   assert.ok(sec.includes('문의 출처 이름')&&sec.includes('문의 상태 이름')&&sec.includes('상담 구분 이름')&&sec.includes('상담 상태 이름'));
-  assert.equal((sec.match(/<span class="hub-code">/g)||[]).length,5+38+8+7+6+5+32+3);
+  assert.equal((sec.match(/<span class="hub-code">/g)||[]).length,5+38+8+8+6+5+32+3);
   assert.equal((sec.match(/data-hub-list-add=/g)||[]).length,2,'새 항목을 늘릴 수 있는 목록은 직원 부서·서류 종류뿐');
   assert.match(sec,/<span class="hub-code">naver_talktalk<\/span><input id="hubLstLbl_9_3" type="text" maxlength="20" value="네이버 톡톡"/);
   assert.match(sec,/<span class="hub-code">recall_1<\/span><input id="hubLstLbl_10_2" type="text" maxlength="20" value="리콜 1차"/);
   assert.match(sec,/<span class="hub-code">카카오,네이버예약,당근<\/span><input id="hubLstLbl_11_4" type="text" maxlength="20" value="카카오,네이버예약,당근"/);
   assert.match(sec,/<span class="hub-code">확정<\/span><input id="hubLstLbl_12_3" type="text" maxlength="20" value="확정"/);
-  ['NEW(미처리)','진행중','1차 연락','리콜 2차','리콜 3차','종결','상담일지 전환'].forEach((v,i)=>{t.el('#hubLstLbl_10_'+i).value=v;});
+  ['NEW(미처리)','진행중','1차 연락','리콜 2차','리콜 3차','종결','상담일지 전환','기각됨'].forEach((v,i)=>{t.el('#hubLstLbl_10_'+i).value=v;});
   await t.click('[hub-list-save]=10');
   const up=t.state.calls.filter(c=>c.table==='app_settings'&&c.op==='upsert');
   assert.equal(up.length,1);assert.equal(up[0].payload.key,'list.inquiry_status');
-  assert.deepEqual(clone(JSON.parse(up[0].payload.value)),[{code:'new',label:'NEW(미처리)'},{code:'in_progress',label:'진행중'},{code:'recall_1',label:'1차 연락'},{code:'recall_2',label:'리콜 2차'},{code:'recall_3',label:'리콜 3차'},{code:'closed',label:'종결'},{code:'converted',label:'상담일지 전환'}]);
+  assert.deepEqual(clone(JSON.parse(up[0].payload.value)),[{code:'new',label:'NEW(미처리)'},{code:'in_progress',label:'진행중'},{code:'recall_1',label:'1차 연락'},{code:'recall_2',label:'리콜 2차'},{code:'recall_3',label:'리콜 3차'},{code:'closed',label:'종결'},{code:'converted',label:'상담일지 전환'},{code:'dismissed',label:'기각됨'}]);
 });
 
 /* ───────────── 8. DB에도 있어 안 옮긴 것 · 기존 시험이 찾는 줄 ───────────── */
