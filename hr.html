@@ -469,6 +469,7 @@ tr.ban-warn-row{box-shadow:inset 3px 0 0 #faad14;background:rgba(250,173,20,.05)
     <button type="button" class="hbtn" id="treatBtn" data-hubk="tools.header_treat" onclick="openToolFromHeader('treatment_plan')" hidden>🦷 치료계획</button>
     <button class="hbtn" id="introBtn" title="첫 화면 다시 보기">🌌</button>
     <button type="button" class="hbtn" id="hubUpdatesBtn" onclick="HubUpdates.open()" hidden>🆕 업데이트</button>
+    <button type="button" class="hbtn" id="staffAiBtn" onclick="window.StaffAiDrawer&&window.StaffAiDrawer.toggle()" hidden>🤖 AI 도우미</button>
     <button class="hbtn" id="logoutBtn">로그아웃</button>
   </span>
   <nav class="nav nav2" id="nav2"></nav>
@@ -12125,6 +12126,7 @@ async function onAuthed(session){
       if(typeof holidayGbpOpenFromUrl==='function')holidayGbpOpenFromUrl(); /* ?open=hgbp → 휴진·단축 창의 구글 반영 기록 바로 열기 */
       if(typeof maybeShowHolidayGbpProposal==='function')maybeShowHolidayGbpProposal(); /* 구글 반영 제안(원장·실장·매니저 · 안내·월말 창 뒤 · 원장 12-05) */
       if(typeof HubUpdates!=='undefined')HubUpdates.start({sb,me:ME}); /* 업데이트 내역 단추(원장·매니저) */
+      if(typeof StaffAiDrawer!=='undefined')StaffAiDrawer.init({sb,me:ME,settings:SETTINGS,onOpenTool:code=>openToolFromHeader(code)}); /* AI 도우미 2차 서랍 */
       // 결재선 표시(비동기)
       if(!_stepsClickBound){document.addEventListener('click',()=>setTimeout(loadSteps,300));_stepsClickBound=true;}
       _inited=rosterLoaded;
@@ -12270,6 +12272,7 @@ setInterval(pollInboxMissedUrgent,30000);
 setTimeout(pollInboxMissedUrgent,4000);
 </script>
 <script src="ai-assistants.js?v=2026122201"></script>
+<script src="staff-ai-drawer.js?v=2026122401"></script>
 <script>/* 새 버전 알림(원장 12-16): 허브를 켜 둔 채 쓰는 직원 화면이 옛 판에 머물지 않게, 5분마다·화면으로 돌아올 때 hr.html 판 표시(ETag·Last-Modified)를 비교해 바뀌면 새로고침 띠를 띄움. 입력 중 글이 날아가지 않게 자동 새로고침은 하지 않음 */
 (function(){var base=null,shown=false;function sig(){return fetch(location.pathname,{method:'HEAD',cache:'no-store'}).then(function(r){return r.ok?(r.headers.get('etag')||r.headers.get('last-modified')||''):'';}).catch(function(){return '';});}
 function t(k,d){return typeof hubText==='function'?hubText(k,d):d;}

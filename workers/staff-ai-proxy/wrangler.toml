@@ -1,0 +1,23 @@
+name = "asan-staff-ai-proxy"
+main = "src/index.js"
+compatibility_date = "2026-12-24"
+
+# 원장 최종 승인 배포 시 병원 소유 커스텀 도메인 연결(임의 workers.dev 차단):
+# routes = [{ pattern = "staff-ai.jung-plant.com", custom_domain = true }]
+
+[vars]
+SUPABASE_URL = "https://texevhsxttfoqkrucfzl.supabase.co"
+DEFAULT_MODEL = "deepseek-flash"
+DEFAULT_API_BASE_URL = "https://api.deepseek.com/v1"
+DEFAULT_MAX_TOKENS = "2000"
+ALLOWED_ORIGINS = "https://jung-plant.com,https://githittap.github.io,http://127.0.0.1,http://localhost"
+
+# Secrets (절대 파일에 저장하지 말고 원장 최종 승인 후 npx wrangler secret put으로 등록):
+# - DEEPSEEK_API_KEY
+# - SUPABASE_ANON_KEY (공개 anon key — 서비스 롤 키 불필요)
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
