@@ -3272,7 +3272,7 @@ test('Sol 2차 회귀(B5~B7): 동일IP 타방문자 배제·차단후 상세집�
     settings: {},
     mkFeed: {},
     priorEventsCache: {
-      '106.101.43.190': {
+      '106.101.43.190|2026-12-23T04:35:00Z': {
         status: 'ready',
         rows: [
           { ip: '106.101.43.190', session_id: 's_other', created_at: '2026-12-21T01:00:00Z', event_type: 'page_view', stay_sec: 50, detail: { vid: 'v_other', path: '/price.php' } },
@@ -3300,7 +3300,7 @@ test('Sol 2차 회귀(B5~B7): 동일IP 타방문자 배제·차단후 상세집�
     settings: {},
     mkFeed: {},
     priorEventsCache: {
-      '106.101.43.191': {
+      '106.101.43.191|2026-12-23T04:35:00Z': {
         status: 'ready',
         rows: [
           { ip: '106.101.43.191', session_id: 's_post_only', created_at: '2026-12-24T01:00:00Z', event_type: 'page_view', stay_sec: 123, detail: { path: '/' } },
@@ -3327,7 +3327,7 @@ test('Sol 2차 회귀(B5~B7): 동일IP 타방문자 배제·차단후 상세집�
     settings: {},
     mkFeed: {},
     priorEventsCache: {
-      '106.101.43.192': {
+      '106.101.43.192|2026-12-23T04:35:00Z': {
         status: 'ready',
         rows: [
           { ip: '106.101.43.192', session_id: 's_mix', created_at: '2026-12-23T04:30:00Z', event_type: 'section_view', stay_sec: 20, detail: { section_key: 'home', path: '/' } },
@@ -3531,4 +3531,95 @@ test('Sol 3차 회귀(B8~B12): 캐시 키 분리·ready 캐시 우선·페이지
   assert.equal(relB12.priors[0].prior_first_seen, '2026-12-22T01:00:00Z');
   assert.equal(relB12.priors[0].prior_visits_30d, 1);
   assert.ok(!relB12.priors[0].prior_vids.includes('v_stranger'));
+});
+
+test('Sol 4차 회귀(B13~B15·N2): IP단독 캐시 격리·ready pVids 단일소스·2000행 초과 오류·30일 방문 경계', async () => {
+  // B13: 차단시각 미상(키='ip') 빈 캐시가 있어도 차단시각 있는 카드의 요약값(12-21)이 사라지지 않아야 함
+  const ctxB13 = makeSandbox({ window: {} });
+  const relB13 = ctxB13.jevWatchBuildReentryRelation({
+    item: {
+      ip: '106.101.44.210', last_seen: '2026-12-26T10:00:00Z',
+      banned_device_reentry: true, reentry_after_ban: true, matched_banned_ips: ['106.101.43.210'],
+      matched_banned_details: [{ ip: '106.101.43.210', source: 'auto_ban', banned_at: '2026-12-23T00:00:00Z', prior_first_seen: '2026-12-21T00:00:00Z', after_ban: true }],
+    },
+    labelMap: new Map(),
+    settings: {},
+    mkFeed: {},
+    priorEventsCache: { '106.101.43.210': { status: 'ready', rows: [] } },
+  });
+  assert.equal(relB13.priors[0].prior_first_seen, '2026-12-21T00:00:00Z');
+
+  // B14: hasReadyCache일 때는 effectivePriorRows에 없는 det/archive/mkstat 브라우저 ID가 pVids에 합쳐지지 않아야 함
+  const ctxB14 = makeSandbox({ window: {} });
+  const relB14 = ctxB14.jevWatchBuildReentryRelation({
+    item: {
+      ip: '106.101.44.211', vids: ['v_real', 'v_mk'], last_seen: '2026-12-26T10:00:00Z',
+      banned_device_reentry: true, reentry_after_ban: true, matched_banned_ips: ['106.101.43.211'],
+      matched_banned_details: [{
+        ip: '106.101.43.211', source: 'auto_ban', banned_at: '2026-12-23T00:00:00Z', after_ban: true,
+        matched_by: ['vid'], matched_keys: { vids: ['v_det_extra'] },
+      }],
+    },
+    labelMap: new Map(),
+    settings: { 'visitor_watch.ban_archive': JSON.stringify({ items: [{ key: 'vid:v_arch_extra', vid: 'v_arch_extra', reentry_source_ip: '106.101.43.211', source: 'auto_reentry_vid_ban' }] }) },
+    mkFeed: { sessionsByDays: { 30: [{ mk_id: 'mk1', ip: '106.101.43.211', legacy_vid: 'v_mk', first_dt: '2026-12-22T00:00:00Z', channel: 'organic', entry_path: '/' }] } },
+    priorEventsCache: {
+      '106.101.43.211|2026-12-23T00:00:00Z': {
+        status: 'ready',
+        rows: [{ ip: '106.101.43.211', session_id: 's1', created_at: '2026-12-22T01:00:00Z', event_type: 'page_view', stay_sec: 10, detail: { vid: 'v_real', path: '/' } }],
+      },
+    },
+  });
+  assert.deepEqual(Array.from(relB14.priors[0].prior_vids), ['v_real']);
+
+  // B15: 2,001행 초과 시 ready 완료가 아니라 error 상태로 표시
+  const rowsB15 = Array.from({ length: 2001 }, (_, i) => ({
+    ip: '106.101.43.212', session_id: `s_${i}`, created_at: '2026-12-22T00:00:00Z', event_type: 'page_view', stay_sec: 1, detail: { path: '/' },
+  }));
+  const winB15 = {};
+  const ctxB15 = makeSandbox({
+    window: winB15,
+    ME: { role: 'owner' },
+    sb: {
+      from() {
+        return {
+          select() { return this; },
+          eq() { return this; },
+          lte() { return this; },
+          order() { return this; },
+          range(from, to) { return Promise.resolve({ data: rowsB15.slice(from, to + 1), error: null }); },
+        };
+      },
+    },
+  });
+  await ctxB15.jevWatchEnsureReentryPriors({
+    ip: '106.101.44.212', banned_device_reentry: true, reentry_after_ban: true, matched_banned_ips: ['106.101.43.212'],
+    matched_banned_details: [{ ip: '106.101.43.212', source: 'auto_ban', banned_at: '2026-12-23T00:00:00Z', after_ban: true }],
+  });
+  const entryB15 = winB15._jevReentryPriorCache['106.101.43.212|2026-12-23T00:00:00Z'];
+  assert.equal(entryB15.status, 'error');
+  assert.match(entryB15.error, /2,000/);
+
+  // N2: 12-23 차단 기준 10-01(오래된 방문)과 12-22(최근 30일 방문)가 있으면 prior_visits_30d === 1
+  const ctxN2 = makeSandbox({ window: {} });
+  const relN2 = ctxN2.jevWatchBuildReentryRelation({
+    item: {
+      ip: '106.101.44.213', last_seen: '2026-12-26T10:00:00Z',
+      banned_device_reentry: true, reentry_after_ban: true, matched_banned_ips: ['106.101.43.213'],
+      matched_banned_details: [{ ip: '106.101.43.213', source: 'auto_ban', banned_at: '2026-12-23T00:00:00Z', after_ban: true }],
+    },
+    labelMap: new Map(),
+    settings: {},
+    mkFeed: {},
+    priorEventsCache: {
+      '106.101.43.213|2026-12-23T00:00:00Z': {
+        status: 'ready',
+        rows: [
+          { ip: '106.101.43.213', session_id: 's_old', created_at: '2026-10-01T01:00:00Z', event_type: 'page_view', stay_sec: 10, detail: { path: '/' } },
+          { ip: '106.101.43.213', session_id: 's_recent', created_at: '2026-12-22T01:00:00Z', event_type: 'page_view', stay_sec: 10, detail: { path: '/' } },
+        ],
+      },
+    },
+  });
+  assert.equal(relN2.priors[0].prior_visits_30d, 1);
 });

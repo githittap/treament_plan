@@ -9575,6 +9575,7 @@ function jevWatchEnsureReentryPriors(item,opts){
       const probe=baseQuery();
       if(probe&&typeof probe.range==='function'){
         const PAGE=500,MAX_PAGES=4,all=[];
+        let truncated=false;
         for(let p=0;p<MAX_PAGES;p++){
           const q=baseQuery().order('created_at',{ascending:true});
           const res=await q.range(p*PAGE,(p+1)*PAGE-1);
@@ -9582,6 +9583,13 @@ function jevWatchEnsureReentryPriors(item,opts){
           const chunk=(res&&Array.isArray(res.data))?res.data:[];
           all.push(...chunk);
           if(chunk.length<PAGE)break;
+          if(p===MAX_PAGES-1&&chunk.length>=PAGE)truncated=true;
+        }
+        if(truncated){
+          const extraCheck=await baseQuery().order('created_at',{ascending:true}).range(MAX_PAGES*PAGE,MAX_PAGES*PAGE);
+          if(extraCheck&&!extraCheck.error&&Array.isArray(extraCheck.data)&&extraCheck.data.length>0){
+            throw new Error('이전 방문 기록이 2,000건을 초과해 전체 이력을 불러오지 못했습니다.');
+          }
         }
         return all;
       }
@@ -9704,7 +9712,7 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
     const lblHit=jevWatchFindLabelInMap(labelMap,'ip:'+nip);
     const bannedAt=jevWatchResolvePriorCutoff(nip,det,item,archItems,labelMap);
     const cacheKey=jevWatchPriorCacheKey(nip,bannedAt);
-    const cacheEntry=priorCache[cacheKey]||priorCache[nip]||null;
+    const cacheEntry=priorCache[cacheKey]||null;
     const hasReadyCache=Boolean(cacheEntry&&cacheEntry.status==='ready'&&Array.isArray(cacheEntry.rows));
     const cacheRows=hasReadyCache?cacheEntry.rows:[];
     const mkMatches=mkSessionsAll.filter(s=>jevWatchNormIp(s.ip)===nip);
@@ -9749,17 +9757,19 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
     const priorVisits=effectivePriorRows.length&&typeof banGroupLandingRowsToVisits==='function'?banGroupLandingRowsToVisits(effectivePriorRows):[];
 
     const pVids=new Set(hasReadyCache
-      ?[...(Array.isArray(detMk.vids)?detMk.vids:[])].map(x=>String(x||'').trim()).filter(Boolean)
+      ?[]
       :[...(Array.isArray(det.prior_vids)?det.prior_vids:[]),...(Array.isArray(detMk.vids)?detMk.vids:[])].map(x=>String(x||'').trim()).filter(Boolean)
     );
     effectivePriorRows.forEach(r=>{
       const v=r&&r.detail&&typeof r.detail.vid==='string'?r.detail.vid.trim():'';
       if(v)pVids.add(v);
     });
-    archDerivedHits.forEach(x=>{if(x.vid&&(!priorClueVids.size||priorClueVids.has(String(x.vid).trim())))pVids.add(String(x.vid).trim());});
-    mkMatches.forEach(s=>{
-      if(s.legacy_vid&&priorClueVids.has(String(s.legacy_vid).trim()))pVids.add(String(s.legacy_vid).trim());
-    });
+    if(!hasReadyCache){
+      archDerivedHits.forEach(x=>{if(x.vid&&(!priorClueVids.size||priorClueVids.has(String(x.vid).trim())))pVids.add(String(x.vid).trim());});
+      mkMatches.forEach(s=>{
+        if(s.legacy_vid&&priorClueVids.has(String(s.legacy_vid).trim()))pVids.add(String(s.legacy_vid).trim());
+      });
+    }
 
     const pClarity=hasReadyCache
       ?String((priorVisits[0]&&priorVisits[0].cid)||'').trim()
@@ -9798,9 +9808,12 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
     const pChannel=hasReadyCache
       ?String((firstVisit&&firstVisit.channel)||'').trim()
       :String(det.prior_traffic_source||(archIpHit&&archIpHit.traffic_source)||(firstVisit&&firstVisit.channel)||'').trim();
+    const visitsWithin30d=Number.isFinite(bMsPre)
+      ?priorVisits.filter(v=>{const vm=jevWatchParseSortMs(v.lastAt||v.firstAt||'');return Number.isFinite(vm)&&vm>=bMsPre-30*86400*1000;})
+      :priorVisits;
     const pVisits30d=hasReadyCache
-      ?(priorVisits.length?priorVisits.length:null)
-      :(det.prior_visits_30d!=null?Number(det.prior_visits_30d):((archIpHit&&archIpHit.visits_30d!=null)?Number(archIpHit.visits_30d):(priorVisits.length||null)));
+      ?(visitsWithin30d.length?visitsWithin30d.length:null)
+      :(det.prior_visits_30d!=null?Number(det.prior_visits_30d):((archIpHit&&archIpHit.visits_30d!=null)?Number(archIpHit.visits_30d):(visitsWithin30d.length||null)));
     const pDwellSec=hasReadyCache
       ?(priorVisits.length?priorVisits.reduce((a,v)=>a+Number(v.dwellSec||0),0):null)
       :(det.prior_dwell_sec!=null?Number(det.prior_dwell_sec):((archIpHit&&archIpHit.total_dwell_sec!=null)?Number(archIpHit.total_dwell_sec):(priorVisits.length?priorVisits.reduce((a,v)=>a+Number(v.dwellSec||0),0):null)));
