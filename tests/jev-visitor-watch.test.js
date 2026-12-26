@@ -2871,7 +2871,7 @@ test('Gate2 [B3][B5] + Challenger1: 다른IP 미검증 visit_id 비병합 · str
   assert.equal(builtB3MissingApi.personas.length, 3);
   const rmPersonas = builtB3MissingApi.personas.filter(p => p.events.some(e => e.event_type === 'revisit_marker'));
   assert.equal(rmPersonas.length, 2);
-  rmPersonas.forEach(p => assert.deepEqual(p.visit_ids, []));
+  rmPersonas.forEach(p => assert.deepEqual(Array.from(p.visit_ids), []));
 
   // Challenger #1: /go/fb (site:'relay', origin_key:'landing', src:'fb') -> sites:['relay','homepage'], trail:'페북 → 홈'
   const ch1Built = ctx.trafficBuildUnifiedPersonas([
@@ -3003,6 +3003,8 @@ test('Gate2 [B3][B5] + Challenger1: 다른IP 미검증 visit_id 비병합 · str
   const rtCtxB3 = {
     ME: { role: 'owner' },
     SETTINGS: {},
+    setTimeout,
+    clearTimeout,
     document: { getElementById: id => rtEls.get(id) || null },
     fetch: async () => ({ ok: false }),
     sb: {
@@ -3059,11 +3061,15 @@ test('Gate2 [B3][B5] + Challenger1: 다른IP 미검증 visit_id 비병합 · str
   };
   vm.createContext(rtCtxB3);
   vm.runInContext(`${escLine}\n${html.slice(rtStart, rtEnd)}`, rtCtxB3);
-  rtCtxB3.TRAFFIC_QUERY = '203.0.113';
   await rtCtxB3.renderTraffic({ innerHTML: '' });
+  rtCtxB3.onTrafficSearchInput('203.0.113');
   await rtCtxB3.runTrafficServerSearch();
   const srvHtml = rtEls.get('trafficTablesWrap').innerHTML;
-  assert.match(srvHtml, /203\.0\.113\.50/);
-  assert.doesNotMatch(srvHtml, /203\.0\.113\.210|203\.0\.113\.219|fp_mix51/);
-  assert.match(srvHtml, /일치 1건/);
+  const serverSection = srvHtml.slice(0, srvHtml.indexOf('data-tr-sec="ban"'));
+  const ltSection = srvHtml.slice(srvHtml.indexOf('🔭 장기·주기 정찰 추적'), srvHtml.indexOf('채널별 요약'));
+  assert.match(serverSection, /203\.0\.113\.50/);
+  assert.match(serverSection, /일치 1건/);
+  assert.doesNotMatch(serverSection, /203\.0\.113\.210|203\.0\.113\.219/);
+  assert.match(ltSection, /203\.0\.113\.50/);
+  assert.doesNotMatch(ltSection, /203\.0\.113\.210|fp_mix51/);
 });
