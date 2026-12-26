@@ -6696,6 +6696,15 @@ function trafficNormCidSimple(raw){
   return s.split(/[\^|]/)[0].trim().slice(0,64);
 }
 async function trafficResolveStrongBanTargets(cleanIp,opts){
+  const isExcl=typeof trafficIsExcludedLandingEvent==='function'?trafficIsExcludedLandingEvent:ev=>{
+    if(!ev||typeof ev!=='object')return true;
+    const et=String(ev.event_type||'').trim().toLowerCase();
+    if(et==='channel_preview')return true;
+    const d=(ev.detail&&typeof ev.detail==='object')?ev.detail:{};
+    if(d.preview_only===true||String(d.kind||'').trim().toLowerCase()==='preview_only')return true;
+    if(d.synthetic_test===true||d.is_synthetic_rollout===true)return true;
+    return [ev.session_id,d.visit_id,d.event_id,d.rollout_id,d.fp4_run_id].some(v=>typeof v==='string'&&/^(?:synth_rollout|v6test|test_rollout)_/i.test(v.trim()));
+  };
   const out={
     vid:{value:'',status:'none'},
     fp2:{value:'',status:'none',vids2Warn:false},
@@ -6709,12 +6718,13 @@ async function trafficResolveStrongBanTargets(cleanIp,opts){
   try{
     const q=sb.from('landing_events');
     if(!q||typeof q.select!=='function'){out.vid.status='inconclusive';out.fp2.status='inconclusive';out.fp3.status='inconclusive';return out;}
-    const res=await q.select('detail',{count:'exact'}).eq('ip',cleanIp).limit(IP_LIMIT);
+    const res=await q.select('session_id,event_type,detail',{count:'exact'}).eq('ip',cleanIp).limit(IP_LIMIT);
     if(!res||res.error||!Array.isArray(res.data)||!res.data.length){out.vid.status='inconclusive';out.fp2.status='inconclusive';out.fp3.status='inconclusive';return out;}
     if(typeof res.count!=='number'||!Number.isFinite(res.count)||res.count>res.data.length||res.data.length>=IP_LIMIT){
       out.vid.status='inconclusive_truncated';out.fp2.status='inconclusive_truncated';out.fp3.status='inconclusive_truncated';return out;
     }
     res.data.forEach(r=>{
+      if(isExcl(r))return;
       const d=(r&&r.detail&&typeof r.detail==='object')?r.detail:{};
       const v=trafficNormalizeVid(d.vid);if(v)ipVids.add(v);
       const f2=trafficNormalizeFp2(d.device_fp_v2);if(f2)ipFp2s.add(f2);
@@ -6761,7 +6771,7 @@ async function trafficResolveStrongBanTargets(cleanIp,opts){
       if(ex)out.vid.status=ex;
       else{
         try{
-          const eq=sb.from('landing_events').select('ip,detail',{count:'exact'});
+          const eq=sb.from('landing_events').select('ip,session_id,event_type,detail',{count:'exact'});
           const evRes=(eq&&typeof eq.filter==='function')
             ?await eq.filter('detail->>vid','imatch','^\\s*'+soleVid+'\\s*$').limit(IP_LIMIT)
             :await eq.eq('detail->>vid',soleVid).limit(IP_LIMIT);
@@ -6770,6 +6780,7 @@ async function trafficResolveStrongBanTargets(cleanIp,opts){
           else{
             let sawSelf=false,clinicHit=false;
             for(const r of evRes.data){
+              if(isExcl(r))continue;
               const rv=trafficNormalizeVid(r&&r.detail&&r.detail.vid);
               if(rv&&rv!==soleVid)continue;
               const rip=trafficNormalizeIp(r&&r.ip);
@@ -6797,7 +6808,7 @@ async function trafficResolveStrongBanTargets(cleanIp,opts){
     const ex=await checkExistingLabel(kind+':'+soleFp);
     if(ex)return {value:'',status:ex,vids2Warn:false};
     try{
-      const eq=sb.from('landing_events').select('ip,detail',{count:'exact'});
+      const eq=sb.from('landing_events').select('ip,session_id,event_type,detail',{count:'exact'});
       const evRes=(eq&&typeof eq.filter==='function')
         ?await eq.filter('detail->>'+jsonField,'imatch','^\\s*'+soleFp+'\\s*$').limit(REV_LIMIT)
         :await eq.eq('detail->>'+jsonField,soleFp).limit(REV_LIMIT);
@@ -6805,6 +6816,7 @@ async function trafficResolveStrongBanTargets(cleanIp,opts){
       let sawSelf=false,clinicHit=false;
       const distVids=new Set(),distCids=new Set();
       for(const r of evRes.data){
+        if(isExcl(r))continue;
         const d=(r&&r.detail&&typeof r.detail==='object')?r.detail:{};
         const rfp=normFn(d[jsonField]);
         if(rfp&&rfp!==soleFp)continue;
@@ -6932,15 +6944,25 @@ async function strongBanVisitor(ip,fp,curMemo,opts){
 async function trafficResolveCompanionVid(cleanIp,opts){
   if(opts&&opts.skipVid)return {vid:'',status:'skipped'};
   if(typeof sb==='undefined'||!sb||typeof sb.from!=='function')return {vid:'',status:'no_sb'};
+  const isExcl=typeof trafficIsExcludedLandingEvent==='function'?trafficIsExcludedLandingEvent:ev=>{
+    if(!ev||typeof ev!=='object')return true;
+    const et=String(ev.event_type||'').trim().toLowerCase();
+    if(et==='channel_preview')return true;
+    const d=(ev.detail&&typeof ev.detail==='object')?ev.detail:{};
+    if(d.preview_only===true||String(d.kind||'').trim().toLowerCase()==='preview_only')return true;
+    if(d.synthetic_test===true||d.is_synthetic_rollout===true)return true;
+    return [ev.session_id,d.visit_id,d.event_id,d.rollout_id,d.fp4_run_id].some(v=>typeof v==='string'&&/^(?:synth_rollout|v6test|test_rollout)_/i.test(v.trim()));
+  };
   const SAMPLE_LIMIT=200;
   let ipVids=new Set();
   try{
     const q=sb.from('landing_events');
     if(!q||typeof q.select!=='function')return {vid:'',status:'inconclusive'};
-    const res=await q.select('detail',{count:'exact'}).eq('ip',cleanIp).limit(SAMPLE_LIMIT);
+    const res=await q.select('session_id,event_type,detail',{count:'exact'}).eq('ip',cleanIp).limit(SAMPLE_LIMIT);
     if(!res||res.error||!Array.isArray(res.data)||!res.data.length)return {vid:'',status:'inconclusive'};
     if(typeof res.count!=='number'||!Number.isFinite(res.count)||res.count>res.data.length||res.data.length>=SAMPLE_LIMIT)return {vid:'',status:'inconclusive_truncated'};
     res.data.forEach(r=>{
+      if(isExcl(r))return;
       const v=trafficNormalizeVid(r&&r.detail&&r.detail.vid);
       if(v)ipVids.add(v);
     });
@@ -6976,7 +6998,7 @@ async function trafficResolveCompanionVid(cleanIp,opts){
   try{
     const eq=sb.from('landing_events');
     if(!eq||typeof eq.select!=='function')return {vid:'',status:'inconclusive'};
-    const evSel=eq.select('ip,detail',{count:'exact'});
+    const evSel=eq.select('ip,session_id,event_type,detail',{count:'exact'});
     const evRes=(evSel&&typeof evSel.filter==='function')
       ?await evSel.filter('detail->>vid','imatch','^\\s*'+cand+'\\s*$').limit(SAMPLE_LIMIT)
       :await evSel.eq('detail->>vid',cand).limit(SAMPLE_LIMIT);
@@ -6984,6 +7006,7 @@ async function trafficResolveCompanionVid(cleanIp,opts){
     if(typeof evRes.count!=='number'||!Number.isFinite(evRes.count)||evRes.count>evRes.data.length||evRes.data.length>=SAMPLE_LIMIT)return {vid:'',status:'reverse_truncated'};
     let sawSelf=false;
     for(const r of evRes.data){
+      if(isExcl(r))continue;
       if(r&&r.detail&&r.detail.vid!==undefined){
         const rv=trafficNormalizeVid(r.detail.vid);
         if(rv&&rv!==cand)continue;
@@ -7923,7 +7946,8 @@ async function renderTraffic(m){
     if(n>=24)return `평균 ${(n/24).toFixed(1)}일 간격`;
     return `평균 ${n.toFixed(1)}시간 간격`;
   };
-  const ltAll=(ltRes&&!ltRes.error&&Array.isArray(ltRes.data))?ltRes.data:[];
+  const isSynthRowSid=r=>Boolean(r&&((typeof r.sid==='string'&&TRAFFIC_SYNTH_ROLLOUT_RE.test(r.sid.trim()))||(typeof r.session_id==='string'&&TRAFFIC_SYNTH_ROLLOUT_RE.test(r.session_id.trim()))));
+  const ltAll=((ltRes&&!ltRes.error&&Array.isArray(ltRes.data))?ltRes.data:[]).filter(r=>!isSynthRowSid(r));
   const ltRowsData=ltAll.map(r=>{
     const ips=Array.from(new Set((Array.isArray(r.ips)?r.ips:[]).map(x=>trafficCanonIp(x)).filter(Boolean)));
     const dbMap=(r.clarity_ip_map&&typeof r.clarity_ip_map==='object')?r.clarity_ip_map:{};
@@ -8073,7 +8097,7 @@ async function renderTraffic(m){
     const nq=normalizeTrafficQuery(TRAFFIC_QUERY);
     const exactNorm=trafficNormalizeIp(nq);
     const sres=(TRAFFIC_SERVER_RES&&TRAFFIC_SERVER_RES.q===String(TRAFFIC_QUERY||'').trim())?TRAFFIC_SERVER_RES:null;
-    const serverRowsRaw=(sres&&!sres.loading&&!sres.error)?sres.rows.map(x=>Object.assign({},x,{ip:trafficCanonIp(x.ip),clarity_ids:Array.from(new Set((Array.isArray(x.clarity_ids)?x.clarity_ids:[]).map(c=>trafficNormalizeClarityId(c)).filter(Boolean)))})):[];
+    const serverRowsRaw=(sres&&!sres.loading&&!sres.error)?sres.rows.filter(x=>!isSynthRowSid(x)).map(x=>Object.assign({},x,{ip:trafficCanonIp(x.ip),clarity_ids:Array.from(new Set((Array.isArray(x.clarity_ids)?x.clarity_ids:[]).map(c=>trafficNormalizeClarityId(c)).filter(Boolean)))})):[];
     /* 서버 검색에서 공유 기기로 판정된 기기 흔적은 같은 화면의 모든 표(의심·장기·최근·서버)와 상단 숫자가 같은 기준으로 쓴다 */
     serverRowsRaw.forEach(x=>{if(x&&x.shared_fp===true&&x.device_fp)sharedFpSet.add(x.device_fp);});
     const serverRows0=TRAFFIC_HIDE_CLINIC?serverRowsRaw.filter(x=>!isClinicServerRow(x)):serverRowsRaw;
@@ -8387,7 +8411,8 @@ function trafficFormatTrail(steps){
 function trafficStepKo(ev){
   const d=(ev&&ev.detail)||{};
   const src=trafficNormalizeSrc(d.src||ev.utm_source||'direct');
-  const site=String(d.origin_key||d.site||ev.ad||'').toLowerCase();
+  const isRelay=String(d.site||'').toLowerCase()==='relay'||String(d.origin_key||'').toLowerCase()==='relay'||String(ev.ad||'').toLowerCase()==='relay';
+  const site=isRelay?'relay':String(d.origin_key||d.site||ev.ad||'').toLowerCase();
   if(site==='relay'&&src!=='direct'&&TRAFFIC_SRC_META[src])return TRAFFIC_SRC_META[src];
   if(site==='bio')return '바이오';
   if(site==='tistory')return '티스토리';
@@ -8399,9 +8424,11 @@ function trafficScoreLinkPair(a,b){
   if(!a||!b)return {score:0,grade:'separate',autoBanAllowed:false,reasons:[]};
   let score=0;const reasons=[];
   const hasVisitIdMatch=Boolean(a.visit_id&&b.visit_id&&a.visit_id===b.visit_id);
+  const sameIpVisitId=Boolean(hasVisitIdMatch&&a.ip&&b.ip&&a.ip!=='-'&&a.ip!=='unknown'&&a.ip===b.ip);
   const hasJpXMatch=Boolean(a.jp_x_verified===true&&b.jp_x_verified===true&&a.jp_x&&b.jp_x&&a.jp_x===b.jp_x);
-  if(hasVisitIdMatch){score+=65;reasons.push('visit_id 일치(+65·review_only)');}
-  else if(hasJpXMatch){score+=65;reasons.push('jp_x 일치(+65)');}
+  if(hasJpXMatch){score+=65;reasons.push('jp_x 일치(+65)');}
+  else if(sameIpVisitId){score+=65;reasons.push('visit_id 일치(+65·review_only)');}
+  else if(hasVisitIdMatch){reasons.push('visit_id 참고(다른 IP·미검증 · 비병합)');}
   if(a.vid&&b.vid&&a.vid===b.vid){score+=40;reasons.push('vid 일치(+40)');}
   if(a.fp3&&b.fp3&&a.fp3===b.fp3&&!a.sharedFp3&&!b.sharedFp3){score+=25;reasons.push('fp3 일치(+25)');}
   if(a.fp2&&b.fp2&&a.fp2===b.fp2&&!a.sharedFp2&&!b.sharedFp2){score+=15;reasons.push('fp2 일치(+15)');}
@@ -8420,7 +8447,10 @@ function trafficCollectReviewEvidence(ev,target){
   const out=target||{visit_ids:[],channel_srcs:[],revisit_statuses:[],fp4_stricts:[],fp_hw_crosses:[],v4_lie_flags:[],v6_consistency_checks:[],v6_synthetic_markers:[],review_only:true};
   const d=(ev&&ev.detail&&typeof ev.detail==='object')?ev.detail:{};
   const addUniq=(arr,val)=>{if(val&&!arr.includes(val))arr.push(val);};
-  const rawV6=typeof d.visit_id==='string'?d.visit_id.trim().toLowerCase():(d.revisit&&typeof d.revisit.visit_id==='string'?d.revisit.visit_id.trim().toLowerCase():'');
+  const revObj=(d.revisit&&typeof d.revisit==='object')?d.revisit:null;
+  const revStatus=String((revObj&&revObj.status)||'').trim().toLowerCase();
+  const revOk=Boolean(revObj&&revStatus&&revStatus!=='missing'&&revStatus!=='unavailable'&&revStatus!=='insufficient');
+  const rawV6=typeof d.visit_id==='string'?d.visit_id.trim().toLowerCase():(revOk&&typeof revObj.visit_id==='string'?revObj.visit_id.trim().toLowerCase():'');
   if(/^v6visit_[0-9a-f]{16}$/.test(rawV6))addUniq(out.visit_ids,rawV6);
   const jx=typeof d.jp_x==='string'?d.jp_x.split('.')[0].trim().toLowerCase():'';
   if(d.jp_x_verified===true&&/^x_[0-9a-f]{16}$/.test(jx))addUniq(out.visit_ids,'v6visit_'+jx.slice(2));
@@ -8506,7 +8536,10 @@ function trafficBuildUnifiedPersonas(events){
     const jx=typeof d.jp_x==='string'?d.jp_x.split('.')[0].trim().toLowerCase():'';
     const jxClean=/^x_[0-9a-f]{16}$/.test(jx)?jx:'';
     const jxVerified=d.jp_x_verified===true;
-    const rawV6=typeof d.visit_id==='string'?d.visit_id.trim().toLowerCase():(d.revisit&&typeof d.revisit.visit_id==='string'?d.revisit.visit_id.trim().toLowerCase():'');
+    const revObj=(d.revisit&&typeof d.revisit==='object')?d.revisit:null;
+    const revStatus=String((revObj&&revObj.status)||'').trim().toLowerCase();
+    const revOk=Boolean(revObj&&revStatus&&revStatus!=='missing'&&revStatus!=='unavailable'&&revStatus!=='insufficient');
+    const rawV6=typeof d.visit_id==='string'?d.visit_id.trim().toLowerCase():(revOk&&typeof revObj.visit_id==='string'?revObj.visit_id.trim().toLowerCase():'');
     const visit_id=/^v6visit_[0-9a-f]{16}$/.test(rawV6)?rawV6:((jxVerified&&jxClean)?('v6visit_'+jxClean.slice(2)):'');
     const ua=String(ev.user_agent||'');
     const isMob=/Mobi|Android|iPhone/i.test(ua);
@@ -8533,7 +8566,9 @@ function trafficBuildUnifiedPersonas(events){
       if(sc.score>=60&&sc.score>bestScore){bestScore=sc.score;bestIdx=i;}
     }
     const step=trafficStepKo(ev);
-    const site=String((ev.detail&&(ev.detail.origin_key||ev.detail.site))||ev.ad||'homepage').toLowerCase();
+    const dEv=(ev&&ev.detail)||{};
+    const isRelayEv=String(dEv.site||'').toLowerCase()==='relay'||String(dEv.origin_key||'').toLowerCase()==='relay'||String(ev.ad||'').toLowerCase()==='relay';
+    const site=isRelayEv?'relay':String((dEv&&(dEv.origin_key||dEv.site))||ev.ad||'homepage').toLowerCase();
     const src=trafficNormalizeSrc((ev.detail&&ev.detail.src)||ev.utm_source||'direct');
     if(bestIdx>=0){
       const p=personas[bestIdx];
@@ -10282,7 +10317,7 @@ async function trafficCalEnsureMonthCounts(ym){
     const perDayBlocked=Object.create(null);
     const pageSize=1000;
     for(let page=0;page<12;page++){
-      const {data,error}=await sb.from('landing_events').select('ip,event_type,detail,created_at').gte('created_at',startUtc).lt('created_at',endUtc).order('created_at',{ascending:false}).range(page*pageSize,(page+1)*pageSize-1);
+      const {data,error}=await sb.from('landing_events').select('ip,event_type,session_id,detail,created_at').gte('created_at',startUtc).lt('created_at',endUtc).order('created_at',{ascending:false}).range(page*pageSize,(page+1)*pageSize-1);
       if(error||!Array.isArray(data))break;
       data.forEach(r=>{
         if(jwIsExcludedLandingEvent(r))return;

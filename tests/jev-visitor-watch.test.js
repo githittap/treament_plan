@@ -1698,7 +1698,7 @@ test('reentry_2track_enabled UI 배지·저장 보존 및 재접속 출처·미�
   assert.equal(vidRpcCalls[0].args.p_action, 'return');
 
   // 10) R4: trafficResolveCompanionVid requires finite numeric exact count, imatch lookup, and sole VID even when opts.vid is set
-  assert.match(html, /select\('detail',\{count:'exact'\}\)/);
+  assert.match(html, /select\('session_id,event_type,detail',\{count:'exact'\}\)/);
   assert.match(html, /typeof res\.count!=='number'\|\|!Number\.isFinite\(res\.count\)/);
   assert.match(html, /filter\('detail->>vid','imatch','\^\\\\s\*'\+cand\+'\\\\s\*\$'\)/);
   assert.match(html, /if\(ipVids\.size!==1\)return \{vid:'',status:'multiple_vids'\};/);
@@ -2611,15 +2611,22 @@ test('v6+A308: visit_id 연결(+65/review_only)·v4/v6/ETag 증거 표시·previ
     trafficNormalizeClarityId: raw => String(raw || '').trim(),
   });
 
-  // 1) visit_id 일치 시 +65 / grade='likely' / autoBanAllowed=false
+  // 1) 동일 IP visit_id 일치 또는 검증된 jp_x 일치 시 +65 / autoBanAllowed=false (다른 IP 미검증 visit_id는 0점)
   const vid6 = 'v6visit_1a2b3c4d5e6f7788';
   const linkRes = ctx.trafficScoreLinkPair(
     { visit_id: vid6, ip: '198.51.100.1', ts: '2026-12-26T10:00:00Z' },
-    { visit_id: vid6, ip: '203.0.113.2', ts: '2026-12-26T10:01:00Z' }
+    { visit_id: vid6, ip: '198.51.100.1', ts: '2026-12-26T10:01:00Z' }
   );
-  assert.equal(linkRes.score, 65);
+  assert.equal(linkRes.score, 80); // same-IP visit_id(+65) + same-IP 24h(+15)
   assert.equal(linkRes.grade, 'likely');
   assert.equal(linkRes.autoBanAllowed, false);
+  const linkVerifiedCrossIp = ctx.trafficScoreLinkPair(
+    { visit_id: vid6, jp_x: 'x_1a2b3c4d5e6f7788', jp_x_verified: true, ip: '198.51.100.1', ts: '2026-12-26T10:00:00Z' },
+    { visit_id: vid6, jp_x: 'x_1a2b3c4d5e6f7788', jp_x_verified: true, ip: '203.0.113.2', ts: '2026-12-26T10:01:00Z' }
+  );
+  assert.equal(linkVerifiedCrossIp.score, 65);
+  assert.equal(linkVerifiedCrossIp.grade, 'likely');
+  assert.equal(linkVerifiedCrossIp.autoBanAllowed, false);
 
   // 2) 통합 타임라인: /go channel_visit + revisit_marker + page_view + device_fp_v4 + device_fp_v6 연결 + review_only 증거 보존
   //    (preview_only + synthetic_test + synth_rollout_/v6test_/test_rollout_ 행은 모두 제외, missing은 0 가중치)
@@ -2735,7 +2742,7 @@ test('v6+A308: visit_id 연결(+65/review_only)·v4/v6/ETag 증거 표시·previ
   });
   await calCtx.trafficCalEnsureMonthCounts('2026-12');
   assert.equal(monthSelects.length, 1);
-  assert.equal(monthSelects[0].cols, 'ip,event_type,detail,created_at');
+  assert.equal(monthSelects[0].cols, 'ip,event_type,session_id,detail,created_at');
   const mSt = calCtx.trafficCalState();
   assert.equal(mSt.dayCounts['2026-12-26'], 1);
   assert.deepEqual(Array.from(mSt.dayIps['2026-12-26']), ['203.0.113.50']);
@@ -2808,4 +2815,178 @@ test('v6+A308: visit_id 연결(+65/review_only)·v4/v6/ETag 증거 표시·previ
   const tablesHtml = rtEls.get('trafficTablesWrap').innerHTML;
   assert.match(tablesHtml, /203\.0\.113\.50/);
   assert.doesNotMatch(tablesHtml, /203\.0\.113\.210|203\.0\.113\.211/);
+});
+
+test('Gate2 [B3][B5] + Challenger1: 다른IP 미검증 visit_id 비병합 · strongBan/companionVid/달력 합성 차단 · relay origin_key 마스크 해제', async () => {
+  const ctx = makeSandbox({
+    window: {},
+    SETTINGS: {},
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    trafficNormalizeSrc: raw => {
+      const s = String(raw || '').trim().toLowerCase();
+      if (s === 'naver_blog') return 'nblog';
+      if (s === 'nplace') return 'place';
+      return s || 'direct';
+    },
+    trafficNormalizeClarityId: raw => String(raw || '').trim(),
+  });
+
+  // [B3] 1) 서로 다른 두 IP가 미검증 visit_id + revisit.status=missing을 공유해도 score=0, personas=2 (비병합)
+  const sharedVid = 'v6visit_deadbeef12345678';
+  const pairDiffIp = ctx.trafficScoreLinkPair(
+    { visit_id: sharedVid, ip: '198.51.100.1', ts: '2026-12-26T10:00:00Z' },
+    { visit_id: sharedVid, ip: '203.0.113.2', ts: '2026-12-26T10:01:00Z' }
+  );
+  assert.equal(pairDiffIp.score, 0);
+  assert.equal(pairDiffIp.grade, 'separate');
+  assert.equal(pairDiffIp.autoBanAllowed, false);
+
+  const builtB3 = ctx.trafficBuildUnifiedPersonas([
+    {
+      event_type: 'page_view', ad: 'homepage', ip: '198.51.100.1', created_at: '2026-12-26T10:00:00Z',
+      detail: { site: 'homepage', visit_id: sharedVid, event_id: 'e_b3_h1' },
+    },
+    {
+      event_type: 'revisit_marker', ad: 'homepage', ip: '198.51.100.1', created_at: '2026-12-26T10:00:01Z',
+      detail: { site: 'homepage', visit_id: sharedVid, event_id: 'e_b3_rm1', revisit: { status: 'missing', visit_id: sharedVid } },
+    },
+    {
+      event_type: 'page_view', ad: 'homepage', ip: '203.0.113.2', created_at: '2026-12-26T10:01:00Z',
+      detail: { site: 'homepage', visit_id: sharedVid, event_id: 'e_b3_h2', revisit: { status: 'missing', visit_id: sharedVid } },
+    },
+  ]);
+  assert.equal(builtB3.personas.length, 2);
+
+  // revisit.visit_id만 있고 revisit.status==='missing'이면 toSig에서 visit_id 무시 (같은 IP여도 미연결)
+  const builtB3MissingOnly = ctx.trafficBuildUnifiedPersonas([
+    {
+      event_type: 'page_view', ad: 'homepage', ip: '198.51.100.1', created_at: '2026-12-26T10:00:00Z',
+      detail: { site: 'homepage', visit_id: sharedVid, event_id: 'e_b3_m1' },
+    },
+    {
+      event_type: 'revisit_marker', ad: 'homepage', ip: '198.51.100.1', created_at: '2026-12-26T10:00:01Z',
+      detail: { site: 'homepage', event_id: 'e_b3_m2', revisit: { status: 'missing', visit_id: sharedVid } },
+    },
+  ]);
+  assert.equal(builtB3MissingOnly.personas.length, 2);
+
+  // Challenger #1: /go/fb (site:'relay', origin_key:'landing', src:'fb') -> sites:['relay','homepage'], trail:'페북 → 홈'
+  const ch1Built = ctx.trafficBuildUnifiedPersonas([
+    {
+      event_type: 'channel_visit', ad: 'relay', ip: '203.0.113.70', created_at: '2026-12-26T10:00:00Z',
+      detail: { site: 'relay', origin_key: 'landing', src: 'fb', visit_id: 'v6visit_1122334455667788', jp_x: 'x_1122334455667788', jp_x_verified: true, event_id: 'e_ch1_cv' },
+    },
+    {
+      event_type: 'page_view', ad: 'homepage', ip: '203.0.113.70', created_at: '2026-12-26T10:00:03Z',
+      detail: { site: 'homepage', origin_key: 'homepage', jp_x: 'x_1122334455667788', jp_x_verified: true, event_id: 'e_ch1_pv' },
+    },
+  ]);
+  assert.equal(ch1Built.personas.length, 1);
+  assert.deepEqual(Array.from(ch1Built.personas[0].sites), ['relay', 'homepage']);
+  assert.equal(ch1Built.personas[0].trail, '페북 → 홈');
+
+  // [B5] 1) trafficCalEnsureMonthCounts: session_id-only 합성 행 제외
+  const calSelectCols = [];
+  const calCtxB5 = makeSandbox({
+    ME: { role: 'owner' },
+    window: {},
+    trafficNormalizeIp: x => String(x || '').trim(),
+    trafficCalEnsureHome403Month: () => {},
+    trafficCalRerender: () => {},
+    sb: {
+      from: () => ({
+        select: cols => {
+          calSelectCols.push(cols);
+          return {
+            gte: () => ({
+              lt: () => ({
+                order: () => ({
+                  range: async () => ({
+                    data: [
+                      { ip: '203.0.113.80', event_type: 'page_view', session_id: 's_real_80', detail: {}, created_at: '2026-12-26T02:00:00Z' },
+                      { ip: '203.0.113.81', event_type: 'page_view', session_id: 'synth_rollout_only_81', detail: {}, created_at: '2026-12-26T02:01:00Z' },
+                    ],
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          };
+        },
+      }),
+    },
+  });
+  await calCtxB5.trafficCalEnsureMonthCounts('2026-12');
+  assert.equal(calSelectCols[0], 'ip,event_type,session_id,detail,created_at');
+  assert.equal(calCtxB5.trafficCalState().dayCounts['2026-12-26'], 1);
+  assert.deepEqual(Array.from(calCtxB5.trafficCalState().dayIps['2026-12-26']), ['203.0.113.80']);
+
+  // [B5] 2) trafficResolveStrongBanTargets & trafficResolveCompanionVid: 합성/preview_only 행 제외
+  const outerStart = html.indexOf('function trafficNormalizeVid(raw)');
+  const outerEnd = html.indexOf('async function banManualIp()');
+  assert.ok(outerStart > 0 && outerEnd > outerStart);
+  const outerCode = html.slice(outerStart, outerEnd);
+  const selectArgs = [];
+  const ipRowsB5 = [
+    { session_id: 's_real', event_type: 'page_view', detail: { vid: 'v_real01', device_fp_v2: 'fp2_aaaabbbbccccdddd', device_fp_v3: 'fp3_aaaabbbbccccdddd' } },
+    { session_id: 'v6test_synth_s2', event_type: 'page_view', detail: { vid: 'v_synth02', device_fp_v2: 'fp2_1111222233334444', device_fp_v3: 'fp3_1111222233334444' } },
+    { session_id: 's_prev', event_type: 'channel_preview', detail: { preview_only: true, vid: 'v_prev03' } },
+    { session_id: 's_st', event_type: 'page_view', detail: { synthetic_test: true, vid: 'v_synth04' } },
+  ];
+  const revRowsB5 = [
+    { ip: '203.0.113.90', session_id: 's_real', event_type: 'page_view', detail: { vid: 'v_real01', device_fp_v2: 'fp2_aaaabbbbccccdddd', device_fp_v3: 'fp3_aaaabbbbccccdddd' } },
+    // 아래 병원 IP 행은 합성 행이므로 무시되어 shared_with_clinic 오판을 유발하지 않아야 함
+    { ip: '112.222.12.123', session_id: 'synth_rollout_clinic_leak', event_type: 'page_view', detail: { vid: 'v_real01', device_fp_v2: 'fp2_aaaabbbbccccdddd', device_fp_v3: 'fp3_aaaabbbbccccdddd' } },
+  ];
+  const outerCtxB5 = makeSandbox({
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '갱신됨',
+    TRAFFIC_MY_IP: '112.222.12.123',
+    TRAFFIC_LABEL_MAP: new Map(),
+    TRAFFIC_LABEL_ROWS: [],
+    trafficNormalizeIp: x => String(x || '').trim(),
+    trafficIsNonPublicIp: () => false,
+    trafficNet6Of: () => '',
+    trafficNormalizeNet6: x => x,
+    trafficClinicProtectedLive: async () => ({ ok: true, protected: false }),
+    fetchAllTrafficLabels: async () => ({ complete: true, data: [{ key: 'ip:112.222.12.123', label: 'clinic_ignore' }] }),
+    sb: {
+      from: tbl => {
+        if (tbl === 'visitor_ip_labels') {
+          return {
+            select: () => ({
+              eq: () => ({
+                then: (resolve, reject) => Promise.resolve({ data: [], error: null }).then(resolve, reject),
+              }),
+            }),
+          };
+        }
+        if (tbl === 'landing_events') {
+          return {
+            select: cols => {
+              selectArgs.push(cols);
+              return {
+                eq: () => ({ limit: async () => ({ data: ipRowsB5, count: ipRowsB5.length, error: null }) }),
+                filter: () => ({ limit: async () => ({ data: revRowsB5, count: revRowsB5.length, error: null }) }),
+              };
+            },
+          };
+        }
+        throw new Error('unexpected table ' + tbl);
+      },
+    },
+  });
+  vm.runInContext(outerCode, outerCtxB5);
+
+  const strongRes = await outerCtxB5.trafficResolveStrongBanTargets('203.0.113.90', {});
+  assert.equal(strongRes.vid.status, 'ready');
+  assert.equal(strongRes.vid.value, 'v_real01');
+  assert.equal(strongRes.fp2.status, 'ready');
+  assert.equal(strongRes.fp3.status, 'ready');
+  assert.ok(selectArgs.every(c => c.includes('session_id') && c.includes('event_type')));
+
+  const compRes = await outerCtxB5.trafficResolveCompanionVid('203.0.113.90', {});
+  assert.equal(compRes.status, 'ready');
+  assert.equal(compRes.vid, 'v_real01');
 });
