@@ -9670,20 +9670,28 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
     });
     archDerivedHits.forEach(x=>{if(x.vid)pVids.add(String(x.vid).trim());});
     mkMatches.forEach(s=>{
-      if(s.legacy_vid)pVids.add(String(s.legacy_vid).trim());
-      if(s.fp)seenMkFps.add(String(s.fp).trim());
+      if(s.legacy_vid&&currentVids.includes(String(s.legacy_vid).trim()))pVids.add(String(s.legacy_vid).trim());
     });
-    pVids.forEach(v=>allClueVids.add(v));
 
     const pClarity=String(det.prior_clarity_id||(archIpHit&&archIpHit.clarity_id)||(cacheVisits[0]&&cacheVisits[0].cid)||'').trim();
-    if(pClarity)seenClarityIds.add(pClarity);
+    if(pClarity&&item.clarity_id&&pClarity===String(item.clarity_id).trim())seenClarityIds.add(pClarity);
     const pClarityUrl=String(det.prior_clarity_player_url||(archIpHit&&archIpHit.clarity_player_url)||'').trim();
 
-    const firstVisit=cacheVisits.length?cacheVisits[0]:null;
-    const lastVisit=cacheVisits.length?cacheVisits[cacheVisits.length-1]:null;
-    const priorFirstSeen=String(det.prior_first_seen||(firstVisit&&firstVisit.firstAt)||(cacheRows[0]&&cacheRows[0].created_at)||'').trim();
-    const priorLastSeen=String(det.prior_last_seen||(lastVisit&&lastVisit.lastAt)||(cacheRows.length?cacheRows[cacheRows.length-1].created_at:'')||'').trim();
     const bannedAt=String(det.banned_at||(archIpHit&&archIpHit.banned_at)||(lblHit&&lblHit.updated_at)||item.matched_banned_at||'').trim();
+    const bMsPre=bannedAt?jevWatchParseSortMs(bannedAt):NaN;
+    const preBanVisits=Number.isFinite(bMsPre)
+      ?cacheVisits.filter(v=>{const vm=jevWatchParseSortMs(v.firstAt||v.lastAt||'');return Number.isFinite(vm)&&vm<=bMsPre;})
+      :cacheVisits;
+    const preBanRows=Number.isFinite(bMsPre)
+      ?cacheRows.filter(r=>{const rm=jevWatchParseSortMs(r&&r.created_at||'');return Number.isFinite(rm)&&rm<=bMsPre;})
+      :cacheRows;
+    const firstVisit=preBanVisits.length?preBanVisits[0]:null;
+    const lastVisit=preBanVisits.length?preBanVisits[preBanVisits.length-1]:null;
+    const rawDetFirst=String(det.prior_first_seen||'').trim();
+    const rawDetFirstMs=rawDetFirst?jevWatchParseSortMs(rawDetFirst):NaN;
+    const detFirstAllowed=rawDetFirst&&(!Number.isFinite(bMsPre)||!Number.isFinite(rawDetFirstMs)||rawDetFirstMs<=bMsPre)?rawDetFirst:'';
+    const priorFirstSeen=String(detFirstAllowed||(firstVisit&&firstVisit.firstAt)||(preBanRows[0]&&preBanRows[0].created_at)||'').trim();
+    const priorLastSeen=String(det.prior_last_seen||(lastVisit&&lastVisit.lastAt)||(preBanRows.length?preBanRows[preBanRows.length-1].created_at:'')||'').trim();
     const src=String(det.source||(archIpHit&&archIpHit.source)||(typeof trafficClassifyBannedSource==='function'?trafficClassifyBannedSource(nip,labelMap,archItems,repSources):'')||'unknown').trim();
     const memo=String(det.memo||repMemos[nip]||(lblHit&&lblHit.memo)||(archIpHit&&archIpHit.memo)||'').trim();
     const matchedRule=String(det.matched_rule||(archIpHit&&archIpHit.matched_rule)||'').trim();
@@ -9735,7 +9743,9 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
       ||cacheRows.some(r=>r&&r.detail&&r.detail.device_fp_v3&&currentFp3s.includes(String(r.detail.device_fp_v3).trim()))
     );
     if(allowFp2&&priorHasFp2)matchedBySet.add('fp2');
+    else if(!allowFp2)matchedBySet.delete('fp2');
     if(allowFp3&&priorHasFp3)matchedBySet.add('fp3');
+    else if(!allowFp3)matchedBySet.delete('fp3');
     if(pClarity&&item.clarity_id&&pClarity===String(item.clarity_id).trim())matchedBySet.add('clarity_id');
     if(mkMatches.some(s=>s.fp&&curMkFps.has(String(s.fp).trim())))matchedBySet.add('mkstat_fp');
 
@@ -9934,7 +9944,7 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
   });
 
   const skipReason=typeof trafficReentrySkipReason==='function'
-    ?trafficReentrySkipReason(item,labelMap,archItems,priors.reduce((acc,p)=>{acc[p.ip]=p.source;return acc;},Object.create(null)))
+    ?trafficReentrySkipReason(item,labelMap,archItems,priors.reduce((acc,p)=>{acc[jevWatchNormIp(p.ip)||p.ip]=p.source;return acc;},Object.create(null)))
     :String(item.reentry_2track_skip_reason||'');
   const priorVidsPrimary=primary?primary.prior_vids:[];
   const vidOverlap=priorVidsPrimary.some(v=>currentVids.includes(v));
@@ -10892,8 +10902,13 @@ function trafficReentrySkipReason(it,labelMap,archItems,srcByIp){
     else return '기기 지문만 일치 · 경보 유지';
   }
   const matched=Array.isArray(it&&it.matched_banned_ips)?it.matched_banned_ips:[];
-  const hasManual=matched.some(ip=>srcByIp[String(ip||'').trim()]==='manual_owner');
-  const hasAuto=matched.some(ip=>srcByIp[String(ip||'').trim()]==='auto_ban');
+  const lookupSrc=ip=>{
+    const raw=String(ip||'').trim();
+    const nip=typeof jevWatchNormIp==='function'?jevWatchNormIp(raw):raw.toLowerCase();
+    return srcByIp[nip]||srcByIp[raw]||'';
+  };
+  const hasManual=matched.some(ip=>lookupSrc(ip)==='manual_owner');
+  const hasAuto=matched.some(ip=>lookupSrc(ip)==='auto_ban');
   if(!hasManual)return hasAuto?'자동BAN 출신 · 경보 유지':'수동차단 증빙 없음 · 경보 유지';
   const info=trafficReentryInfo(it,labelMap);
   return info.afterBan?'차단 조건 미충족 · 경보 유지':'원장차단 전 접속';

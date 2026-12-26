@@ -3136,3 +3136,118 @@ test('Gate2 회귀: IPv6 대문자·풀어쓴 표기↔축약 표기 매칭, 타
   assert.equal(ctx.jevWatchClueKo('mkstat_fp'), '자체통계 지문');
   assert.equal(ctx.jevWatchClueKo('mk_fp'), '자체통계 지문');
 });
+
+test('Sol 1차 회귀(B1~B4): 타 방문자 단서 격리·공유 지문 제외·차단 전 시각 가드·IPv6 경보 사유 정규화', () => {
+  const ctx = makeSandbox({ window: {} });
+
+  // B1: 과거 차단 IP를 함께 쓴 제3 브라우저(v_bystander, fp_bystander)의 제3 IP 접속이 카드/linkedRecords에 섞이면 안 됨
+  const relB1 = ctx.jevWatchBuildReentryRelation({
+    item: {
+      ip: '106.101.44.179',
+      ips: ['106.101.44.179'],
+      vids: ['v_cur'],
+      last_seen: '2026-12-26T10:00:00Z',
+      banned_device_reentry: true,
+      reentry_after_ban: true,
+      matched_banned_ips: ['106.101.43.134'],
+      shared_clues: { vids: ['v_cur'], mk_fps: ['fp_cur'] },
+      matched_banned_details: [{ ip: '106.101.43.134', source: 'auto_ban', banned_at: '2026-12-23T04:35:00Z', after_ban: true, matched_by: ['vid'] }],
+    },
+    labelMap: new Map(),
+    settings: {},
+    mkFeed: {
+      sessionsByDays: {
+        30: [
+          { mk_id: 'm1', ip: '106.101.43.134', legacy_vid: 'v_bystander', fp: 'fp_bystander', first_dt: '2026-12-22T01:00:00Z', channel: 'organic', entry_path: '/' },
+          { mk_id: 'm2', ip: '198.51.100.77', legacy_vid: 'v_bystander', fp: 'fp_bystander', first_dt: '2026-12-25T01:00:00Z', channel: 'organic', entry_path: '/' },
+        ],
+      },
+    },
+    priorEventsCache: {
+      '106.101.43.134': {
+        status: 'ready',
+        rows: [
+          { ip: '106.101.43.134', session_id: 's_b1', created_at: '2026-12-22T01:00:00Z', event_type: 'page_view', detail: { vid: 'v_bystander', path: '/' } },
+        ],
+      },
+    },
+  });
+  assert.ok(!relB1.sharedClues.vids.includes('v_bystander'));
+  assert.ok(!relB1.sharedClues.mk_fps.includes('fp_bystander'));
+  assert.ok(!relB1.linkedRecords.some(r => r.ip === '198.51.100.77'));
+
+  // B2: shared_fp2/shared_fp3가 true이면 det.matched_by에 fp2/fp3가 들어 있어도 제거
+  const relB2 = ctx.jevWatchBuildReentryRelation({
+    item: {
+      ip: '106.101.44.180',
+      ips: ['106.101.44.180'],
+      vids: ['v_cur2'],
+      fp2: 'fp2_shared',
+      fp3: 'fp3_shared',
+      shared_fp2: true,
+      shared_fp3: true,
+      last_seen: '2026-12-26T10:00:00Z',
+      banned_device_reentry: true,
+      reentry_after_ban: true,
+      matched_banned_ips: ['106.101.43.135'],
+      shared_clues: { fp2s: ['fp2_shared'], fp3s: ['fp3_shared'] },
+      matched_banned_details: [{
+        ip: '106.101.43.135',
+        source: 'manual_owner',
+        banned_at: '2026-12-23T04:35:00Z',
+        after_ban: true,
+        matched_by: ['vid', 'fp2', 'fp3'],
+        matched_keys: { vids: ['v_cur2'], fp2s: ['fp2_shared'], fp3s: ['fp3_shared'] },
+      }],
+    },
+    labelMap: new Map(),
+    settings: {},
+    mkFeed: {},
+    priorEventsCache: {},
+  });
+  assert.ok(relB2.priors[0].matched_by.includes('vid'));
+  assert.ok(!relB2.priors[0].matched_by.includes('fp2'));
+  assert.ok(!relB2.priors[0].matched_by.includes('fp3'));
+  assert.equal(relB2.sharedClues.fp2s.length, 0);
+  assert.equal(relB2.sharedClues.fp3s.length, 0);
+
+  // B3: 12-23 차단 이후(12-24) 방문 기록만 있을 때는 prior_first_seen이 빈 문자열이어야 함(역전 방지)
+  const relB3 = ctx.jevWatchBuildReentryRelation({
+    item: {
+      ip: '106.101.44.181',
+      ips: ['106.101.44.181'],
+      last_seen: '2026-12-26T10:00:00Z',
+      banned_device_reentry: true,
+      reentry_after_ban: true,
+      matched_banned_ips: ['106.101.43.136'],
+      matched_banned_details: [{ ip: '106.101.43.136', source: 'auto_ban', banned_at: '2026-12-23T04:35:00Z', after_ban: true, matched_by: ['vid'] }],
+    },
+    labelMap: new Map(),
+    settings: {},
+    mkFeed: {},
+    priorEventsCache: {
+      '106.101.43.136': {
+        status: 'ready',
+        rows: [
+          { ip: '106.101.43.136', session_id: 's_post', created_at: '2026-12-24T01:00:00Z', event_type: 'page_view', detail: { path: '/' } },
+        ],
+      },
+    },
+  });
+  assert.equal(relB3.priors[0].prior_first_seen, '');
+  assert.equal(relB3.step1.at, '');
+
+  // B4: IPv6 풀어 쓴 표기 vs 축약 표기의 trafficReentrySkipReason 결과 일치
+  const fullV6 = '2001:0db8:0000:0000:0000:0000:0000:0001';
+  const shortV6 = '2001:db8::1';
+  const baseV6Item = {
+    banned_device_reentry: true,
+    reentry_after_ban: true,
+    matched_banned_vid_keys: ['vid:v_v6'],
+    matched_banned_details: [{ ip: shortV6, source: 'manual_owner', banned_at: '2026-12-23T04:35:00Z', after_ban: true, matched_by_vid: true }],
+  };
+  const rFull = ctx.trafficReentrySkipReason({ ...baseV6Item, matched_banned_ips: [fullV6] }, new Map(), [], { [shortV6]: 'manual_owner' });
+  const rShort = ctx.trafficReentrySkipReason({ ...baseV6Item, matched_banned_ips: [shortV6] }, new Map(), [], { [shortV6]: 'manual_owner' });
+  assert.equal(rFull, rShort);
+  assert.equal(rFull, '차단 조건 미충족 · 경보 유지');
+});
