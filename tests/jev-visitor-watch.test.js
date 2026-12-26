@@ -2328,3 +2328,175 @@ test('A308: 채널 배지·이동 꼬리표·다채널 동일인 통합 타임�
   assert.match(cardHtml, /신규 추적기 3항목 자동 점검/);
   assert.match(cardHtml, /미점검/);
 });
+
+test('메모 RPC DB 가드: 3개 실시간 호출은 p_require_label:true, banArchiveSaveMemo는 미전달, stale 응답 및 SQL 가드 확인', async () => {
+  const ip = '203.0.113.77';
+
+  // 1) editVisitorMemo: p_require_label:true 전달 + {ok:false, reason:'stale'} stale 처리(로컬 ban_archive 무변경)
+  const evStart = html.indexOf('async function editVisitorMemo(');
+  const evEnd = html.indexOf('function copyFixedSuspectIps(');
+  assert.ok(evStart > 0 && evEnd > evStart);
+  const evCalls = [];
+  const evAlerts = [];
+  let evRendered = 0;
+  const evRow = { key: `ip:${ip}`, label: 'banned', memo: '옛메모' };
+  const evSettings = { 'visitor_watch.ban_archive': JSON.stringify({ items: [{ key: `ip:${ip}`, ip, status: 'banned', memo: '옛메모' }] }) };
+  const evCtx = makeSandbox({
+    ME: { role: 'owner' },
+    trafficCanView: () => true,
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_LABEL_ROWS: [evRow],
+    TRAFFIC_LABEL_MAP: new Map([[evRow.key, evRow]]),
+    SETTINGS: evSettings,
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    prompt: () => '변경시도',
+    alert: m => evAlerts.push(String(m)),
+    render: async () => { evRendered++; },
+    sb: {
+      rpc: async (name, args) => {
+        evCalls.push({ name, args });
+        return { data: { ok: false, reason: 'stale', patched: 0, label_updated: 0, archive_updated: 0 }, error: null };
+      },
+    },
+  });
+  vm.runInContext(html.slice(evStart, evEnd), evCtx);
+  await evCtx.editVisitorMemo(evRow.key, 'banned', '옛메모');
+  assert.equal(evCalls.length, 1);
+  assert.equal(evCalls[0].name, 'visitor_patch_ban_memo_atomic');
+  assert.equal(evCalls[0].args.p_require_label, true);
+  assert.match(evAlerts[0], /이미 해제된 차단 항목/);
+  assert.equal(evRendered, 1);
+  assert.equal(JSON.parse(evSettings['visitor_watch.ban_archive']).items[0].memo, '옛메모');
+
+  // 2) saveManualIpMemo: p_require_label:true 전달 + {ok:false, reason:'stale'} stale 처리
+  const smStart = html.indexOf('async function saveManualIpMemo(');
+  const smEnd = html.indexOf('async function trafficMemoDbSaveInline(');
+  assert.ok(smStart > 0 && smEnd > smStart);
+  const smCalls = [];
+  const smAlerts = [];
+  let smRendered = 0;
+  const ipEl = { value: ip };
+  const lblEl = { value: 'memo' };
+  const txtEl = { value: '수동메모' };
+  const smSettings = { 'visitor_watch.ban_archive': JSON.stringify({ items: [{ key: `ip:${ip}`, ip, status: 'banned', memo: '옛수동' }] }) };
+  const smCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '상태 변경됨',
+    SETTINGS: smSettings,
+    document: { getElementById: id => (id === 'manualMemoIp' ? ipEl : id === 'manualMemoLabel' ? lblEl : id === 'manualMemoText' ? txtEl : null) },
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    fetchAllTrafficLabels: async () => ({ complete: true, data: [{ key: `ip:${ip}`, label: 'banned', memo: '옛수동' }] }),
+    confirm: () => true,
+    alert: m => smAlerts.push(String(m)),
+    render: async () => { smRendered++; },
+    sb: {
+      rpc: async (name, args) => {
+        smCalls.push({ name, args });
+        return { data: { ok: false, reason: 'stale', patched: 0, label_updated: 0, archive_updated: 0 }, error: null };
+      },
+    },
+  });
+  vm.runInContext(html.slice(smStart, smEnd), smCtx);
+  await smCtx.saveManualIpMemo();
+  assert.equal(smCalls.length, 1);
+  assert.equal(smCalls[0].name, 'visitor_patch_ban_memo_atomic');
+  assert.equal(smCalls[0].args.p_require_label, true);
+  assert.equal(smAlerts[0], '상태 변경됨');
+  assert.equal(smRendered, 1);
+  assert.equal(ipEl.value, ip);
+  assert.equal(txtEl.value, '수동메모');
+  assert.equal(JSON.parse(smSettings['visitor_watch.ban_archive']).items[0].memo, '옛수동');
+
+  // 3) trafficMemoDbSaveInline: p_require_label:true 전달 + {ok:false, reason:'stale'} stale 처리 (label_updated 미포함 포함)
+  const tmStart = html.indexOf('async function trafficMemoDbSaveInline(');
+  const tmEnd = html.indexOf('async function trafficMemoDbDeleteRow(');
+  assert.ok(tmStart > 0 && tmEnd > tmStart);
+  const tmCalls = [];
+  const tmAlerts = [];
+  let tmRendered = 0;
+  const tmRow = { key: `ip:${ip}`, label: 'banned', memo: '옛인라인' };
+  const tmBtn = { textContent: '저장', closest: () => ({ querySelector: () => ({ value: '새인라인' }) }) };
+  const tmSettings = { 'visitor_watch.ban_archive': JSON.stringify({ items: [{ key: `ip:${ip}`, ip, status: 'banned', memo: '옛인라인' }] }) };
+  const tmCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '상태 변경됨',
+    TRAFFIC_LABEL_ROWS: [tmRow],
+    TRAFFIC_LABEL_MAP: new Map([[tmRow.key, tmRow]]),
+    SETTINGS: tmSettings,
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    alert: m => tmAlerts.push(String(m)),
+    render: async () => { tmRendered++; },
+    setTimeout: () => 0,
+    sb: {
+      rpc: async (name, args) => {
+        tmCalls.push({ name, args });
+        return { data: { ok: false, reason: 'stale' }, error: null };
+      },
+    },
+  });
+  vm.runInContext(html.slice(tmStart, tmEnd), tmCtx);
+  await tmCtx.trafficMemoDbSaveInline(tmRow.key, 'banned', tmBtn);
+  assert.equal(tmCalls.length, 1);
+  assert.equal(tmCalls[0].name, 'visitor_patch_ban_memo_atomic');
+  assert.equal(tmCalls[0].args.p_require_label, true);
+  assert.equal(tmAlerts[0], '상태 변경됨');
+  assert.equal(tmRendered, 1);
+  assert.equal(tmBtn.textContent, '저장');
+  assert.equal(tmRow.memo, '옛인라인');
+  assert.equal(JSON.parse(tmSettings['visitor_watch.ban_archive']).items[0].memo, '옛인라인');
+
+  // 4) 다른 오류 사유(corrupted_archive)가 label_updated:0 때문에 stale로 가려지지 않는지 확인
+  const errAlerts = [];
+  let errRendered = 0;
+  const errCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '상태 변경됨',
+    TRAFFIC_LABEL_ROWS: [tmRow],
+    TRAFFIC_LABEL_MAP: new Map([[tmRow.key, tmRow]]),
+    SETTINGS: tmSettings,
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    alert: m => errAlerts.push(String(m)),
+    render: async () => { errRendered++; },
+    sb: {
+      rpc: async () => ({ data: { ok: false, reason: 'corrupted_archive', label_updated: 0 }, error: null }),
+    },
+  });
+  vm.runInContext(html.slice(tmStart, tmEnd), errCtx);
+  await errCtx.trafficMemoDbSaveInline(tmRow.key, 'banned', tmBtn);
+  assert.match(errAlerts[0], /corrupted_archive/);
+  assert.equal(errRendered, 0);
+
+  // 5) banArchiveSaveMemo는 p_require_label을 true로 전달하지 않음(생략=false 기본값 유지)
+  const baCalls = [];
+  const baCtx = makeSandbox({
+    ME: { role: 'owner' },
+    SETTINGS: { 'visitor_watch.ban_archive': JSON.stringify({ items: [{ key: `ip:${ip}`, ip, memo: 'old' }] }) },
+    alert: m => { throw new Error('unexpected alert: ' + m); },
+    setTimeout: () => 0,
+    sb: {
+      rpc: async (name, args) => {
+        baCalls.push({ name, args });
+        return { data: { ok: true, patched: 1, label_updated: 0, memo: args.p_memo }, error: null };
+      },
+    },
+  });
+  await baCtx.banArchiveSaveMemo(ip, { textContent: '저장', closest: () => ({ querySelector: () => ({ value: '기록부메모' }) }) });
+  assert.equal(baCalls.length, 1);
+  assert.equal(baCalls[0].name, 'visitor_patch_ban_memo_atomic');
+  assert.equal(Object.prototype.hasOwnProperty.call(baCalls[0].args, 'p_require_label'), false);
+  assert.notEqual(baCalls[0].args.p_require_label, true);
+
+  // 6) 마이그레이션 및 롤백 SQL 계약 검증 (오버로드 제거 + FOR UPDATE + grants)
+  const migSql = fs.readFileSync('db/visitor_watch_memo_rpc_guard_20261226.sql', 'utf8');
+  const rbSql = fs.readFileSync('db/visitor_watch_memo_rpc_guard_20261226_rollback.sql', 'utf8');
+  assert.match(migSql, /begin;[\s\S]*drop function if exists public\.visitor_patch_ban_memo_atomic\(text, text, text\);[\s\S]*create or replace function public\.visitor_patch_ban_memo_atomic\([\s\S]*p_require_label boolean default false[\s\S]*for update;[\s\S]*'archive_updated', 0[\s\S]*revoke all on function public\.visitor_patch_ban_memo_atomic\(text, text, text, boolean\) from public, anon;[\s\S]*grant execute on function public\.visitor_patch_ban_memo_atomic\(text, text, text, boolean\) to authenticated, service_role;[\s\S]*commit;/i);
+  assert.match(rbSql, /begin;[\s\S]*drop function if exists public\.visitor_patch_ban_memo_atomic\(text, text, text, boolean\);[\s\S]*create or replace function public\.visitor_patch_ban_memo_atomic\(\s*p_target_key text,\s*p_memo text,\s*p_now_iso text default ''\s*\)[\s\S]*revoke all on function public\.visitor_patch_ban_memo_atomic\(text, text, text\) from public, anon;[\s\S]*grant execute on function public\.visitor_patch_ban_memo_atomic\(text, text, text\) to authenticated, service_role;[\s\S]*commit;/i);
+  assert.doesNotMatch(rbSql, /p_require_label/);
+});

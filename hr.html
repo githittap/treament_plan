@@ -7353,10 +7353,11 @@ async function editVisitorMemo(key,curLabel,curMemo){
       const nowIsoM=new Date().toISOString();
       const mMemo=nextB.trim();
       let mRpc=null;
-      try{mRpc=await sb.rpc('visitor_patch_ban_memo_atomic',{p_target_key:targetKey,p_memo:mMemo,p_now_iso:nowIsoM});}catch(e){mRpc={data:null,error:{message:errMsg(e)}};}
+      try{mRpc=await sb.rpc('visitor_patch_ban_memo_atomic',{p_target_key:targetKey,p_memo:mMemo,p_now_iso:nowIsoM,p_require_label:true});}catch(e){mRpc={data:null,error:{message:errMsg(e)}};}
           if(!mRpc||mRpc.error||!mRpc.data||typeof mRpc.data!=='object'||Array.isArray(mRpc.data)||mRpc.data.ok!==true||(Object.prototype.hasOwnProperty.call(mRpc.data,'label_updated')&&mRpc.data.label_updated!==null&&Number(mRpc.data.label_updated)===0)){
-            const isStaleZero=Boolean(mRpc&&!mRpc.error&&mRpc.data&&typeof mRpc.data==='object'&&Object.prototype.hasOwnProperty.call(mRpc.data,'label_updated')&&mRpc.data.label_updated!==null&&Number(mRpc.data.label_updated)===0);
-            const reason=isStaleZero?'stale':String((mRpc&&mRpc.data&&mRpc.data.reason)||'');
+            const rawReason=String((mRpc&&mRpc.data&&mRpc.data.reason)||'');
+            const isStaleZero=Boolean(mRpc&&!mRpc.error&&mRpc.data&&typeof mRpc.data==='object'&&mRpc.data.ok===true&&Object.prototype.hasOwnProperty.call(mRpc.data,'label_updated')&&mRpc.data.label_updated!==null&&Number(mRpc.data.label_updated)===0);
+            const reason=rawReason||(isStaleZero?'stale':'');
             if(reason==='not_found'||reason==='stale'){alert('이미 해제된 차단 항목입니다. 화면을 새로고침합니다.');render();return;}
             alert('메모 저장 실패: '+((mRpc&&mRpc.error&&mRpc.error.message)||reason||'원자 저장 응답 오류'));return;
           }
@@ -11108,10 +11109,11 @@ async function saveManualIpMemo(){
             alert('메모 저장 실패: 원자 저장 RPC(visitor_patch_ban_memo_atomic)를 사용할 수 없습니다.');return;
           }
           let mRpc=null;
-          try{mRpc=await sb.rpc('visitor_patch_ban_memo_atomic',{p_target_key:cleanIp,p_memo:memo,p_now_iso:nowIso});}catch(e){mRpc={data:null,error:{message:String((e&&e.message)||e)}};}
+          try{mRpc=await sb.rpc('visitor_patch_ban_memo_atomic',{p_target_key:cleanIp,p_memo:memo,p_now_iso:nowIso,p_require_label:true});}catch(e){mRpc={data:null,error:{message:String((e&&e.message)||e)}};}
           if(!mRpc||mRpc.error||!mRpc.data||typeof mRpc.data!=='object'||Array.isArray(mRpc.data)||mRpc.data.ok!==true||(Object.prototype.hasOwnProperty.call(mRpc.data,'label_updated')&&mRpc.data.label_updated!==null&&Number(mRpc.data.label_updated)===0)){
-            const isStaleZero=Boolean(mRpc&&!mRpc.error&&mRpc.data&&typeof mRpc.data==='object'&&Object.prototype.hasOwnProperty.call(mRpc.data,'label_updated')&&mRpc.data.label_updated!==null&&Number(mRpc.data.label_updated)===0);
-            const reason=isStaleZero?'stale':String((mRpc&&mRpc.data&&mRpc.data.reason)||'');
+            const rawReason=String((mRpc&&mRpc.data&&mRpc.data.reason)||'');
+            const isStaleZero=Boolean(mRpc&&!mRpc.error&&mRpc.data&&typeof mRpc.data==='object'&&mRpc.data.ok===true&&Object.prototype.hasOwnProperty.call(mRpc.data,'label_updated')&&mRpc.data.label_updated!==null&&Number(mRpc.data.label_updated)===0);
+            const reason=rawReason||(isStaleZero?'stale':'');
             if(reason==='not_found'||reason==='stale'){alert(TRAFFIC_STALE_MSG);render();return;}
             alert('메모 저장 실패: '+((mRpc&&mRpc.error&&mRpc.error.message)||reason||'원자 저장 응답 오류'));return;
           }
@@ -11165,10 +11167,11 @@ async function trafficMemoDbSaveInline(key,curLabel,btn){
     }
     const targetKey=isDerivedBan?keyTrim.toLowerCase():(trafficNormalizeIp(keyTrim.slice(3))||keyTrim.slice(3));
     let mRpc=null;
-    try{mRpc=await sb.rpc('visitor_patch_ban_memo_atomic',{p_target_key:targetKey,p_memo:nextMemo,p_now_iso:nowIso});}catch(e){mRpc={data:null,error:{message:String((e&&e.message)||e)}};}
+    try{mRpc=await sb.rpc('visitor_patch_ban_memo_atomic',{p_target_key:targetKey,p_memo:nextMemo,p_now_iso:nowIso,p_require_label:true});}catch(e){mRpc={data:null,error:{message:String((e&&e.message)||e)}};}
     if(!mRpc||mRpc.error||!mRpc.data||typeof mRpc.data!=='object'||Array.isArray(mRpc.data)||mRpc.data.ok!==true||(Object.prototype.hasOwnProperty.call(mRpc.data,'label_updated')&&mRpc.data.label_updated!==null&&Number(mRpc.data.label_updated)===0)){
-      const isStaleZero=Boolean(mRpc&&!mRpc.error&&mRpc.data&&typeof mRpc.data==='object'&&Object.prototype.hasOwnProperty.call(mRpc.data,'label_updated')&&mRpc.data.label_updated!==null&&Number(mRpc.data.label_updated)===0);
-      const reason=isStaleZero?'stale':String((mRpc&&mRpc.data&&mRpc.data.reason)||'');
+      const rawReason=String((mRpc&&mRpc.data&&mRpc.data.reason)||'');
+      const isStaleZero=Boolean(mRpc&&!mRpc.error&&mRpc.data&&typeof mRpc.data==='object'&&mRpc.data.ok===true&&Object.prototype.hasOwnProperty.call(mRpc.data,'label_updated')&&mRpc.data.label_updated!==null&&Number(mRpc.data.label_updated)===0);
+      const reason=rawReason||(isStaleZero?'stale':'');
       if(reason==='not_found'||reason==='stale'){alert(TRAFFIC_STALE_MSG);render();return;}
       alert('메모 저장 실패: '+((mRpc&&mRpc.error&&mRpc.error.message)||reason||'원자 저장 응답 오류'));return;
     }
