@@ -2847,28 +2847,31 @@ test('Gate2 [B3][B5] + Challenger1: 다른IP 미검증 visit_id 비병합 · str
       detail: { site: 'homepage', visit_id: sharedVid, event_id: 'e_b3_h1' },
     },
     {
-      event_type: 'revisit_marker', ad: 'homepage', ip: '198.51.100.1', created_at: '2026-12-26T10:00:01Z',
-      detail: { site: 'homepage', visit_id: sharedVid, event_id: 'e_b3_rm1', revisit: { status: 'missing', visit_id: sharedVid } },
-    },
-    {
       event_type: 'page_view', ad: 'homepage', ip: '203.0.113.2', created_at: '2026-12-26T10:01:00Z',
-      detail: { site: 'homepage', visit_id: sharedVid, event_id: 'e_b3_h2', revisit: { status: 'missing', visit_id: sharedVid } },
+      detail: { site: 'homepage', visit_id: sharedVid, event_id: 'e_b3_h2' },
     },
   ]);
   assert.equal(builtB3.personas.length, 2);
 
-  // revisit.visit_id만 있고 revisit.status==='missing'이면 toSig에서 visit_id 무시 (같은 IP여도 미연결)
-  const builtB3MissingOnly = ctx.trafficBuildUnifiedPersonas([
+  // [2차:B1] 실제 API 형식의 revisit_marker(top-level detail.visit_id + detail.revisit.status==='missing')도 비병합·visit_ids 제외
+  const builtB3MissingApi = ctx.trafficBuildUnifiedPersonas([
     {
       event_type: 'page_view', ad: 'homepage', ip: '198.51.100.1', created_at: '2026-12-26T10:00:00Z',
       detail: { site: 'homepage', visit_id: sharedVid, event_id: 'e_b3_m1' },
     },
     {
       event_type: 'revisit_marker', ad: 'homepage', ip: '198.51.100.1', created_at: '2026-12-26T10:00:01Z',
-      detail: { site: 'homepage', event_id: 'e_b3_m2', revisit: { status: 'missing', visit_id: sharedVid } },
+      detail: { site: 'homepage', visit_id: sharedVid, event_id: 'e_b3_m2', revisit: { status: 'missing', visit_id: sharedVid } },
+    },
+    {
+      event_type: 'revisit_marker', ad: 'homepage', ip: '203.0.113.2', created_at: '2026-12-26T10:00:02Z',
+      detail: { site: 'homepage', visit_id: sharedVid, event_id: 'e_b3_m3', revisit: { status: 'missing', visit_id: sharedVid } },
     },
   ]);
-  assert.equal(builtB3MissingOnly.personas.length, 2);
+  assert.equal(builtB3MissingApi.personas.length, 3);
+  const rmPersonas = builtB3MissingApi.personas.filter(p => p.events.some(e => e.event_type === 'revisit_marker'));
+  assert.equal(rmPersonas.length, 2);
+  rmPersonas.forEach(p => assert.deepEqual(p.visit_ids, []));
 
   // Challenger #1: /go/fb (site:'relay', origin_key:'landing', src:'fb') -> sites:['relay','homepage'], trail:'페북 → 홈'
   const ch1Built = ctx.trafficBuildUnifiedPersonas([
@@ -2989,4 +2992,78 @@ test('Gate2 [B3][B5] + Challenger1: 다른IP 미검증 visit_id 비병합 · str
   const compRes = await outerCtxB5.trafficResolveCompanionVid('203.0.113.90', {});
   assert.equal(compRes.status, 'ready');
   assert.equal(compRes.vid, 'v_real01');
+
+  // [2차:B3] get_longterm_scouts_v2 (sid/session_id 없음) & search_traffic_by_query (total_matches) 클라이언트 차단 검증
+  const escLine = html.match(/const esc=s=>[^\n]+/)[0];
+  const rtStart = html.indexOf("let TRAFFIC_DAYS=7,TRAFFIC_SITE='all'");
+  const rtEnd = html.indexOf('/* aicost-platform:test-start */');
+  const rtEls = new Map();
+  const mkRtEl = id => ({ id, value: '', textContent: '', innerHTML: '', style: {}, dataset: {}, setAttribute() {}, querySelectorAll() { return []; } });
+  ['trafficTablesWrap', 'trafficSearch', 'trafficSearchClear', 'trafficSearchMeta', 'trafficKpiRow', 'trafficHideClinicBtn', 'trafficSubTabs'].forEach(id => rtEls.set(id, mkRtEl(id)));
+  const rtCtxB3 = {
+    ME: { role: 'owner' },
+    SETTINGS: {},
+    document: { getElementById: id => rtEls.get(id) || null },
+    fetch: async () => ({ ok: false }),
+    sb: {
+      from: tbl => {
+        if (tbl === 'landing_events') {
+          return {
+            select: () => ({
+              gte: () => ({
+                order: () => ({
+                  limit: async () => ({
+                    data: [
+                      // 유효 방문
+                      { id: 1, ip: '203.0.113.50', country: 'KR', city: 'Asan', user_agent: 'Mozilla/5.0', ad: 'homepage', session_id: 's_real_50', visit_count: 1, event_type: 'page_view', detail: { site: 'homepage', device_fp: 'fp_real50' }, stay_sec: 30, human_active: true, created_at: '2026-12-26T10:00:00Z' },
+                      // 제외 대상 1: preview_only 전용 IP (203.0.113.210)
+                      { id: 2, ip: '203.0.113.210', country: 'KR', city: 'Seoul', user_agent: 'KakaoTalk/1.0', ad: 'relay', session_id: 's_prev_210', visit_count: 1, event_type: 'channel_preview', detail: { site: 'relay', kind: 'preview_only', preview_only: true, device_fp: 'fp_prev210' }, stay_sec: 0, human_active: false, created_at: '2026-12-26T10:01:00Z' },
+                      // 제외 대상 2: 유효 IP(203.0.113.50)와 섞인 합성 1건 (session_count 2 -> 1로 차감 후 드롭되어야 함)
+                      { id: 3, ip: '203.0.113.51', country: 'KR', city: 'Asan', user_agent: 'Mozilla/5.0', ad: 'homepage', session_id: 's_valid_mix', visit_count: 1, event_type: 'page_view', detail: { site: 'homepage', device_fp: 'fp_mix51' }, stay_sec: 20, human_active: true, created_at: '2026-12-26T10:02:00Z' },
+                      { id: 4, ip: '203.0.113.51', country: 'KR', city: 'Asan', user_agent: 'Mozilla/5.0', ad: 'relay', session_id: 'synth_rollout_mix', visit_count: 1, event_type: 'channel_visit', detail: { site: 'relay', synthetic_test: true, rollout_id: 'synth_rollout_mix', device_fp: 'fp_mix51' }, stay_sec: 0, human_active: false, created_at: '2026-12-26T10:03:00Z' },
+                    ],
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        return { select: () => ({ order: () => ({ range: async () => ({ data: [], error: null }) }) }) };
+      },
+      rpc: async (fn, args) => {
+        if (fn === 'get_longterm_scouts_v2') {
+          return {
+            data: [
+              // sid/session_id 없음 (실제 RPC 반환 형식)
+              { cluster_key: 'ip:203.0.113.50', device_fp: 'fp_real50', ips: ['203.0.113.50'], session_count: 3, distinct_weeks: 2, distinct_days: 2, first_seen: '2026-12-10T00:00:00Z', last_seen: '2026-12-26T10:00:00Z', sites: ['homepage'], top_paths: ['/price.php'], lead_cnt: 0, kakao_cnt: 0, price_views: 2 },
+              { cluster_key: 'ip:203.0.113.210', device_fp: 'fp_prev210', ips: ['203.0.113.210'], session_count: 2, distinct_weeks: 1, distinct_days: 1, first_seen: '2026-12-26T10:01:00Z', last_seen: '2026-12-26T10:01:00Z', sites: ['relay'], top_paths: [], lead_cnt: 0, kakao_cnt: 0, price_views: 0 },
+              { cluster_key: 'fp:fp_mix51', device_fp: 'fp_mix51', ips: ['203.0.113.51'], session_count: 2, distinct_weeks: 1, distinct_days: 2, first_seen: '2026-12-26T10:02:00Z', last_seen: '2026-12-26T10:03:00Z', sites: ['homepage'], top_paths: ['/'], lead_cnt: 0, kakao_cnt: 0, price_views: 0 },
+            ],
+            error: null,
+          };
+        }
+        if (fn === 'search_traffic_by_query') {
+          return {
+            data: [
+              { ip: '203.0.113.50', device_fp: 'fp_real50', site_ko: '공식 홈', last_seen: '2026-12-26T10:00:00Z', visit_count: 1, stay_sec: 30, clarity_ids: [], total_matches: 3 },
+              { ip: '203.0.113.210', device_fp: 'fp_prev210', site_ko: '중계링크', last_seen: '2026-12-26T10:01:00Z', visit_count: 1, stay_sec: 0, clarity_ids: [], total_matches: 3 },
+              { ip: '203.0.113.219', device_fp: 'fp_synth219', session_id: 'v6test_srv_219', site_ko: '중계링크', last_seen: '2026-12-26T10:04:00Z', visit_count: 1, stay_sec: 0, clarity_ids: [], total_matches: 3 },
+            ],
+            error: null,
+          };
+        }
+        return { data: [], error: null };
+      },
+    },
+  };
+  vm.createContext(rtCtxB3);
+  vm.runInContext(`${escLine}\n${html.slice(rtStart, rtEnd)}`, rtCtxB3);
+  rtCtxB3.TRAFFIC_QUERY = '203.0.113';
+  await rtCtxB3.renderTraffic({ innerHTML: '' });
+  await rtCtxB3.runTrafficServerSearch();
+  const srvHtml = rtEls.get('trafficTablesWrap').innerHTML;
+  assert.match(srvHtml, /203\.0\.113\.50/);
+  assert.doesNotMatch(srvHtml, /203\.0\.113\.210|203\.0\.113\.219|fp_mix51/);
+  assert.match(srvHtml, /일치 1건/);
 });

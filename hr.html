@@ -7537,7 +7537,35 @@ async function renderTraffic(m){
     auto_ban_exempt:{text:'↩️ 환자 복구(자동차단 제외)',color:'var(--ok)'}
   };
 
-  const allRows=(evRes.data||[]).filter(r=>r&&r.event_type!=='cors_check'&&!trafficIsExcludedLandingEvent(r)).map(r=>Object.assign({},r,{ip:trafficCanonIp(r.ip)}));
+  const rawEvRows=Array.isArray(evRes.data)?evRes.data:[];
+  const exclEvRows=rawEvRows.filter(r=>r&&(trafficIsExcludedLandingEvent(r)||r.event_type==='channel_preview'));
+  const validIpSet=new Set(),validFpSet=new Set();
+  const exclAllIps=new Set(),exclAllFps=new Set();
+  const exclSessByIp=new Map(),exclSessByFp=new Map();
+  exclEvRows.forEach(r=>{
+    const ip=trafficCanonIp(r.ip);
+    const d=(r.detail&&typeof r.detail==='object')?r.detail:{};
+    const fp=(d.device_fp&&d.device_fp!=='fp_unknown')?String(d.device_fp).trim():'';
+    const sid=String(r.session_id||('row_'+(r.id||''))).trim();
+    if(ip&&ip!=='-'&&ip!=='unknown'){
+      exclAllIps.add(ip);
+      if(sid){if(!exclSessByIp.has(ip))exclSessByIp.set(ip,new Set());exclSessByIp.get(ip).add(sid);}
+    }
+    if(fp){
+      exclAllFps.add(fp);
+      if(sid){if(!exclSessByFp.has(fp))exclSessByFp.set(fp,new Set());exclSessByFp.get(fp).add(sid);}
+    }
+  });
+  const allRows=rawEvRows.filter(r=>r&&r.event_type!=='cors_check'&&!trafficIsExcludedLandingEvent(r)).map(r=>{
+    const row=Object.assign({},r,{ip:trafficCanonIp(r.ip)});
+    if(row.ip&&row.ip!=='-'&&row.ip!=='unknown')validIpSet.add(row.ip);
+    const d=(row.detail&&typeof row.detail==='object')?row.detail:{};
+    const fp=(d.device_fp&&d.device_fp!=='fp_unknown')?String(d.device_fp).trim():'';
+    if(fp)validFpSet.add(fp);
+    return row;
+  });
+  const exclOnlyIps=new Set(Array.from(exclAllIps).filter(ip=>!validIpSet.has(ip)));
+  const exclOnlyFps=new Set(Array.from(exclAllFps).filter(fp=>!validFpSet.has(fp)));
   const ipLocMap=trafficBuildIpLocMap(allRows);
   const ipDaysMap=new Map();
   allRows.forEach(r=>{const ip=r.ip&&r.ip!=='-'&&r.ip!=='unknown'?String(r.ip).trim():'';const d=String(r.created_at||'').slice(0,10);if(ip&&d){if(!ipDaysMap.has(ip))ipDaysMap.set(ip,new Set());ipDaysMap.get(ip).add(d);}});
@@ -7947,7 +7975,36 @@ async function renderTraffic(m){
     return `평균 ${n.toFixed(1)}시간 간격`;
   };
   const isSynthRowSid=r=>Boolean(r&&((typeof r.sid==='string'&&TRAFFIC_SYNTH_ROLLOUT_RE.test(r.sid.trim()))||(typeof r.session_id==='string'&&TRAFFIC_SYNTH_ROLLOUT_RE.test(r.session_id.trim()))));
-  const ltAll=((ltRes&&!ltRes.error&&Array.isArray(ltRes.data))?ltRes.data:[]).filter(r=>!isSynthRowSid(r));
+  const ltAll=((ltRes&&!ltRes.error&&Array.isArray(ltRes.data))?ltRes.data:[]).reduce((acc,r)=>{
+    if(!r||isSynthRowSid(r))return acc;
+    const rawIps=Array.isArray(r.ips)?r.ips.map(x=>trafficCanonIp(x)).filter(Boolean):[];
+    const fp=(r.device_fp&&r.device_fp!=='fp_unknown')?String(r.device_fp).trim():'';
+    const hasValidIp=rawIps.some(ip=>validIpSet.has(ip));
+    const hasValidFp=Boolean(fp&&validFpSet.has(fp));
+    const hasExclIp=rawIps.some(ip=>exclAllIps.has(ip));
+    const hasExclFp=Boolean(fp&&exclAllFps.has(fp));
+    const allIpsExclOnly=rawIps.length>0&&rawIps.every(ip=>exclOnlyIps.has(ip));
+    const fpExclOnly=Boolean(fp&&exclOnlyFps.has(fp));
+    if((hasExclIp||hasExclFp)&&!hasValidIp&&!hasValidFp&&(allIpsExclOnly||!rawIps.length)&&(fpExclOnly||!fp))return acc;
+    const cleanIps=rawIps.filter(ip=>!exclOnlyIps.has(ip));
+    if(rawIps.length>0&&!cleanIps.length)return acc;
+    const exclSids=new Set();
+    if(fp&&exclSessByFp.has(fp))exclSessByFp.get(fp).forEach(s=>exclSids.add(s));
+    rawIps.forEach(ip=>{if(exclSessByIp.has(ip))exclSessByIp.get(ip).forEach(s=>exclSids.add(s));});
+    let adjSessCount=Number(r.session_count||0);
+    if(exclSids.size>0){
+      adjSessCount=Math.max(0,adjSessCount-exclSids.size);
+      if(adjSessCount<2&&!r.label)return acc;
+    }
+    const dbMap=(r.clarity_ip_map&&typeof r.clarity_ip_map==='object')?r.clarity_ip_map:{};
+    const cleanMap=Object.create(null);
+    Object.keys(dbMap).forEach(k=>{
+      const arr=(Array.isArray(dbMap[k])?dbMap[k]:[]).filter(ip=>!exclOnlyIps.has(trafficCanonIp(ip)));
+      if(arr.length)cleanMap[k]=arr;
+    });
+    acc.push(Object.assign({},r,{ips:cleanIps,session_count:adjSessCount,clarity_ip_map:cleanMap}));
+    return acc;
+  },[]);
   const ltRowsData=ltAll.map(r=>{
     const ips=Array.from(new Set((Array.isArray(r.ips)?r.ips:[]).map(x=>trafficCanonIp(x)).filter(Boolean)));
     const dbMap=(r.clarity_ip_map&&typeof r.clarity_ip_map==='object')?r.clarity_ip_map:{};
@@ -8097,12 +8154,26 @@ async function renderTraffic(m){
     const nq=normalizeTrafficQuery(TRAFFIC_QUERY);
     const exactNorm=trafficNormalizeIp(nq);
     const sres=(TRAFFIC_SERVER_RES&&TRAFFIC_SERVER_RES.q===String(TRAFFIC_QUERY||'').trim())?TRAFFIC_SERVER_RES:null;
-    const serverRowsRaw=(sres&&!sres.loading&&!sres.error)?sres.rows.filter(x=>!isSynthRowSid(x)).map(x=>Object.assign({},x,{ip:trafficCanonIp(x.ip),clarity_ids:Array.from(new Set((Array.isArray(x.clarity_ids)?x.clarity_ids:[]).map(c=>trafficNormalizeClarityId(c)).filter(Boolean)))})):[];
+    const rawServerArr=(sres&&!sres.loading&&!sres.error&&Array.isArray(sres.rows))?sres.rows:[];
+    const isExcludedServerRow=x=>{
+      if(!x||isSynthRowSid(x))return true;
+      const sip=trafficCanonIp(x.ip);
+      const sfp=(x.device_fp&&x.device_fp!=='fp_unknown')?String(x.device_fp).trim():'';
+      const ipExcl=Boolean(sip&&exclOnlyIps.has(sip));
+      const fpExcl=Boolean(sfp&&exclOnlyFps.has(sfp));
+      if(ipExcl&&(!sfp||fpExcl||!validFpSet.has(sfp)))return true;
+      if(fpExcl&&(!sip||ipExcl||!validIpSet.has(sip)))return true;
+      return false;
+    };
+    const serverRowsFiltered0=rawServerArr.filter(x=>!isExcludedServerRow(x));
+    const serverRemovedSynthCnt=rawServerArr.length-serverRowsFiltered0.length;
+    const serverRowsRaw=serverRowsFiltered0.map(x=>Object.assign({},x,{ip:trafficCanonIp(x.ip),clarity_ids:Array.from(new Set((Array.isArray(x.clarity_ids)?x.clarity_ids:[]).map(c=>trafficNormalizeClarityId(c)).filter(Boolean)))}));
     /* 서버 검색에서 공유 기기로 판정된 기기 흔적은 같은 화면의 모든 표(의심·장기·최근·서버)와 상단 숫자가 같은 기준으로 쓴다 */
     serverRowsRaw.forEach(x=>{if(x&&x.shared_fp===true&&x.device_fp)sharedFpSet.add(x.device_fp);});
     const serverRows0=TRAFFIC_HIDE_CLINIC?serverRowsRaw.filter(x=>!isClinicServerRow(x)):serverRowsRaw;
     const serverHiddenClinicCnt=serverRowsRaw.length-serverRows0.length;
-    const serverTotal=serverRowsRaw.length?Math.max(serverRowsRaw.length,Number(serverRowsRaw[0].total_matches)||0):0;
+    const rawServerTotal=rawServerArr.length?Math.max(rawServerArr.length,Number(rawServerArr[0].total_matches)||0):0;
+    const serverTotal=serverRowsRaw.length?Math.max(serverRowsRaw.length,rawServerTotal-serverRemovedSynthCnt):0;
     const watchlistNow=computeWatch();
     const sessionsNow=TRAFFIC_HIDE_CLINIC?allSessions.filter(s=>{const l=getLbl(s.ip,s.fp);return !(l&&l.label==='clinic_ignore');}):allSessions;
     const ltVisible=TRAFFIC_HIDE_CLINIC?ltRowsData.filter(r=>!isClinicLtRow(r)):ltRowsData;
@@ -8447,10 +8518,13 @@ function trafficCollectReviewEvidence(ev,target){
   const out=target||{visit_ids:[],channel_srcs:[],revisit_statuses:[],fp4_stricts:[],fp_hw_crosses:[],v4_lie_flags:[],v6_consistency_checks:[],v6_synthetic_markers:[],review_only:true};
   const d=(ev&&ev.detail&&typeof ev.detail==='object')?ev.detail:{};
   const addUniq=(arr,val)=>{if(val&&!arr.includes(val))arr.push(val);};
-  const revObj=(d.revisit&&typeof d.revisit==='object')?d.revisit:null;
+  const revObj=(d.revisit&&typeof d.revisit==='object')?d.revisit:((d.v6_revisit&&typeof d.v6_revisit==='object')?d.v6_revisit:null);
   const revStatus=String((revObj&&revObj.status)||'').trim().toLowerCase();
   const revOk=Boolean(revObj&&revStatus&&revStatus!=='missing'&&revStatus!=='unavailable'&&revStatus!=='insufficient');
-  const rawV6=typeof d.visit_id==='string'?d.visit_id.trim().toLowerCase():(revOk&&typeof revObj.visit_id==='string'?revObj.visit_id.trim().toLowerCase():'');
+  const etLow=String((ev&&ev.event_type)||'').trim().toLowerCase();
+  const jxCheck=typeof d.jp_x==='string'?d.jp_x.split('.')[0].trim().toLowerCase():'';
+  const jxVerOk=Boolean(d.jp_x_verified===true&&/^x_[0-9a-f]{16}$/.test(jxCheck));
+  const rawV6=((etLow==='revisit_marker'||revObj)&&!revOk&&!jxVerOk)?'':(typeof d.visit_id==='string'?d.visit_id.trim().toLowerCase():(revOk&&typeof revObj.visit_id==='string'?revObj.visit_id.trim().toLowerCase():''));
   if(/^v6visit_[0-9a-f]{16}$/.test(rawV6))addUniq(out.visit_ids,rawV6);
   const jx=typeof d.jp_x==='string'?d.jp_x.split('.')[0].trim().toLowerCase():'';
   if(d.jp_x_verified===true&&/^x_[0-9a-f]{16}$/.test(jx))addUniq(out.visit_ids,'v6visit_'+jx.slice(2));
@@ -8536,10 +8610,11 @@ function trafficBuildUnifiedPersonas(events){
     const jx=typeof d.jp_x==='string'?d.jp_x.split('.')[0].trim().toLowerCase():'';
     const jxClean=/^x_[0-9a-f]{16}$/.test(jx)?jx:'';
     const jxVerified=d.jp_x_verified===true;
-    const revObj=(d.revisit&&typeof d.revisit==='object')?d.revisit:null;
+    const revObj=(d.revisit&&typeof d.revisit==='object')?d.revisit:((d.v6_revisit&&typeof d.v6_revisit==='object')?d.v6_revisit:null);
     const revStatus=String((revObj&&revObj.status)||'').trim().toLowerCase();
     const revOk=Boolean(revObj&&revStatus&&revStatus!=='missing'&&revStatus!=='unavailable'&&revStatus!=='insufficient');
-    const rawV6=typeof d.visit_id==='string'?d.visit_id.trim().toLowerCase():(revOk&&typeof revObj.visit_id==='string'?revObj.visit_id.trim().toLowerCase():'');
+    const etLow=String(ev.event_type||'').trim().toLowerCase();
+    const rawV6=((etLow==='revisit_marker'||revObj)&&!revOk&&!jxVerified)?'':(typeof d.visit_id==='string'?d.visit_id.trim().toLowerCase():(revOk&&typeof revObj.visit_id==='string'?revObj.visit_id.trim().toLowerCase():''));
     const visit_id=/^v6visit_[0-9a-f]{16}$/.test(rawV6)?rawV6:((jxVerified&&jxClean)?('v6visit_'+jxClean.slice(2)):'');
     const ua=String(ev.user_agent||'');
     const isMob=/Mobi|Android|iPhone/i.test(ua);
