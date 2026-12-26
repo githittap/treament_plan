@@ -7354,11 +7354,12 @@ async function editVisitorMemo(key,curLabel,curMemo){
       const mMemo=nextB.trim();
       let mRpc=null;
       try{mRpc=await sb.rpc('visitor_patch_ban_memo_atomic',{p_target_key:targetKey,p_memo:mMemo,p_now_iso:nowIsoM});}catch(e){mRpc={data:null,error:{message:errMsg(e)}};}
-      if(!mRpc||mRpc.error||!mRpc.data||typeof mRpc.data!=='object'||Array.isArray(mRpc.data)||mRpc.data.ok!==true){
-        const reason=String((mRpc&&mRpc.data&&mRpc.data.reason)||'');
-        if(reason==='not_found'||reason==='stale'){alert('이미 해제된 차단 항목입니다. 화면을 새로고침합니다.');render();return;}
-        alert('메모 저장 실패: '+((mRpc&&mRpc.error&&mRpc.error.message)||reason||'원자 저장 응답 오류'));return;
-      }
+          if(!mRpc||mRpc.error||!mRpc.data||typeof mRpc.data!=='object'||Array.isArray(mRpc.data)||mRpc.data.ok!==true||(Object.prototype.hasOwnProperty.call(mRpc.data,'label_updated')&&mRpc.data.label_updated!==null&&Number(mRpc.data.label_updated)===0)){
+            const isStaleZero=Boolean(mRpc&&!mRpc.error&&mRpc.data&&typeof mRpc.data==='object'&&Object.prototype.hasOwnProperty.call(mRpc.data,'label_updated')&&mRpc.data.label_updated!==null&&Number(mRpc.data.label_updated)===0);
+            const reason=isStaleZero?'stale':String((mRpc&&mRpc.data&&mRpc.data.reason)||'');
+            if(reason==='not_found'||reason==='stale'){alert('이미 해제된 차단 항목입니다. 화면을 새로고침합니다.');render();return;}
+            alert('메모 저장 실패: '+((mRpc&&mRpc.error&&mRpc.error.message)||reason||'원자 저장 응답 오류'));return;
+          }
       if(typeof SETTINGS==='object'&&SETTINGS&&SETTINGS['visitor_watch.ban_archive']){
         try{
           const parsed=JSON.parse(SETTINGS['visitor_watch.ban_archive']);
@@ -7532,17 +7533,23 @@ async function renderTraffic(m){
   };
   const normSite=r=>{
     const ad=String(r.ad||'').toLowerCase();
-    const dSite=String((r.detail&&r.detail.site)||'').toLowerCase();
-    if(ad==='homepage'||dSite==='homepage')return isRuHomeRow(r)?'homepage_ru':'homepage';
+    const d=r.detail||{};
+    const dOrigin=String(d.origin_key||'').toLowerCase();
+    const dSite=String(d.site||'').toLowerCase();
+    if(dOrigin==='tistory'||dSite==='tistory'||ad==='tistory')return 'tistory';
+    if(dOrigin==='bio'||dSite==='bio'||ad==='bio')return 'bio';
+    if(dOrigin==='relay'||dSite==='relay'||ad==='relay')return 'relay';
+    if(ad==='homepage'||dSite==='homepage'||dOrigin==='homepage')return isRuHomeRow(r)?'homepage_ru':'homepage';
     if(ad==='ortho')return 'ortho';
     return 'implant';
   };
-  const siteName=s=>s==='homepage_ru'?'러시아 홈':s==='homepage'?'공식 홈':s==='ortho'?'교정 광고':'임플란트 광고';
+  const siteName=s=>s==='homepage_ru'?'러시아 홈':s==='homepage'?'공식 홈':s==='tistory'?'티스토리':s==='bio'?'바이오허브':s==='relay'?'중계링크':s==='ortho'?'교정 광고':'임플란트 광고';
   const filtered=TRAFFIC_SITE==='all'?allRows:allRows.filter(r=>normSite(r)===TRAFFIC_SITE);
 
   const sessMap=new Map(),logicalMap=new Map();
   const mkSess=(sid,r,det,ipv,fpv)=>({
-    sid, site:normSite(r), ip:ipv, city:r.city||'', country:r.country||'',
+    sid, site:normSite(r), src:(typeof trafficNormalizeSrc==='function'?trafficNormalizeSrc(det.src||r.utm_source||'direct'):String(det.src||r.utm_source||'direct').toLowerCase()),
+    ip:ipv, city:r.city||'', country:r.country||'',
     fp:fpv, vid:det.vid||'', clarityIds:new Set(),
     visitCount:r.visit_count||1, maxStay:0, maxDepth:0, human:false,
     kakao:false, telegram:false, phone:false, ruBrowser:null, lead:false, formStep:'', suspectBounce:false, priceView:false, isPaid:false,
@@ -7682,7 +7689,7 @@ async function renderTraffic(m){
     const kakaoCnt=logicalSessions.filter(s=>s.kakao||s.telegram).length;
     const leadCnt=logicalSessions.filter(s=>s.lead).length;
     const clinicHiddenCnt=logicalAll.length-logicalSessions.length;
-    const chRows=['implant','ortho','homepage','homepage_ru'].map(k=>{
+    const chRows=['implant','ortho','homepage','homepage_ru','tistory','bio','relay'].map(k=>{
       const list=logicalSessions.filter(s=>s.site===k);
       const n=list.length;
       const avg=n?Math.round(list.reduce((a,s)=>a+s.maxStay,0)/n):0;
@@ -7802,7 +7809,7 @@ async function renderTraffic(m){
     const banFp='';
     return `<tr>
       <td style="white-space:nowrap">${fmtTime(s.lastAt)}</td>
-      <td style="white-space:nowrap">${siteName(s.site)}</td>
+      <td style="white-space:nowrap">${typeof trafficChannelBadgeHtml==='function'?trafficChannelBadgeHtml(s.site,s.src):esc(siteName(s.site))}</td>
       <td style="font-family:monospace;font-size:12px">${esc(s.ip)}${loc?` <span class="sub">(${esc(loc)})</span>`:''}${s.fp?`<div class="sub">${esc(s.fp.slice(0,11))}${sharedS?SHARED_BADGE:''}</div>`:''}${lbl&&lbl.memo?`<div class="sub" style="color:#ffd666;font-family:inherit">📝 ${esc(lbl.memo)}</div>`:''}${clarityHtml}</td>
       <td>${s.visitCount}회</td>
       <td>${s.maxStay}초</td>
@@ -8027,10 +8034,13 @@ async function renderTraffic(m){
       </span>
       <span class="tr-btn-group">
         <button class="mini ${TRAFFIC_SITE==='all'?'stamp':''}" onclick="setTrafficSite('all')">전체</button>
-        <button class="mini ${TRAFFIC_SITE==='implant'?'stamp':''}" onclick="setTrafficSite('implant')">임플란트 광고</button>
-        <button class="mini ${TRAFFIC_SITE==='ortho'?'stamp':''}" onclick="setTrafficSite('ortho')">교정 광고</button>
-        <button class="mini ${TRAFFIC_SITE==='homepage'?'stamp':''}" onclick="setTrafficSite('homepage')">공식 홈</button>
+        <button class="mini ${TRAFFIC_SITE==='implant'?'stamp':''}" onclick="setTrafficSite('implant')">🎯 임플란트</button>
+        <button class="mini ${TRAFFIC_SITE==='ortho'?'stamp':''}" onclick="setTrafficSite('ortho')">🎯 교정</button>
+        <button class="mini ${TRAFFIC_SITE==='homepage'?'stamp':''}" onclick="setTrafficSite('homepage')">🌐 홈</button>
         <button class="mini ${TRAFFIC_SITE==='homepage_ru'?'stamp':''}" onclick="setTrafficSite('homepage_ru')">🇷🇺 러시아 홈</button>
+        <button class="mini ${TRAFFIC_SITE==='tistory'?'stamp':''}" onclick="setTrafficSite('tistory')">📝 티스토리</button>
+        <button class="mini ${TRAFFIC_SITE==='bio'?'stamp':''}" onclick="setTrafficSite('bio')">🔗 바이오</button>
+        <button class="mini ${TRAFFIC_SITE==='relay'?'stamp':''}" onclick="setTrafficSite('relay')">↪️ 중계</button>
       </span>
     </div>
     <div class="rowflex" style="align-items:center;flex-wrap:wrap;gap:6px;margin-bottom:14px">
@@ -8239,6 +8249,8 @@ async function renderTraffic(m){
     <h2>채널별 요약</h2>
     <div class="tblwrap"><table><thead><tr><th>구분</th><th>방문</th><th>평균 체류</th><th>카톡·텔레그램</th><th>상담·전화</th><th>단기이탈</th></tr></thead><tbody>${K.chRows}</tbody></table></div>
   </div>
+  ${typeof trafficPersonaCardHtml==='function'?trafficPersonaCardHtml(allRows):''}
+  ${typeof trafficTrackerHealthCardHtml==='function'?trafficTrackerHealthCardHtml({settings:SETTINGS,rows:allRows,isOwner}):''}
   <div class="card" data-tr-sec="cal">
     <h2>최근 방문자 IP·행동 기록 <span class="sub">(${nq?`${sessFiltered.length}건 일치 · `:''}최신 50건)</span></h2>
     ${recentRows
@@ -8308,6 +8320,179 @@ async function saveAicostSettings(){
 }
 /* aicost-platform:test-end */
 /* jev-visitor-watch:test-start */
+/* A308 전채널 통합 배지 · 매칭 점수 · 통합 타임라인 · 이동 꼬리표 · 신규 추적기 3항목 자동 점검 */
+const TRAFFIC_REGISTERED_CHANNELS=['homepage','homepage_ru','tistory','implant','ortho','bio','relay'];
+const TRAFFIC_SITE_META=Object.assign(Object.create(null),{
+  homepage:{badge:'🌐 홈',label:'공식 홈',cls:'b ok'},
+  homepage_ru:{badge:'🇷🇺 러시아 홈',label:'러시아 홈',cls:'b mid'},
+  tistory:{badge:'📝 티스토리',label:'티스토리',cls:'b wait'},
+  landing:{badge:'🎯 랜딩',label:'상담 랜딩',cls:'b ok'},
+  implant:{badge:'🎯 랜딩(임플)',label:'임플란트 광고',cls:'b ok'},
+  ortho:{badge:'🎯 랜딩(교정)',label:'교정 광고',cls:'b ok'},
+  bio:{badge:'🔗 바이오',label:'바이오허브',cls:'b mid'},
+  relay:{badge:'↪️ 중계',label:'중계링크',cls:'b mid'}
+});
+const TRAFFIC_SRC_META=Object.assign(Object.create(null),{
+  nblog:'네이버 블로그',ig:'인스타',fb:'페북',yt:'유튜브',x:'X',
+  kakao:'카카오',daangn:'당근',gbp:'구글비즈니스',place:'플레이스',nbook:'네이버예약',direct:'직접'
+});
+function trafficNormalizeSrc(raw){
+  const s=String(raw||'').trim().toLowerCase();
+  if(s==='naver_blog'||s==='nblog')return 'nblog';
+  if(s==='nplace'||s==='place')return 'place';
+  if(s==='instagram'||s==='ig')return 'ig';
+  if(s==='facebook'||s==='fb')return 'fb';
+  if(s==='youtube'||s==='yt')return 'yt';
+  if(s==='twitter'||s==='x')return 'x';
+  if(s==='google_ads'||s==='google')return 'gbp';
+  return Object.prototype.hasOwnProperty.call(TRAFFIC_SRC_META,s)?s:'direct';
+}
+function trafficChannelBadgeHtml(site,src){
+  const sk=String(site||'homepage').toLowerCase();
+  const sm=TRAFFIC_SITE_META[sk]||TRAFFIC_SITE_META.homepage;
+  const nk=trafficNormalizeSrc(src||'direct');
+  const srcLabel=(nk&&nk!=='direct'&&TRAFFIC_SRC_META[nk])?TRAFFIC_SRC_META[nk]:'';
+  return `<span class="${esc(sm.cls)}">${esc(sm.badge)}</span>`+(srcLabel?` <span class="sub" style="font-size:11px">← ${esc(srcLabel)}</span>`:'');
+}
+function trafficFormatTrail(steps){
+  const out=[];
+  (Array.isArray(steps)?steps:[]).forEach(s=>{
+    const lbl=String(s||'').trim();
+    if(lbl&&out[out.length-1]!==lbl)out.push(lbl);
+  });
+  return out.join(' → ');
+}
+function trafficStepKo(ev){
+  const d=(ev&&ev.detail)||{};
+  const src=trafficNormalizeSrc(d.src||ev.utm_source||'direct');
+  const site=String(d.origin_key||d.site||ev.ad||'').toLowerCase();
+  if(site==='relay'&&src!=='direct'&&TRAFFIC_SRC_META[src])return TRAFFIC_SRC_META[src];
+  if(site==='bio')return '바이오';
+  if(site==='tistory')return '티스토리';
+  if(site==='homepage')return '홈';
+  if(site==='ortho'||site==='implant'||site==='landing')return '랜딩';
+  return (src!=='direct'&&TRAFFIC_SRC_META[src])?TRAFFIC_SRC_META[src]:'기타';
+}
+function trafficScoreLinkPair(a,b){
+  if(!a||!b)return {score:0,grade:'separate',autoBanAllowed:false,reasons:[]};
+  let score=0;const reasons=[];
+  if(a.jp_x&&b.jp_x&&a.jp_x===b.jp_x){score+=65;reasons.push('jp_x 일치(+65)');}
+  if(a.vid&&b.vid&&a.vid===b.vid){score+=40;reasons.push('vid 일치(+40)');}
+  if(a.fp3&&b.fp3&&a.fp3===b.fp3&&!a.sharedFp3&&!b.sharedFp3){score+=25;reasons.push('fp3 일치(+25)');}
+  if(a.fp2&&b.fp2&&a.fp2===b.fp2&&!a.sharedFp2&&!b.sharedFp2){score+=15;reasons.push('fp2 일치(+15)');}
+  if(a.edge_sig&&b.edge_sig&&a.edge_sig===b.edge_sig){score+=15;reasons.push('edge_sig 일치(+15)');}
+  const ta=Date.parse(a.ts||''),tb=Date.parse(b.ts||'');
+  const within24h=Number.isFinite(ta)&&Number.isFinite(tb)&&Math.abs(ta-tb)<=86400000;
+  if(a.ip&&b.ip&&a.ip===b.ip&&a.ip!=='-'&&a.ip!=='unknown'&&within24h){score+=15;reasons.push('동일 IP 24h(+15)');}
+  if(a.cgnat||b.cgnat){score-=20;reasons.push('공용망(CGNAT) 감점(-20)');}
+  if(a.tz&&b.tz&&a.tz!==b.tz){score-=30;reasons.push('시간대/환경 불일치(-30)');}
+  score=Math.max(0,Math.min(100,score));
+  const grade=score>=85?'confirmed':score>=60?'likely':score>=35?'candidate':'separate';
+  // D-19/D-20: fp2/fp3/jp_x 단독 일치로는 절대 자동 차단하지 않음
+  return {score,grade,autoBanAllowed:false,reasons};
+}
+function trafficBuildUnifiedPersonas(events){
+  const seenEid=new Set();
+  let dedupedCount=0;
+  const clean=[];
+  (Array.isArray(events)?events:[]).forEach(ev=>{
+    if(!ev||typeof ev!=='object')return;
+    const et=String(ev.event_type||'');
+    if(et==='channel_preview'||et==='banned_blocked'||et==='cors_check')return;
+    const d=(ev.detail&&typeof ev.detail==='object')?ev.detail:{};
+    const eid=typeof d.event_id==='string'?d.event_id.trim():'';
+    if(eid){if(seenEid.has(eid)){dedupedCount++;return;}seenEid.add(eid);}
+    clean.push(ev);
+  });
+  clean.sort((a,b)=>String(a.created_at||'').localeCompare(String(b.created_at||'')));
+  const personas=[];
+  const toSig=ev=>{
+    const d=ev.detail||{};
+    const jx=typeof d.jp_x==='string'?d.jp_x.split('.')[0].trim().toLowerCase():'';
+    const ua=String(ev.user_agent||'');
+    const isMob=/Mobi|Android|iPhone/i.test(ua);
+    return {
+      ip:String(ev.ip||'').trim(),
+      jp_x:/^x_[0-9a-f]{16}$/.test(jx)?jx:'',
+      vid:typeof d.vid==='string'?d.vid.trim().toLowerCase():'',
+      fp2:typeof d.device_fp_v2==='string'&&/^fp2_/i.test(d.device_fp_v2)?d.device_fp_v2.trim().toLowerCase():'',
+      fp3:typeof d.device_fp_v3==='string'&&/^fp3_/i.test(d.device_fp_v3)?d.device_fp_v3.trim().toLowerCase():'',
+      edge_sig:typeof d.edge_sig==='string'?d.edge_sig.trim().toLowerCase():'',
+      tz:typeof d.tz==='string'?d.tz.trim():'',
+      cgnat:isMob,
+      ts:String(ev.created_at||'')
+    };
+  };
+  clean.forEach(ev=>{
+    const sig=toSig(ev);
+    let bestIdx=-1,bestScore=0;
+    for(let i=personas.length-1;i>=Math.max(0,personas.length-80);i--){
+      const p=personas[i];
+      const sc=trafficScoreLinkPair(p.anchor,sig);
+      if(sc.score>=60&&sc.score>bestScore){bestScore=sc.score;bestIdx=i;}
+    }
+    const step=trafficStepKo(ev);
+    const site=String((ev.detail&&(ev.detail.origin_key||ev.detail.site))||ev.ad||'homepage').toLowerCase();
+    const src=trafficNormalizeSrc((ev.detail&&ev.detail.src)||ev.utm_source||'direct');
+    if(bestIdx>=0){
+      const p=personas[bestIdx];
+      p.events.push(ev);
+      p.steps.push(step);
+      p.sites.add(site);
+      if(src&&src!=='direct')p.srcs.add(src);
+      if(sig.ip)p.ips.add(sig.ip);
+      if(!p.anchor.jp_x&&sig.jp_x)p.anchor.jp_x=sig.jp_x;
+      if(!p.anchor.vid&&sig.vid)p.anchor.vid=sig.vid;
+      if(!p.anchor.fp2&&sig.fp2)p.anchor.fp2=sig.fp2;
+      if(!p.anchor.fp3&&sig.fp3)p.anchor.fp3=sig.fp3;
+      if(!p.anchor.edge_sig&&sig.edge_sig)p.anchor.edge_sig=sig.edge_sig;
+      p.anchor.ts=sig.ts;
+      p.maxScore=Math.max(p.maxScore,bestScore);
+      p.lastAt=ev.created_at||p.lastAt;
+    }else{
+      personas.push({
+        id:'P-'+(personas.length+1),
+        anchor:sig,
+        events:[ev],
+        steps:[step],
+        sites:new Set([site]),
+        srcs:src&&src!=='direct'?new Set([src]):new Set(),
+        ips:sig.ip?new Set([sig.ip]):new Set(),
+        maxScore:0,
+        lastAt:ev.created_at||''
+      });
+    }
+  });
+  personas.forEach(p=>{p.trail=trafficFormatTrail(p.steps);});
+  return {personas:personas.sort((a,b)=>String(b.lastAt||'').localeCompare(String(a.lastAt||''))),dedupedCount};
+}
+function trafficPersonaCardHtml(allRows){
+  const built=trafficBuildUnifiedPersonas(allRows);
+  const multi=built.personas.filter(p=>p.sites.size>=2||p.steps.length>=2).slice(0,25);
+  const rowsHtml=multi.map(p=>{
+    const badges=Array.from(p.sites).map(s=>trafficChannelBadgeHtml(s,'')).join(' ');
+    const ipTxt=Array.from(p.ips).slice(0,2).map(esc).join(', ')+(p.ips.size>2?` +${p.ips.size-2}`:'');
+    const scoreTxt=p.maxScore>=85?`확정 ${p.maxScore}점`:p.maxScore>=60?`유력 ${p.maxScore}점`:'단일/기본';
+    return `<tr><td style="white-space:nowrap"><b>${esc(p.id)}</b><br><span class="sub">${esc(scoreTxt)}</span></td><td>${badges}<div style="margin-top:3px;font-size:12px;color:#5eead4">${esc(p.trail||'-')}</div></td><td style="font-family:monospace;font-size:12px">${ipTxt||'-'}</td><td>${p.events.length}건</td><td class="sub">${esc(String(p.lastAt||'').slice(5,16).replace('T',' '))}</td></tr>`;
+  }).join('');
+  return `<div class="card" data-tr-sec="cal"><h2 style="margin:0 0 6px">🧭 다채널 동일인 통합 타임라인 <span class="sub">(중복 event_id 제거 ${built.dedupedCount}건 · 자동 차단 없음/D-19)</span></h2><div class="hint" style="margin-bottom:8px">jp_x(+65)·vid(+40)·비공유 fp3(+25)·fp2(+15)·edge_sig(+15)·동일 IP 24h(+15) 점수(85 확정 / 60 유력)로 홈·티스토리·랜딩·바이오·중계 이동 동선을 한 줄 꼬리표로 묶습니다.</div>${rowsHtml?`<div class="tblwrap"><table><thead><tr><th>인물</th><th>채널 배지 · 이동 꼬리표</th><th>관측 IP</th><th>이벤트</th><th>최근 시각</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`:'<div class="empty">아직 2개 이상 채널·단계를 거친 통합 동선이 없습니다.</div>'}</div>`;
+}
+function trafficAuditChannelMappings(settings){
+  const missingBadges=TRAFFIC_REGISTERED_CHANNELS.filter(k=>!Object.prototype.hasOwnProperty.call(TRAFFIC_SITE_META,k));
+  const rawHealth=settings&&settings['visitor_watch.tracker_health'];
+  let snap=null;
+  if(rawHealth){try{snap=typeof rawHealth==='string'?JSON.parse(rawHealth):rawHealth;}catch(_){snap=null;}}
+  return {
+    cors:{status:snap&&snap.cors_ok===true?'ok':snap&&snap.cors_ok===false?'fail':'unverified',note:(snap&&snap.cors_note)||'서버 점검 스냅샷 대기(티스토리·홈·랜딩)'},
+    site:{status:snap&&snap.site_ok===true?'ok':snap&&snap.site_ok===false?'fail':'unverified',note:(snap&&snap.site_note)||'실유입 site=tistory/bio/relay 점검 대기'},
+    badge:{status:missingBadges.length===0?'ok':'fail',note:missingBadges.length===0?`등록 ${TRAFFIC_REGISTERED_CHANNELS.length}종 매핑 완료`:`누락: ${missingBadges.join(', ')}`}
+  };
+}
+function trafficTrackerHealthCardHtml(opts){
+  const a=trafficAuditChannelMappings(opts&&opts.settings);
+  const pill=st=>st==='ok'?'<span class="b ok">정상</span>':st==='fail'?'<span class="b no">누락/실패</span>':'<span class="b warn">미점검</span>';
+  return `<div class="card" data-tr-sec="cfg" id="trafficTrackerHealthCard"><h2 style="margin:0 0 8px">🩺 신규 추적기 3항목 자동 점검</h2><div class="tblwrap"><table><thead><tr><th>점검 항목</th><th>상태</th><th>세부 내용</th></tr></thead><tbody><tr><td>① ALLOWED_ORIGINS 허용</td><td>${pill(a.cors.status)}</td><td class="sub">${esc(a.cors.note)}</td></tr><tr><td>② site 출처 구분</td><td>${pill(a.site.status)}</td><td class="sub">${esc(a.site.note)}</td></tr><tr><td>③ 허브 배지·필터 매핑</td><td>${pill(a.badge.status)}</td><td class="sub">${esc(a.badge.note)}</td></tr></tbody></table></div></div>`;
+}
 const JEV_KO_CHANNEL={paid_search:'유료광고',organic:'자연검색',direct:'직접방문',referral:'외부경유'};
 const JEV_KO_DEVICE={mobile:'모바일',desktop:'PC',tablet:'태블릿'};
 const JEV_KO_ISP={kr_mobile_carrier:'국내 모바일망',kr_wired_broadband:'국내 유선망',kr_wired_or_other:'국내 인터넷',kr_mobile_unknown:'모바일 통신망',cloud_datacenter:'클라우드/서버',foreign_isp:'해외 통신망'};
@@ -10057,7 +10242,7 @@ async function trafficCalLoadAllVisitors(startDs,endDs){
     const rows=[];
     const pageSize=1000;
     for(let page=0;page<15;page++){
-      const {data,error}=await sb.from('landing_events').select('ip,country,city,user_agent,ad,event_type,detail,stay_sec,created_at').gte('created_at',startUtc).lt('created_at',endUtc).order('created_at',{ascending:false}).range(page*pageSize,(page+1)*pageSize-1);
+      const {data,error}=await sb.from('landing_events').select('ip,country,city,user_agent,ad,session_id,utm_source,utm_campaign,click_ids,event_type,detail,stay_sec,created_at').gte('created_at',startUtc).lt('created_at',endUtc).order('created_at',{ascending:false}).range(page*pageSize,(page+1)*pageSize-1);
       if(error)throw new Error(error.message||'조회 오류');
       if(!Array.isArray(data))break;
       rows.push(...data);
@@ -10695,6 +10880,7 @@ function trafficGuideSections(){
         {term:'📝 일반 메모 vs 🕵️ 감시 vs 🚫 영구차단',badge:'b mid',desc:'「일반 메모」=차단·텔레그램 알림·의심 목록 편입 없이 참고용으로만 보관(3번째 「📝 IP 메모 DB」 탭에서 모아 보기 가능). 나중에 차단하면 메모가 사유로 자동 이어집니다. 「감시」=재접속 시 텔레그램 알림.'},
         {term:'🔥 강력차단 (3중 차단)',badge:'b no',desc:'원장이 악성 방문자에 대해 IP + 브라우저 표식(vid) + 비공유 정밀 지문(fp2/fp3)을 단일 트랜잭션으로 동시 차단합니다. 공유 기기(shared_fp2/shared_fp3 · 유효 vid 3개↑/Clarity ID 3개↑)와 구형 fp 단독은 자동 제외되며, 악성 공간 Wi-Fi IP 차단은 유지됩니다. 인스타 프로필 링크 유입도 동일하게 차단되며, 원본 IP를 복구·해제하면 파생 vid·fp2·fp3도 함께 풀립니다.'},
         {term:'🎯 제외 잠재고객 (jp_blocked_visitor)',badge:'b wait',desc:'차단 감지(banned_blocked) 시 세션당 1회 Meta 픽셀(1721464786296473) 및 Google Tag(AW-17526619584 / GA4)에 민감정보·IP·경로 없이 전용 이벤트명만 발사해 유료광고 제외 타깃에 활용합니다.'},
+        {term:'↪️ /go 중계 · 🔗 /bio 바이오 · 📝 티스토리',badge:'b mid',desc:'스크립트를 못 심는 외부 채널 9곳은 lp.jung-plant.com/go/슬러그 또는 /bio 바이오허브를 거쳐 측정하고(미리보기 봇 제외), 단기 서명 토큰(jp_x)과 다중 신호 점수로 홈·티스토리·랜딩 이동 동선을 중복 없이 묶습니다.'},
         {term:'영구차단 적용 범위 (4중 차단)',badge:'b no',desc:'① 공식 홈페이지 서버(60초 내 403 차단) ② 상담랜딩(즉시 차단) ③ 네이버 검색광고 6계정(10분 내 제외 · 단 네이버는 IPv6 미지원) ④ 구글 광고(10분 내 제외 · IPv4/IPv6 모두 지원). 자연검색·지도·블로그·인스타는 플랫폼 특성상 광고 제외 불가(클릭해 들어오면 ①에서 403 차단).'},
         {term:'🔍 상세 ↗ (새 탭) · 달력 기간 vs 최근 접속',badge:'b mid',desc:'달력에서 「상세 ↗」를 누르면 원래 달력 창은 그대로 두고 새 탭에서 해당 날짜·IP 의심 상세 화면이 바로 열립니다. 선택한 달력 기간보다 「최근 접속」이 더 나중일 때는, 기간 안에 방문 기록이 있어 잡혔고 최근 접속은 그 기기의 가장 최신 방문 시각을 보여 주기 때문입니다.'}
       ]
@@ -10923,8 +11109,9 @@ async function saveManualIpMemo(){
           }
           let mRpc=null;
           try{mRpc=await sb.rpc('visitor_patch_ban_memo_atomic',{p_target_key:cleanIp,p_memo:memo,p_now_iso:nowIso});}catch(e){mRpc={data:null,error:{message:String((e&&e.message)||e)}};}
-          if(!mRpc||mRpc.error||!mRpc.data||typeof mRpc.data!=='object'||Array.isArray(mRpc.data)||mRpc.data.ok!==true){
-            const reason=String((mRpc&&mRpc.data&&mRpc.data.reason)||'');
+          if(!mRpc||mRpc.error||!mRpc.data||typeof mRpc.data!=='object'||Array.isArray(mRpc.data)||mRpc.data.ok!==true||(Object.prototype.hasOwnProperty.call(mRpc.data,'label_updated')&&mRpc.data.label_updated!==null&&Number(mRpc.data.label_updated)===0)){
+            const isStaleZero=Boolean(mRpc&&!mRpc.error&&mRpc.data&&typeof mRpc.data==='object'&&Object.prototype.hasOwnProperty.call(mRpc.data,'label_updated')&&mRpc.data.label_updated!==null&&Number(mRpc.data.label_updated)===0);
+            const reason=isStaleZero?'stale':String((mRpc&&mRpc.data&&mRpc.data.reason)||'');
             if(reason==='not_found'||reason==='stale'){alert(TRAFFIC_STALE_MSG);render();return;}
             alert('메모 저장 실패: '+((mRpc&&mRpc.error&&mRpc.error.message)||reason||'원자 저장 응답 오류'));return;
           }
@@ -10979,8 +11166,9 @@ async function trafficMemoDbSaveInline(key,curLabel,btn){
     const targetKey=isDerivedBan?keyTrim.toLowerCase():(trafficNormalizeIp(keyTrim.slice(3))||keyTrim.slice(3));
     let mRpc=null;
     try{mRpc=await sb.rpc('visitor_patch_ban_memo_atomic',{p_target_key:targetKey,p_memo:nextMemo,p_now_iso:nowIso});}catch(e){mRpc={data:null,error:{message:String((e&&e.message)||e)}};}
-    if(!mRpc||mRpc.error||!mRpc.data||typeof mRpc.data!=='object'||Array.isArray(mRpc.data)||mRpc.data.ok!==true){
-      const reason=String((mRpc&&mRpc.data&&mRpc.data.reason)||'');
+    if(!mRpc||mRpc.error||!mRpc.data||typeof mRpc.data!=='object'||Array.isArray(mRpc.data)||mRpc.data.ok!==true||(Object.prototype.hasOwnProperty.call(mRpc.data,'label_updated')&&mRpc.data.label_updated!==null&&Number(mRpc.data.label_updated)===0)){
+      const isStaleZero=Boolean(mRpc&&!mRpc.error&&mRpc.data&&typeof mRpc.data==='object'&&Object.prototype.hasOwnProperty.call(mRpc.data,'label_updated')&&mRpc.data.label_updated!==null&&Number(mRpc.data.label_updated)===0);
+      const reason=isStaleZero?'stale':String((mRpc&&mRpc.data&&mRpc.data.reason)||'');
       if(reason==='not_found'||reason==='stale'){alert(TRAFFIC_STALE_MSG);render();return;}
       alert('메모 저장 실패: '+((mRpc&&mRpc.error&&mRpc.error.message)||reason||'원자 저장 응답 오류'));return;
     }

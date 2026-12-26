@@ -2263,3 +2263,68 @@ test('추가 승인 C: 기존 banned IP 행 강력차단 격상 버튼 렌더·�
   assert.equal(upgRpc.length, 1);
   assert.equal(upgRpc[0].args.p_expected_ip_label, 'banned');
 });
+
+test('P2 #1: trafficMemoDbSaveInline는 label_updated===0이면 가짜 저장됨 대신 stale 처리한다', async () => {
+  const alerts = [];
+  let rendered = 0;
+  const settingsObj = { 'visitor_watch.ban_archive': JSON.stringify({ items: [{ ip: '203.0.113.55', key: 'ip:203.0.113.55', status: 'banned', memo: '이전' }] }) };
+  const btn = { textContent: '저장' };
+  const ctx = makeSandbox({
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '다른 탭에서 상태가 변경됨',
+    TRAFFIC_LABEL_ROWS: [{ key: 'ip:203.0.113.55', label: 'banned', memo: '이전' }],
+    TRAFFIC_LABEL_MAP: new Map([['ip:203.0.113.55', { key: 'ip:203.0.113.55', label: 'banned', memo: '이전' }]]),
+    SETTINGS: settingsObj,
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    alert: m => alerts.push(String(m)),
+    render: async () => { rendered++; },
+    setTimeout: () => 1,
+    sb: { rpc: async () => ({ data: { ok: true, patched: 1, label_updated: 0, memo: '새메모' }, error: null }) },
+  });
+  await ctx.trafficMemoDbSaveInline('ip:203.0.113.55', 'banned', { closest: () => ({ querySelector: () => ({ value: '새메모' }) }), textContent: btn.textContent, set textContent(v) { btn.textContent = v; }, get textContent() { return btn.textContent; } });
+  assert.equal(alerts[0], '다른 탭에서 상태가 변경됨');
+  assert.equal(rendered, 1);
+  assert.equal(btn.textContent, '저장');
+  assert.equal(JSON.parse(settingsObj['visitor_watch.ban_archive']).items[0].memo, '이전');
+});
+
+test('A308: 채널 배지·이동 꼬리표·다채널 동일인 통합 타임라인·3항목 점검이 D-19/D-20 안전선을 지킨다', () => {
+  const ctx = makeSandbox();
+  // 1) 배지 및 별칭 정규화
+  assert.equal(ctx.trafficNormalizeSrc('naver_blog'), 'nblog');
+  assert.equal(ctx.trafficNormalizeSrc('nplace'), 'place');
+  assert.match(ctx.trafficChannelBadgeHtml('tistory', 'ig'), /📝 티스토리/);
+  assert.match(ctx.trafficChannelBadgeHtml('tistory', 'ig'), /인스타/);
+  assert.equal(ctx.trafficFormatTrail(['인스타', '인스타', '바이오', '홈', '티스토리', '카카오']), '인스타 → 바이오 → 홈 → 티스토리 → 카카오');
+
+  // 2) 매칭 점수 공식 (85/60/35) 및 D-19 자동 차단 금지
+  const confirmed = ctx.trafficScoreLinkPair(
+    { jp_x: 'x_0123456789abcdef', vid: 'v_abc', ip: '203.0.113.10', ts: '2026-12-26T10:00:00Z' },
+    { jp_x: 'x_0123456789abcdef', vid: 'v_abc', ip: '203.0.113.10', ts: '2026-12-26T10:01:00Z' }
+  );
+  assert.equal(confirmed.score, 100);
+  assert.equal(confirmed.grade, 'confirmed');
+  assert.equal(confirmed.autoBanAllowed, false);
+
+  // 3) 통합 타임라인: event_id 중복 제거 + channel_preview 제외 + 꼬리표 생성
+  const built = ctx.trafficBuildUnifiedPersonas([
+    { event_type: 'channel_preview', ad: 'relay', ip: '203.0.113.20', created_at: '2026-12-26T10:00:00Z', detail: { site: 'relay', src: 'ig' } },
+    { event_type: 'relay_click', ad: 'relay', ip: '203.0.113.20', created_at: '2026-12-26T10:01:00Z', detail: { site: 'relay', src: 'ig', event_id: 'e_dup1', jp_x: 'x_0123456789abcdef', vid: 'v_u1' } },
+    { event_type: 'relay_click', ad: 'relay', ip: '203.0.113.20', created_at: '2026-12-26T10:01:00Z', detail: { site: 'relay', src: 'ig', event_id: 'e_dup1', jp_x: 'x_0123456789abcdef', vid: 'v_u1' } },
+    { event_type: 'page_view', ad: 'homepage', ip: '203.0.113.20', created_at: '2026-12-26T10:01:02Z', detail: { site: 'homepage', event_id: 'e_hp1', jp_x: 'x_0123456789abcdef', vid: 'v_u1', edge_sig: 'es_11223344aabbccdd' } },
+    { event_type: 'page_view', ad: 'tistory', ip: '203.0.113.20', created_at: '2026-12-26T10:02:00Z', detail: { site: 'tistory', event_id: 'e_ts1', vid: 'v_u1', edge_sig: 'es_11223344aabbccdd' } },
+  ]);
+  assert.equal(built.dedupedCount, 1);
+  assert.equal(built.personas.length, 1);
+  assert.equal(built.personas[0].trail, '인스타 → 홈 → 티스토리');
+
+  // 4) 3항목 자동 점검: 미검증 스냅샷은 가짜 정상 없이 'unverified', 허브 배지 매핑은 'ok'
+  const audit0 = ctx.trafficAuditChannelMappings({});
+  assert.equal(audit0.cors.status, 'unverified');
+  assert.equal(audit0.site.status, 'unverified');
+  assert.equal(audit0.badge.status, 'ok');
+  const cardHtml = ctx.trafficTrackerHealthCardHtml({ settings: {} });
+  assert.match(cardHtml, /신규 추적기 3항목 자동 점검/);
+  assert.match(cardHtml, /미점검/);
+});
