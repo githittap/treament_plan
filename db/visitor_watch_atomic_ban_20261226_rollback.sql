@@ -1,0 +1,11 @@
+drop function if exists public.visitor_patch_false_ban_atomic(jsonb, text);
+drop function if exists public.visitor_release_atomic(text, text, text, text);
+drop function if exists public.visitor_auto_ban_atomic(text, text, jsonb, text, text, text, text, text);
+drop function if exists public.visitor_auto_ban_atomic(text, text, jsonb, text, text);
+drop function if exists public.visitor_ban_atomic(text, text, text, text, text, jsonb, jsonb, text, text);
+drop function if exists public._vw_norm_vid(text);
+drop function if exists public._vw_escape_re(text);
+drop function if exists public._vw_read_archive_items();
+drop function if exists public._vw_ip_is_clinic(text);
+drop function if exists public._vw_norm_net6(text);
+drop function if exists public._vw_norm_ip(text);

@@ -899,7 +899,7 @@ test('신규: 캘린더 날짜 칸 차단 건수·차단·재접속 필터·재�
   assert.match(html, /🛡️ 재진입 막음 2회/);
   assert.match(html, /🛡️ 차단됨\(접속 막힘\)/);
   assert.match(html, /🚨 차단 후 재접속/);
-  assert.match(html, /차단 후 재접속 대상: 125\.138\.128\.118/);
+  assert.match(html, /차단 후 재접속 대상: .*125\.138\.128\.118/);
   assert.doesNotMatch(html, /7\.7\.7\.7/);
 });
 
@@ -919,8 +919,9 @@ test('신규: 재접속 배지 2종 구분(차단 후 재접속 vs 차단기기 
   const jwHtml = ctx.jevWatchReportCardInnerHtml({ report: rep, isOwner: true, labelMap });
   assert.match(jwHtml, /<span class="b wait"[^>]*>🔗 차단기기 옛 IP<\/span>/);
   assert.match(jwHtml, /<span class="b no"[^>]*>🚨 차단 후 재접속<\/span>/);
-  assert.match(jwHtml, /차단 전 옛 접속 · 차단IP: 61\.32\.229\.82 \(메모: 수원 차단\) · 차단 12-23 19:00/);
-  assert.match(jwHtml, /차단 후 재접속 대상: 61\.32\.229\.82 \(메모: 수원 차단\) · 차단 12-23 19:00/);
+  assert.match(jwHtml, /차단 전 옛 접속: .*61\.32\.229\.82 \(12-23 19:00\) · 메모: 수원 차단/);
+  assert.match(jwHtml, /차단 후 재접속 대상: .*61\.32\.229\.82 \(12-23 19:00\) · 메모: 수원 차단/);
+  assert.match(jwHtml, /↳ 2트랙 미발동:/);
   // legacy 항목(reentry_after_ban 없음)도 labelMap.updated_at 비교로 차단기기 옛 IP 판별
   assert.equal(ctx.trafficReentryInfo(rep.items[2], labelMap).afterBan, false);
   assert.equal(ctx.trafficReentryInfo({ banned_device_reentry: true, last_seen: '2026-12-23T15:00:00Z', matched_banned_ips: ['61.32.229.82'] }, labelMap).afterBan, true);
@@ -937,7 +938,8 @@ test('신규: 재접속 시 과거 차단IP 메모 자동 표시(XSS 이스케�
     },
     new Map()
   );
-  assert.match(sub, /차단 후 재접속 대상: 125\.138\.128\.118 \(메모: OO 퇴사자 의심/);
+  assert.match(sub, /차단 후 재접속 대상: .*125\.138\.128\.118.*메모: OO 퇴사자 의심/);
+  assert.match(sub, /↳ 2트랙 미발동: 기기 지문만 일치 · 경보 유지/);
   assert.doesNotMatch(sub, /<script>x<\/script>/);
 
   ctx.window._trafficCalState = {
@@ -1476,4 +1478,277 @@ test('신규: 모바일 브라우저(vid:) 차단 표시·설명서·returnBanne
   const savedArch = JSON.parse(linkedUpserts[0].payload.value).items;
   assert.equal(savedArch.find(x => x.key === 'ip:203.244.10.1').status, 'returned');
   assert.equal(savedArch.find(x => x.key === 'vid:v_mob12345').status, 'returned');
+});
+
+test('reentry_2track_enabled UI 배지·저장 보존 및 재접속 출처·미발동 이유 표시 검증', async () => {
+  // 1) 설정 UI 배지 ON/OFF
+  const ctx = makeSandbox({
+    SETTINGS: { 'visitor_watch.config': JSON.stringify({ auto_ban: { enabled: true, reentry_2track_enabled: true } }) },
+  });
+  const htmlOn = ctx.jevWatchPanelHtml({ report: null, config: ctx.jevWatchConfig(ctx.SETTINGS), isOwner: true });
+  assert.match(htmlOn, /id="jevWatchReentry2TrackOn" checked/);
+  assert.match(htmlOn, /id="jevWatchReentry2TrackBadge">켜짐 \(ON\)</);
+
+  const ctxOff = makeSandbox({
+    SETTINGS: { 'visitor_watch.config': JSON.stringify({ auto_ban: { enabled: true, reentry_2track_enabled: false } }) },
+  });
+  const htmlOff = ctxOff.jevWatchPanelHtml({ report: null, config: ctxOff.jevWatchConfig(ctxOff.SETTINGS), isOwner: true });
+  assert.doesNotMatch(htmlOff, /id="jevWatchReentry2TrackOn" checked/);
+  assert.match(htmlOff, /id="jevWatchReentry2TrackBadge">꺼짐 \(OFF\)</);
+
+  // 2) saveJevWatchConfig saves reentry_2track_enabled=false and preserves existing flags when checkbox absent
+  const upserts = [];
+  const saveCtx = makeSandbox({
+    ME: { role: 'owner' },
+    SETTINGS: { 'visitor_watch.config': JSON.stringify({ auto_ban: { enabled: true, reentry_2track_enabled: false, max_per_run: 15 } }) },
+    setStatus: () => {},
+    render: async () => {},
+    sb: { from: () => ({ upsert: async p => { upserts.push(p); return { error: null }; } }) },
+  });
+  const rows = [{ getAttribute: () => 'asan', querySelector: s => (s === '.jw-reg-ko' ? { value: '아산시' } : s === '.jw-reg-on' ? { checked: true } : { value: '아산' }) }];
+  await saveCtx.saveJevWatchConfig({
+    querySelectorAll: s => (s === '#jevWatchRegionRows [data-jw-row]' ? rows : []),
+    querySelector: s => {
+      if (s === '#jevWatchFitsHigh') return { value: '0.75' };
+      if (s === '#jevWatchFitsLow') return { value: '0.60' };
+      if (s === '#jevWatchIntensityHigh') return { value: '1.8' };
+      if (s === '#jevWatchAutoBanOn') return { checked: true };
+      if (s === '#jevWatchSaveMsg') return { textContent: '' };
+      return null;
+    },
+  });
+  assert.equal(upserts.length, 1);
+  assert.equal(JSON.parse(upserts[0].value).auto_ban.reentry_2track_enabled, false);
+
+  await saveCtx.saveJevWatchConfig({
+    querySelectorAll: s => (s === '#jevWatchRegionRows [data-jw-row]' ? rows : []),
+    querySelector: s => {
+      if (s === '#jevWatchFitsHigh') return { value: '0.75' };
+      if (s === '#jevWatchFitsLow') return { value: '0.60' };
+      if (s === '#jevWatchIntensityHigh') return { value: '1.8' };
+      if (s === '#jevWatchReentry2TrackOn') return { checked: true };
+      if (s === '#jevWatchSaveMsg') return { textContent: '' };
+      return null;
+    },
+  });
+  assert.equal(JSON.parse(upserts[1].value).auto_ban.reentry_2track_enabled, true);
+
+  // 3) trafficReentryMemoSubHtml distinguishes manual_owner vs auto_ban timestamps + 1-line skip reason
+  const reCtx = makeSandbox({
+    SETTINGS: {
+      'visitor_watch.ban_archive': JSON.stringify({
+        items: [
+          { key: 'ip:106.101.43.134', ip: '106.101.43.134', source: 'auto_ban', banned_at: '2026-12-23T13:36:00+09:00' },
+          { key: 'ip:106.101.43.237', ip: '106.101.43.237', source: 'manual_owner', batch: 'hub', banned_at: '2026-12-26T12:03:00+09:00' },
+        ],
+      }),
+    },
+    trafficNormalizeIp: x => String(x || '').trim(),
+  });
+  const labelMap = new Map([
+    ['ip:106.101.43.134', { label: 'banned', memo: '자동BAN (30일 5회+)', updated_at: '2026-12-23T04:36:00+00:00' }],
+    ['ip:106.101.43.237', { label: 'banned', memo: '원장 수동 차단', updated_at: '2026-12-26T03:03:00+00:00' }],
+  ]);
+  const reHtml = reCtx.trafficReentryMemoSubHtml({
+    banned_device_reentry: true,
+    reentry_after_ban: true,
+    last_seen: '2026-12-26T02:54:00+00:00',
+    matched_banned_ips: ['106.101.43.134', '106.101.43.237'],
+    matched_banned_sources: { '106.101.43.134': 'auto_ban', '106.101.43.237': 'manual_owner' },
+    matched_banned_details: [
+      { ip: '106.101.43.134', source: 'auto_ban', banned_at: '2026-12-23T04:36:00+00:00', after_ban: true, matched_by_vid: true },
+      { ip: '106.101.43.237', source: 'manual_owner', banned_at: '2026-12-26T03:03:00+00:00', after_ban: false, matched_by_vid: true },
+    ],
+    reentry_2track_skip_reason: '원장차단 전 접속',
+  }, labelMap);
+  assert.match(reHtml, /자동BAN 106\.101\.43\.134 \(12-23 13:36\)/);
+  assert.match(reHtml, /원장차단 106\.101\.43\.237 \(12-26 12:03\)/);
+  assert.match(reHtml, /↳ 2트랙 미발동: 원장차단 전 접속/);
+
+  // 4) banArchiveAppendFromBan saves linked companion vid entry cleanly without dropping ip entry
+  const archUpserts = [];
+  const aCtx = makeSandbox({
+    ME: { role: 'owner' },
+    SETTINGS: { 'visitor_watch.ban_archive': JSON.stringify({ updated_at: '', items: [] }) },
+    sb: { from: () => ({ upsert: async p => { archUpserts.push(p); return { error: null }; } }) },
+  });
+  await aCtx.banArchiveAppendFromBan('211.100.20.30', '테스트 수동 차단', { vid: 'v_comp1234', memo: '원장 수동차단 동반 브라우저 차단 (원본 211.100.20.30)' });
+  assert.equal(archUpserts.length, 1);
+  const savedItems = JSON.parse(archUpserts[0].value).items;
+  assert.equal(savedItems.length, 2);
+  const ipEntry = savedItems.find(x => x.key === 'ip:211.100.20.30');
+  const vidEntry = savedItems.find(x => x.key === 'vid:v_comp1234');
+  assert.ok(ipEntry && ipEntry.source === 'manual_owner');
+  assert.ok(vidEntry && vidEntry.reentry_source_ip === '211.100.20.30' && vidEntry.source === 'manual_owner_companion_vid');
+  assert.deepEqual(vidEntry.ad_sync, { naver: 'not_applicable', google: 'not_applicable' });
+
+  // 5) hr.html has trafficResolveCompanionVid & banVisitorPermanently prompt wording & atomic RPC calls
+  assert.match(html, /함께 차단할 브라우저 표식\(vid\)/);
+  assert.match(html, /async function trafficResolveCompanionVid\(/);
+  assert.match(html, /manual_owner_companion_vid/);
+  assert.match(html, /sb\.rpc\('visitor_ban_atomic'/);
+  assert.match(html, /sb\.rpc\('visitor_release_atomic'/);
+
+  // 6) saveJevWatchConfig detects concurrent config drift from another tab and refuses overwrite
+  let staleUpsertCnt = 0;
+  let staleRenders = 0;
+  const conflictMsgEl = { textContent: '' };
+  const loadedCfg = JSON.stringify({ target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }], thresholds: { fits_high: 0.75, fits_low: 0.60, intensity_high: 1.8 }, auto_ban: { enabled: true, reentry_2track_enabled: true } });
+  const remoteChangedCfg = JSON.stringify({ target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }], thresholds: { fits_high: 0.75, fits_low: 0.60, intensity_high: 1.8 }, auto_ban: { enabled: true, reentry_2track_enabled: false } });
+  const staleCtx = makeSandbox({
+    ME: { role: 'owner' },
+    window: { _jevWatchConfigLoadedRaw: loadedCfg },
+    SETTINGS: { 'visitor_watch.config': loadedCfg },
+    setStatus: () => {},
+    render: async () => { staleRenders += 1; },
+    sb: {
+      from: () => ({
+        select: () => ({ eq: () => ({ limit: async () => ({ data: [{ value: remoteChangedCfg, updated_at: '2026-12-26T11:00:00Z' }], error: null }) }) }),
+        update: () => ({ eq: () => ({ eq: () => ({ select: async () => { staleUpsertCnt++; return { data: [], error: null }; } }) }) }),
+        upsert: async () => { staleUpsertCnt++; return { error: null }; },
+      }),
+    },
+  });
+  const staleHost = {
+    querySelectorAll: s => (s === '#jevWatchRegionRows [data-jw-row]' ? rows : []),
+    querySelector: s => {
+      if (s === '#jevWatchFitsHigh') return { value: '0.75' };
+      if (s === '#jevWatchFitsLow') return { value: '0.60' };
+      if (s === '#jevWatchIntensityHigh') return { value: '1.8' };
+      if (s === '#jevWatchReentry2TrackOn') return { checked: true };
+      if (s === '#jevWatchSaveMsg') return conflictMsgEl;
+      return null;
+    },
+  };
+  await staleCtx.saveJevWatchConfig(staleHost);
+  assert.equal(staleUpsertCnt, 0);
+  assert.equal(staleRenders, 1);
+  assert.match(conflictMsgEl.textContent, /다른 탭에서 설정이 먼저 바뀌었습니다/);
+  assert.equal(JSON.parse(staleCtx.SETTINGS['visitor_watch.config']).auto_ban.reentry_2track_enabled, false);
+
+  // 7) R2: saveJevWatchConfig refuses overwrite when form opened with NO row and another tab created one
+  let createConflictWrites = 0;
+  const createdByOther = JSON.stringify({ target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }], thresholds: { fits_high: 0.75, fits_low: 0.60, intensity_high: 1.8 }, auto_ban: { enabled: false, reentry_2track_enabled: false } });
+  const cMsg2 = { textContent: '' };
+  const absentCtx = makeSandbox({
+    ME: { role: 'owner' },
+    window: { _jevWatchConfigLoadedExists: false, _jevWatchConfigLoadedRaw: null },
+    SETTINGS: {},
+    setStatus: () => {},
+    render: async () => {},
+    sb: {
+      from: () => ({
+        select: () => ({ eq: () => ({ limit: async () => ({ data: [{ value: createdByOther, updated_at: '2026-12-26T12:00:00Z' }], error: null }) }) }),
+        update: () => ({ eq: () => ({ eq: () => ({ select: async () => { createConflictWrites++; return { data: [], error: null }; } }) }) }),
+        insert: async () => { createConflictWrites++; return { error: null }; },
+      }),
+    },
+  });
+  await absentCtx.saveJevWatchConfig({
+    querySelectorAll: s => (s === '#jevWatchRegionRows [data-jw-row]' ? rows : []),
+    querySelector: s => (s === '#jevWatchFitsHigh' ? { value: '0.75' } : s === '#jevWatchFitsLow' ? { value: '0.60' } : s === '#jevWatchIntensityHigh' ? { value: '1.8' } : s === '#jevWatchReentry2TrackOn' ? { checked: true } : s === '#jevWatchSaveMsg' ? cMsg2 : null),
+  });
+  assert.equal(createConflictWrites, 0);
+  assert.match(cMsg2.textContent, /다른 탭에서 설정이 먼저 바뀌었습니다/);
+  assert.equal(absentCtx.window._jevWatchConfigLoadedExists, true);
+  assert.equal(absentCtx.SETTINGS['visitor_watch.config'], createdByOther);
+
+  // 8) R2: update returning 0 rows reloads actual live DB row (including deletion)
+  let selectCalls = 0;
+  const cMsg3 = { textContent: '' };
+  const delCtx = makeSandbox({
+    ME: { role: 'owner' },
+    window: { _jevWatchConfigLoadedExists: true, _jevWatchConfigLoadedRaw: loadedCfg },
+    SETTINGS: { 'visitor_watch.config': loadedCfg },
+    setStatus: () => {},
+    render: async () => {},
+    sb: {
+      from: () => ({
+        select: () => ({ eq: () => ({ limit: async () => { selectCalls++; return { data: selectCalls === 1 ? [{ value: loadedCfg, updated_at: 't1' }] : [], error: null }; } }) }),
+        update: () => ({ eq: () => ({ eq: () => ({ select: async () => ({ data: [], error: null }) }) }) }),
+      }),
+    },
+  });
+  await delCtx.saveJevWatchConfig({
+    querySelectorAll: s => (s === '#jevWatchRegionRows [data-jw-row]' ? rows : []),
+    querySelector: s => (s === '#jevWatchFitsHigh' ? { value: '0.75' } : s === '#jevWatchFitsLow' ? { value: '0.60' } : s === '#jevWatchIntensityHigh' ? { value: '1.8' } : s === '#jevWatchReentry2TrackOn' ? { checked: true } : s === '#jevWatchSaveMsg' ? cMsg3 : null),
+  });
+  assert.equal(selectCalls, 2);
+  assert.equal(delCtx.window._jevWatchConfigLoadedExists, false);
+  assert.equal(delCtx.window._jevWatchConfigLoadedRaw, null);
+  assert.equal(Object.prototype.hasOwnProperty.call(delCtx.SETTINGS, 'visitor_watch.config'), false);
+
+  // 9) R2: returnBannedVid prefers visitor_release_atomic RPC
+  const vidRpcCalls = [];
+  const vrCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '갱신됨',
+    confirm: () => true,
+    alert: () => {},
+    render: async () => {},
+    sb: {
+      rpc: async (fn, args) => { vidRpcCalls.push({ fn, args }); return { data: { ok: true }, error: null }; },
+      from: () => { throw new Error('MUST NOT fall back when RPC succeeds'); },
+    },
+  });
+  await vrCtx.returnBannedVid('v_mob99999');
+  assert.equal(vidRpcCalls.length, 1);
+  assert.equal(vidRpcCalls[0].fn, 'visitor_release_atomic');
+  assert.equal(vidRpcCalls[0].args.p_ip, 'vid:v_mob99999');
+  assert.equal(vidRpcCalls[0].args.p_action, 'return');
+
+  // 10) R4: trafficResolveCompanionVid requires finite numeric exact count, imatch lookup, and sole VID even when opts.vid is set
+  assert.match(html, /select\('detail',\{count:'exact'\}\)/);
+  assert.match(html, /typeof res\.count!=='number'\|\|!Number\.isFinite\(res\.count\)/);
+  assert.match(html, /filter\('detail->>vid','imatch','\^\\\\s\*'\+cand\+'\\\\s\*\$'\)/);
+  assert.match(html, /if\(ipVids\.size!==1\)return \{vid:'',status:'multiple_vids'\};/);
+
+  // 11) R3: returnBannedVisitor & returnBannedVid MUST NOT fall back to direct update on data:null RPC response
+  let fbWriteCalled = 0;
+  const alertsR3 = [];
+  const nullRpcCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '갱신됨',
+    confirm: () => true,
+    alert: m => alertsR3.push(String(m)),
+    render: async () => {},
+    trafficNormalizeIp: x => String(x || '').trim(),
+    sb: {
+      rpc: async () => ({ data: null, error: null }),
+      from: () => ({ update: () => { fbWriteCalled++; throw new Error('direct write forbidden'); } }),
+    },
+  });
+  await nullRpcCtx.returnBannedVisitor('203.0.113.77');
+  await nullRpcCtx.returnBannedVid('v_nullrpc1');
+  assert.equal(fbWriteCalled, 0);
+  assert.equal(alertsR3.length, 2);
+  assert.match(alertsR3[0], /원자 복구 응답 오류/);
+
+  // 12) R3: reloadLiveConfig reports honest failure message when re-SELECT fails after conflict
+  let selFailCnt = 0;
+  let renderOnFail = 0;
+  const failReloadMsg = { textContent: '' };
+  const failReloadCtx = makeSandbox({
+    ME: { role: 'owner' },
+    window: { _jevWatchConfigLoadedExists: true, _jevWatchConfigLoadedRaw: loadedCfg },
+    SETTINGS: { 'visitor_watch.config': loadedCfg },
+    setStatus: () => {},
+    render: async () => { renderOnFail++; },
+    sb: {
+      from: () => ({
+        select: () => ({ eq: () => ({ limit: async () => { selFailCnt++; return selFailCnt === 1 ? { data: [{ value: loadedCfg, updated_at: 't1' }], error: null } : { data: null, error: { message: 'net err' } }; } }) }),
+        update: () => ({ eq: () => ({ eq: () => ({ select: async () => ({ data: [], error: null }) }) }) }),
+      }),
+    },
+  });
+  await failReloadCtx.saveJevWatchConfig({
+    querySelectorAll: s => (s === '#jevWatchRegionRows [data-jw-row]' ? rows : []),
+    querySelector: s => (s === '#jevWatchFitsHigh' ? { value: '0.75' } : s === '#jevWatchFitsLow' ? { value: '0.60' } : s === '#jevWatchIntensityHigh' ? { value: '1.8' } : s === '#jevWatchReentry2TrackOn' ? { checked: true } : s === '#jevWatchSaveMsg' ? failReloadMsg : null),
+  });
+  assert.equal(renderOnFail, 0);
+  assert.match(failReloadMsg.textContent, /최신 설정 재조회에 실패했습니다/);
 });

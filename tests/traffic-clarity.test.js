@@ -129,13 +129,54 @@ function loadFullTrafficModule(opts = {}) {
       };
       return q;
     },
-    rpc(name) {
+    rpc(name, args) {
       rpcCalls.push(name);
       if (name === 'get_longterm_scouts_v2') {
         return Promise.resolve({ data: opts.longtermError ? null : (opts.longterm || []), error: opts.longtermError || null });
       }
       if (name === 'search_traffic_by_query') {
         return Promise.resolve({ data: opts.searchError ? null : (opts.searchRows || []), error: opts.searchError || null });
+      }
+      if (name === 'visitor_ban_atomic' && args) {
+        const ip = String(args.p_ip || '').trim();
+        const key = 'ip:' + ip;
+        const ex = live.find(x => x.key === key);
+        if (ex && ex.label === 'clinic_ignore') return Promise.resolve({ data: { ok: false, reason: 'clinic_ignore' }, error: null });
+        if (opts.insertResult && !ex) return Promise.resolve({ data: null, error: opts.insertResult.error || { message: 'insert failed' } });
+        const row = { key, label: 'banned', memo: args.p_memo || '영구 차단', updated_at: args.p_now_iso || new Date().toISOString() };
+        if (ex) {
+          updates.push({ vals: { label: 'banned', memo: row.memo }, conds: [['key', key]] });
+          Object.assign(ex, row);
+        } else {
+          inserts.push([row]);
+          live.push(row);
+        }
+        return Promise.resolve({ data: { ok: true, ip_banned: true, vid_banned: false, vid_skip_reason: '', archive_updated: true }, error: null });
+      }
+      if (name === 'visitor_release_atomic' && args) {
+        if (opts.deleteResult) {
+          if (opts.deleteResult.error) return Promise.resolve({ data: null, error: opts.deleteResult.error });
+          if (Array.isArray(opts.deleteResult.data) && !opts.deleteResult.data.length) return Promise.resolve({ data: { ok: false, reason: 'stale' }, error: null });
+        }
+        const raw = String(args.p_ip || '').trim();
+        const isVid = raw.toLowerCase().startsWith('vid:');
+        const target = isVid ? raw.toLowerCase() : ('ip:' + raw);
+        const hit = live.filter(x => x.label === 'banned' && (isVid ? x.key === target : (x.key === target || (x.key.startsWith('ip:') && ctx.trafficNormalizeIp && ctx.trafficNormalizeIp(x.key.slice(3)) === raw))));
+        if (!hit.length) return Promise.resolve({ data: { ok: false, reason: 'stale' }, error: null });
+        if (args.p_action === 'unban') {
+          hit.forEach(r => {
+            deletes.push(r.key);
+            deleteConds.push({ conds: [['key', r.key], ['label', 'banned']], negs: [] });
+            const i = live.indexOf(r);
+            if (i >= 0) live.splice(i, 1);
+          });
+        } else {
+          hit.forEach(r => {
+            updates.push({ vals: { label: 'auto_ban_exempt', memo: args.p_memo || '' }, conds: [['key', r.key]] });
+            r.label = 'auto_ban_exempt';
+          });
+        }
+        return Promise.resolve({ data: { ok: true, action: args.p_action, released_keys: hit.map(r => r.key), released_vids: [] }, error: null });
       }
       return Promise.resolve({ data: [], error: null });
     }
@@ -620,7 +661,7 @@ test('R2-8: 매니저 해제 호출은 차단되고, 원장 삭제가 막히거�
   const h = loadFullTrafficModule({ role: 'owner', events: [], labels, deleteResult: { data: [], error: null } });
   await h.api.renderTraffic({ innerHTML: '' });
   await h.api.setVisitorLabel('ip:192.0.2.80', '');
-  assert.match(h.alerts.join('|'), /해제 권한이 없거나/);
+  assert.match(h.alerts.join('|'), /해제 권한이 없거나|다른 화면에서 상태가 이미 바뀌었습니다/);
   const h2 = loadFullTrafficModule({ role: 'owner', events: [], deleteResult: { data: null, error: { message: 'rls boom' } } });
   await h2.api.renderTraffic({ innerHTML: '' });
   await h2.api.setVisitorLabel('ip:192.0.2.80', '');
