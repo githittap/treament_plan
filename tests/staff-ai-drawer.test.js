@@ -89,11 +89,14 @@ test('staff-ai-drawer 순수 로직: 권한·부서·프록시URL·보드라우�
   assert.equal(a.saiIsOrthoBoardQuery('슈어스마일 배송 일정 알려줘'), true);
   assert.equal(a.saiIsProsthoQuery('크라운이 안 맞아요'), true);
   assert.equal(a.saiIsSensitiveQuery('차트번호 12345 진료 메모 확인'), true);
+  assert.equal(a.saiIsSensitiveQuery('차트\u200B번호 12345 진료 메모 확인'), true);
+  assert.equal(a.saiIsLabBoardQuery('기공\u200B차트 목록'), true);
+  assert.equal(a.saiIsOrthoBoardQuery('다음\u200B내원 일정'), true);
   assert.equal(a.saiIsLabBoardQuery('임플란트 준비물 알려줘'), false);
 
-  // PII 마스킹 + 안전 URL + 프록시 URL 제한(병원 소유 호스트만 허용)
-  const masked = a.saiMaskPii('예제환자님 원장님 관리자님 환자 안내문을 준비 환자: 김철수 연락처 010' + '-1234-5678, 주민 900101-1234567, 차트번호 12345, 2026-12-24, a@b.com');
-  assert.doesNotMatch(masked, /예제환자|김철수|1234-5678|900101-1234567|12345|2026-12-24|a@b\.com/);
+  // PII 마스킹 + 유니코드 공백 정규화 + 안전 URL + 프록시 URL 제한(병원 소유 호스트만 허용)
+  const masked = a.saiMaskPii('예제환자님 홍길동\u00A0님 홍길동\u200B님 원장님 관리자님 환자 안내문을 준비 환자: 김철수 환자:\u00A0박영희 연락처 010' + '-1234-5678, 주민 900101-1234567, 차트번호 12345, 2026-12-24, a@b.com');
+  assert.doesNotMatch(masked, /예제환자|홍길동|김철수|박영희|1234-5678|900101-1234567|12345|2026-12-24|a@b\.com/);
   assert.match(masked, /원장님/);
   assert.match(masked, /관리자님/);
   assert.match(masked, /환자 안내문을 준비/);
@@ -215,10 +218,16 @@ test('Cloudflare Worker core.mjs: ES256/RS256 JWKS·strict 강제·SSRF 핀·보
   const tampered = validEc.slice(0, -4) + 'AAAA';
   assert.equal((await core.verifySupabaseJwtWithJwks(tampered, jwks, { expectedIssuer: issuer, nowSec: now })).ok, false);
 
-  // 보드/환자 질의 서버측 차단 + 클라이언트 본문 미신뢰(ID만 추출) + PII 마스킹
+  // 보드/환자 질의 서버측 차단(폭 없는 공백 포함) + 클라이언트 본문 미신뢰(ID만 추출) + PII 마스킹(유니코드 공백 포함)
   assert.equal(core.validateChatPayload({ query: '기공차트 샘플 목록 보여줘' }).error, 'board_query_blocked');
+  assert.equal(core.validateChatPayload({ query: '기공\u200B차트 샘플 목록 보여줘' }).error, 'board_query_blocked');
+  assert.equal(core.validateChatPayload({ query: '다음\u200B내원 일정 알려줘' }).error, 'board_query_blocked');
   assert.equal(core.validateChatPayload({ query: '슈어스마일 배송 상태 알려줘' }).error, 'board_query_blocked');
   assert.equal(core.validateChatPayload({ query: '차트번호 12345 조회' }).error, 'board_query_blocked');
+  assert.equal(core.maskPii('홍길동\u00A0님 홍길동\u200B님 환자:\u00A0김철수'), '[이름]님 [이름]님 환자: [이름]');
+  assert.equal(core.isValidManualDeckRow({ id: `manual_deck:${subUuid}`, source_kind: 'manual_deck', source_id: subUuid }), true);
+  assert.equal(core.isValidManualDeckRow({ id: 'forged-id', source_kind: 'manual_deck', source_id: subUuid }), false);
+  assert.equal(core.isValidManualDeckRow({ id: 'manual_deck:not-a-uuid', source_kind: 'manual_deck', source_id: 'not-a-uuid' }), false);
 
   const okPay = core.validateChatPayload({
     query: '멸균 절차 문의 010' + '-1234-5678 예제님 원장님 환자 안내문을 환자: 김철수',
@@ -295,4 +304,79 @@ test('Cloudflare Worker core.mjs: ES256/RS256 JWKS·strict 강제·SSRF 핀·보
   assert.equal(core.normalizeOrigin('https://jung-plant.com', 'https://jung-plant.com,http://127.0.0.1'), 'https://jung-plant.com');
   assert.equal(core.normalizeOrigin('http://127.0.0.1:8765', 'https://jung-plant.com,http://127.0.0.1'), 'http://127.0.0.1:8765');
   assert.equal(core.normalizeOrigin('https://evil.example', 'https://jung-plant.com,http://127.0.0.1'), '');
+});
+
+test('Cloudflare Worker index.js: id!==manual_deck:source_id 위조 행 외부 AI 전송 차단', async () => {
+  const workerUrl = pathToFileURL(path.join(ROOT, 'workers', 'staff-ai-proxy', 'src', 'index.js')).href;
+  const workerMod = await import(workerUrl);
+  const issuer = 'https://texevhsxttfoqkrucfzl.supabase.co/auth/v1';
+  const subUuid = '11111111-1111-4111-8111-111111111111';
+  const deckUuid = '22222222-2222-4222-8222-222222222222';
+  const b64u = obj => Buffer.from(JSON.stringify(obj)).toString('base64url');
+  const now = Math.floor(Date.now() / 1000);
+  const ecPair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+  const ecJwk = { ...ecPair.publicKey.export({ format: 'jwk' }), kid: 'ec-idx-1', alg: 'ES256', use: 'sig' };
+  const input = `${b64u({ alg: 'ES256', kid: 'ec-idx-1', typ: 'JWT' })}.${b64u({ iss: issuer, aud: 'authenticated', sub: subUuid, exp: now + 3600 })}`;
+  const sig = crypto.sign('sha256', Buffer.from(input), { key: ecPair.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+  const jwt = `${input}.${sig}`;
+
+  const origFetch = globalThis.fetch;
+  let aiCalls = 0;
+  let manualDeckChecks = 0;
+  globalThis.fetch = async (url) => {
+    const u = String(url);
+    if (u.endsWith('/auth/v1/.well-known/jwks.json')) {
+      return new Response(JSON.stringify({ keys: [ecJwk] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (u.includes('/rest/v1/rpc/employee_hub_access_allowed')) {
+      return new Response(JSON.stringify(true), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (u.includes('/rest/v1/rpc/my_role')) {
+      return new Response(JSON.stringify('owner'), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (u.includes('/rest/v1/staff_ai_settings')) {
+      return new Response(JSON.stringify([
+        { key: 'answer_mode', value: 'strict' },
+        { key: 'model_id', value: 'deepseek-flash' },
+      ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (u.includes('/rest/v1/staff_ai_manual_chunks')) {
+      return new Response(JSON.stringify([
+        { id: 'forged-id', source_kind: 'manual_deck', source_id: deckUuid, dept: '진료실', title: '위조 덱', body: '유출 금지', published: true, checklist: [], slide_nos: [] },
+      ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (u.includes('/rest/v1/manual_decks')) {
+      manualDeckChecks += 1;
+      return new Response(JSON.stringify([{ id: deckUuid }]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    if (u.includes('api.deepseek.com')) {
+      aiCalls += 1;
+      return new Response(JSON.stringify({ choices: [{ message: { content: '{}' } }] }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }
+    return new Response('unexpected:' + u, { status: 500 });
+  };
+  try {
+    const req = new Request('https://staff-ai.jung-plant.com/api/chat', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${jwt}`,
+        Origin: 'https://jung-plant.com',
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ query: '소독 절차 알려줘', dept: '진료실', manualIds: ['forged-id'] }),
+    });
+    const res = await workerMod.default.fetch(req, {
+      SUPABASE_URL: 'https://texevhsxttfoqkrucfzl.supabase.co',
+      SUPABASE_ANON_KEY: 'test-anon-key',
+      DEEPSEEK_API_KEY: 'test-deepseek-key',
+      ALLOWED_ORIGINS: 'https://jung-plant.com',
+    });
+    assert.equal(res.status, 200);
+    const body = await res.json();
+    assert.equal(body.sourceBadge, 'missing');
+    assert.equal(manualDeckChecks, 0);
+    assert.equal(aiCalls, 0);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 });

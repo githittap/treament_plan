@@ -223,25 +223,31 @@ try {
   await denied(`select public.staff_ai_gap_summary()`);
   await denied(`select public.staff_ai_quiz_staff_summary()`);
   await denied(`insert into public.staff_ai_gaps(question_norm,question_sample,dept,badge) values ('x','x','진료실','missing')`);
-  // 보드/차트/진료메모/처방/수납/주민번호/다중공백/NBSP 질문은 gap RPC에서도 차단
+  // 보드/차트/진료메모/처방/수납/주민번호/다중공백/NBSP/폭없는공백 질문은 gap RPC에서도 차단
   await denied(`select public.staff_ai_log_gap('기공차트 목록 보여줘','진료실','missing')`, /board_query_blocked/);
+  await denied(`select public.staff_ai_log_gap(E'기공\u200B차트 목록 보여줘','진료실','missing')`, /board_query_blocked/);
   await denied(`select public.staff_ai_log_gap('차트번호 12345 문의','진료실','missing')`, /board_query_blocked/);
   await denied(`select public.staff_ai_log_gap('다음  내원 일정','진료실','missing')`, /board_query_blocked/);
   await denied(`select public.staff_ai_log_gap(E'다음\u00A0내원 일정','진료실','missing')`, /board_query_blocked/);
+  await denied(`select public.staff_ai_log_gap(E'다음\u200B내원 일정','진료실','missing')`, /board_query_blocked/);
   await denied(`select public.staff_ai_log_gap('진료 메모 확인해줘','진료실','missing')`, /board_query_blocked/);
   await denied(`select public.staff_ai_log_gap('처방 내역 조회','진료실','missing')`, /board_query_blocked/);
   await denied(`select public.staff_ai_log_gap('수납 내역 확인','진료실','missing')`, /board_query_blocked/);
   await denied(`select public.staff_ai_log_gap('900101-1234567 문의','진료실','missing')`, /board_query_blocked/);
   assert.equal((await query(`select public.staff_ai_mask_pii('900101-1234567') as m`))[0].m, '[주민번호]');
   assert.equal((await query(`select public.staff_ai_mask_pii('2025-01-01 2025-01-02') as m`))[0].m, '[날짜] [날짜]');
+  assert.equal((await query(`select public.staff_ai_mask_pii('2025-01-012025-01-01') as m`))[0].m, '2025-01-012025-01-01');
+  assert.equal((await query(`select public.staff_ai_mask_pii('2025-01-01생년월일2025-01-02') as m`))[0].m, '[날짜]생년월일[날짜]');
   assert.equal((await query(`select public.staff_ai_mask_pii('생년월일2025-01-01') as m`))[0].m, '생년월일[날짜]');
   assert.equal((await query(`select public.staff_ai_mask_pii('12025-01-02') as m`))[0].m, '12025-01-02');
   assert.equal((await query(`select public.staff_ai_mask_pii('리자님 관리자님 홍길동님') as m`))[0].m, '[이름]님 관리자님 [이름]님');
+  assert.equal((await query(`select public.staff_ai_mask_pii(E'홍길동\u00A0님 홍길동\u200B님 환자:\u00A0김철수') as m`))[0].m, '[이름] 님 [이름]님 환자: [이름]');
   assert.equal((await query(`select public.staff_ai_manual_deck_is_published('not-a-uuid') as p`))[0].p, false);
   assert.equal((await query(`select public.staff_ai_manual_deck_is_published('${DECK_PUB}') as p`))[0].p, true);
-  // 익명 gap RPC + 강화된 PII 마스킹(정상 호칭/문장 보존) + 비허용 dept 정규화 + 중복 합산 + 일자 단위 절삭
+  // 익명 gap RPC + 강화된 PII 마스킹(정상 호칭/문장 보존) + 유니코드 공백 저장 마스킹 + 비허용 dept 정규화 + 중복 합산 + 일자 단위 절삭
   const g1 = (await query(`select public.staff_ai_log_gap('010-1234-5678 홍길동님 원장님 관리자님 환자 안내문을 준비 환자: 김철수 #12345 2026-12-24 test@example.com 문의','임의부서 홍길동','missing') as id`))[0].id;
   const g2 = (await query(`select public.staff_ai_log_gap('010-1234-5678 홍길동님 원장님 관리자님 환자 안내문을 준비 환자: 김철수 #12345 2026-12-24 test@example.com 문의','임의부서 홍길동','missing') as id`))[0].id;
+  const gUni = (await query(`select public.staff_ai_log_gap(E'홍길동\u00A0님 홍길동\u200B님 환자:\u00A0김철수 안내 문의','진료실','missing') as id`))[0].id;
   assert.equal(g1, g2);
   // 퀴즈 직접 INSERT 차단(is_correct 위조 방지) → 서버 채점 RPC만 허용 + 실제 비공개 시드 34문항 전부 채점 검증
   await denied(`insert into public.staff_ai_quiz_logs(user_id,category,quiz_id,topic,is_correct) values ('${U.staff2}','진료실','q1','소독',true)`);
@@ -283,12 +289,27 @@ try {
   assert.equal(await count('select 1 from public.staff_ai_quiz_logs'), 1);
   checks += 6;
 
-  // chief: 비공개 매뉴얼 열람 OK, workdoc은 hr.html:3487 동일 규칙(manual.url.clinical_consult 탭/줄바꿈 포함 설정 시 원본 카드 숨김)
+  // chief: 비공개 매뉴얼 열람 OK, workdoc은 hr.html:3487 동일 규칙(탭/줄바꿈/전각공백 앞뒤 포함 시 숨김, 내부 전각공백 시 거절/유지)
   await db.exec('reset role');
   await query(`insert into public.app_settings(key, value) values ('manual.url.clinical_consult', E'\\thttps://jung-plant.com/clinic-manual\\n') on conflict (key) do update set value=excluded.value`);
   await db.exec('set role authenticated');
   await as(U.chief);
   assert.equal(await count(`select 1 from public.staff_ai_manual_chunks where source_kind='workdoc' and title='진료부서 전용 링크'`), 0);
+  await db.exec('reset role');
+  await query(`update public.app_settings set value=E'\u3000https://jung-plant.com/clinic-manual\u3000' where key='manual.url.clinical_consult'`);
+  await db.exec('set role authenticated');
+  await as(U.chief);
+  assert.equal(await count(`select 1 from public.staff_ai_manual_chunks where source_kind='workdoc' and title='진료부서 전용 링크'`), 0);
+  await db.exec('reset role');
+  await query(`update public.app_settings set value=E'https://jung-plant.com/a\u3000b' where key='manual.url.clinical_consult'`);
+  await db.exec('set role authenticated');
+  await as(U.chief);
+  assert.equal(await count(`select 1 from public.staff_ai_manual_chunks where source_kind='workdoc' and title='진료부서 전용 링크'`), 1);
+  await db.exec('reset role');
+  await query(`update public.app_settings set value=E'https://jung-plant.com/a\\\\b' where key='manual.url.clinical_consult'`);
+  await db.exec('set role authenticated');
+  await as(U.chief);
+  assert.equal(await count(`select 1 from public.staff_ai_manual_chunks where source_kind='workdoc' and title='진료부서 전용 링크'`), 1);
   await db.exec('reset role');
   await query(`delete from public.app_settings where key='manual.url.clinical_consult'`);
   await db.exec('set role authenticated');
@@ -296,6 +317,9 @@ try {
   assert.equal(await count(`select 1 from public.staff_ai_manual_chunks where id='manual_deck:${DECK_PRIV}'`), 1);
   assert.equal(await count(`select 1 from public.staff_ai_manual_chunks where source_kind='workdoc' and title='진료부서 전용 링크'`), 1);
   const gapRow = (await query(`select question_sample, dept, ask_count, last_asked_at = date_trunc('day', last_asked_at) as day_trunc from public.staff_ai_gaps where id=${g1}`))[0];
+  const gapUniRow = (await query(`select question_sample from public.staff_ai_gaps where id=${gUni}`))[0];
+  assert.doesNotMatch(gapUniRow.question_sample, /홍길동|김철수/);
+  assert.match(gapUniRow.question_sample, /\[이름\]\s*님 \[이름\]님 환자: \[이름\]/);
   assert.equal(gapRow.ask_count, 2);
   assert.equal(gapRow.dept, '공통');
   assert.equal(gapRow.day_trunc, true);
@@ -353,7 +377,56 @@ try {
   assert.equal(await count(`select 1 from information_schema.tables where table_schema='public' and table_name like 'staff_ai_%'`), 5);
   checks += 2;
 
-  console.log(`PGLITE_STAFF_AI_V2_PASS: ${checks} checks (RLS·익명빈칸·PII마스킹·자동동기화트리거·비공개시드·롤백왕복)`);
+  // 별도 PGlite 업그레이드 시험: CHECK 없는 기존 테이블(5e0e8b9 구조) + 익명 구 CHECK 교체 검증
+  const upDb = new PGlite();
+  try {
+    await upDb.exec(prelude);
+    await upDb.exec(`
+      create table public.staff_ai_manual_chunks (
+        id text primary key,
+        source_kind text not null,
+        source_id text not null,
+        dept text not null default '공통',
+        title text not null,
+        summary text not null default '',
+        body text not null default '',
+        keywords text[] not null default '{}',
+        checklist jsonb not null default '[]'::jsonb,
+        cautions text not null default '',
+        source_label text not null default '',
+        slide_nos int[] not null default '{}',
+        thumb_path text null,
+        hub_link text null,
+        published boolean not null default true,
+        updated_by uuid,
+        updated_at timestamptz not null default now(),
+        check (source_kind <> 'manual_deck' or id like 'manual_deck:%')
+      );
+    `);
+    await upDb.exec(migration);
+    const conRes = await upDb.query(`
+      select conname, convalidated
+      from pg_constraint
+      where conrelid = 'public.staff_ai_manual_chunks'::regclass
+        and contype = 'c'
+        and pg_get_constraintdef(oid) like '%manual_deck:%'
+    `);
+    assert.equal(conRes.rows.length, 1);
+    assert.equal(conRes.rows[0].conname, 'staff_ai_chunks_manual_deck_id_chk');
+    assert.equal(conRes.rows[0].convalidated, true);
+    let chkBlocked = '';
+    try {
+      await upDb.query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title) values ('fake-id', 'manual_deck', '${DECK_PUB}', '위조 덱')`);
+    } catch (e) {
+      chkBlocked = String(e);
+    }
+    assert.match(chkBlocked, /staff_ai_chunks_manual_deck_id_chk/);
+    checks += 4;
+  } finally {
+    await upDb.close();
+  }
+
+  console.log(`PGLITE_STAFF_AI_V2_PASS: ${checks} checks (RLS·익명빈칸·PII마스킹·자동동기화트리거·비공개시드·업그레이드제약·롤백왕복)`);
 } finally {
   await db.close();
 }

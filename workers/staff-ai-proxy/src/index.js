@@ -10,6 +10,7 @@ import {
   STRICT_MISSING_REPLY,
   buildDeepSeekPayload,
   formatAiResponse,
+  isValidManualDeckRow,
   normalizeOrigin,
   resolveSafeModelConfig,
   sanitizeVerifiedHits,
@@ -120,12 +121,11 @@ async function fetchVerifiedContextFromSupabase(supabaseUrl, anonKey, userToken,
       throw new Error(`manual_context_http_${r.status}`);
     }
     manualHits = sanitizeVerifiedHits(await r.json().catch(() => null));
-    // source_kind 기준으로 모든 manual_deck 행을 원본과 대조한다. 비표준 id·비-UUID source_id는 즉시 제외한다.
-    const uuidRe = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+    // source_kind 기준으로 모든 manual_deck 행의 id/source_id 일치와 원본 게시 여부를 대조한다.
     const deckIds = [...new Set(
       manualHits
-        .filter((m) => m.source_kind === 'manual_deck' && uuidRe.test(m.source_id))
-        .map((m) => m.source_id)
+        .filter((m) => isValidManualDeckRow(m))
+        .map((m) => m.source_id.toLowerCase())
     )];
     let pubDeckSet = new Set();
     if (deckIds.length) {
@@ -139,9 +139,9 @@ async function fetchVerifiedContextFromSupabase(supabaseUrl, anonKey, userToken,
         throw new Error(`manual_deck_verify_http_${dr.status}`);
       }
       const pubDeckRows = await dr.json().catch(() => null);
-      pubDeckSet = new Set(Array.isArray(pubDeckRows) ? pubDeckRows.map((x) => String(x?.id || '')) : []);
+      pubDeckSet = new Set(Array.isArray(pubDeckRows) ? pubDeckRows.map((x) => String(x?.id || '').toLowerCase()) : []);
     }
-    manualHits = manualHits.filter((m) => m.source_kind !== 'manual_deck' || (uuidRe.test(m.source_id) && pubDeckSet.has(m.source_id)));
+    manualHits = manualHits.filter((m) => m.source_kind !== 'manual_deck' || (isValidManualDeckRow(m) && pubDeckSet.has(m.source_id.toLowerCase())));
   }
   if (slideNos.length) {
     const slideIds = slideNos.map((n) => `"slide:${String(n).padStart(3, '0')}"`).join(',');

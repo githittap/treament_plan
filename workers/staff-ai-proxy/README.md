@@ -12,6 +12,7 @@
 - `api_base_url`은 `https://api.deepseek.com`(`/v1`) 전용 고정(포트·userinfo·타 업체 호스트 차단) 및 모든 외부 `fetch`에 `redirect: 'manual'` 적용.
 - 기공차트·교정보드·차트번호·주민번호 관련 질의는 외부 전송 전 `403 board_query_blocked`로 차단하고 전화번호·주민번호·이메일·날짜·이름(`OO님`)을 마스킹함.
 - 응답의 `gapLogged`는 Worker가 DB에 직접 쓰지 않으므로 항상 `false`이며, 클라이언트가 `gapLogRequired: true`일 때 익명 빈칸 장부 RPC 결과를 확인해 안내함.
+- **Realtime 공유 발행 한계**: `supabase_realtime`은 프로젝트 공용 발행(`pubdelete=true`)을 사용하므로 서랍 클라이언트가 `DELETE`를 구독하지 않더라도 RLS 표 삭제 시 삭제 전 기본키(`id`/`key`)가 전달될 수 있음(본문 미포함, 민감 문자열을 기본키에 넣지 않는 전제).
 - 기본 모델: `deepseek-flash` (`DeepSeek-V4.1-Flash-1214`, `max_tokens: 2000`).
 
 ## 배포 절차 (원장 최종 승인 후 실행)

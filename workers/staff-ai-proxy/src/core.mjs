@@ -52,8 +52,16 @@ export function normalizeOrigin(origin, allowedListRaw) {
   return '';
 }
 
+export function isValidManualDeckRow(m) {
+  if (!m || m.source_kind !== 'manual_deck') return false;
+  const sourceId = String(m.source_id || '');
+  return UUID_RE.test(sourceId) && String(m.id || '') === `manual_deck:${sourceId}`;
+}
+
 export function maskPii(text) {
   return String(text || '')
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]+/g, '')
+    .replace(/[\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+/g, ' ')
     .replace(/\d{6}\s*-?\s*[1-4]\d{6}/g, '[주민번호]')
     .replace(/01[016789][-\s]?\d{3,4}[-\s]?\d{4}/g, '[연락처]')
     .replace(/0\d{1,2}[-\s]\d{3,4}[-\s]\d{4}/g, '[전화번호]')
@@ -66,10 +74,16 @@ export function maskPii(text) {
 }
 
 export function looksLikeBoardOrPatientQuery(query) {
-  const q = String(query || '').toLowerCase().replace(/\s+/g, ' ');
-  if (BOARD_BLOCK_TERMS.some((term) => q.includes(term))) return true;
-  if (/\d{6}\s*-?\s*[1-4]\d{6}/.test(q)) return true;
-  if (/(차트\s*(?:번호)?\s*[:#]?\s*)\d{3,}/.test(q)) return true;
+  const raw = String(query || '').toLowerCase();
+  const qSpace = raw.replace(/[\s\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF\u00AD]+/g, ' ');
+  const qStrip = raw
+    .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]+/g, '')
+    .replace(/[\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+/g, ' ');
+  for (const q of [qSpace, qStrip]) {
+    if (BOARD_BLOCK_TERMS.some((term) => q.includes(term))) return true;
+    if (/\d{6}\s*-?\s*[1-4]\d{6}/.test(q)) return true;
+    if (/(차트\s*(?:번호)?\s*[:#]?\s*)\d{3,}/.test(q)) return true;
+  }
   return false;
 }
 

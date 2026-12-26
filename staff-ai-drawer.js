@@ -124,6 +124,8 @@
 
   function saiMaskPii(text) {
     return String(text || '')
+      .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]+/g, '')
+      .replace(/[\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+/g, ' ')
       .replace(/\d{6}\s*-?\s*[1-4]\d{6}/g, '[주민번호]')
       .replace(/01[016789][-\s]?\d{3,4}[-\s]?\d{4}/g, '[연락처]')
       .replace(/0\d{1,2}[-\s]\d{3,4}[-\s]\d{4}/g, '[전화번호]')
@@ -138,10 +140,19 @@
   }
 
   function saiIsSensitiveQuery(query) {
-    const qn = saiNorm(query);
-    if (SAI_SENSITIVE_TERMS.some(function (t) { return qn.indexOf(t) !== -1; })) return true;
-    if (/\d{6}\s*-?\s*[1-4]\d{6}/.test(qn)) return true;
-    if (/(차트\s*(?:번호)?\s*[:#]?\s*)\d{3,}/.test(qn)) return true;
+    const raw = String(query || '').toLowerCase();
+    const qSpace = raw.replace(/[\s\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF\u00AD]+/g, ' ').trim();
+    const qStrip = raw
+      .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]+/g, '')
+      .replace(/[\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+/g, ' ')
+      .trim();
+    const checks = [qSpace, qStrip];
+    for (let i = 0; i < checks.length; i += 1) {
+      const qn = checks[i];
+      if (SAI_SENSITIVE_TERMS.some(function (t) { return qn.indexOf(t) !== -1; })) return true;
+      if (/\d{6}\s*-?\s*[1-4]\d{6}/.test(qn)) return true;
+      if (/(차트\s*(?:번호)?\s*[:#]?\s*)\d{3,}/.test(qn)) return true;
+    }
     return false;
   }
 
@@ -161,8 +172,13 @@
   }
 
   function saiMatchesAny(query, terms) {
-    const qn = saiNorm(query);
-    return terms.some(function (t) { return qn.indexOf(t) !== -1; });
+    const raw = String(query || '').toLowerCase();
+    const qSpace = raw.replace(/[\s\u00A0\u1680\u2000-\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF\u00AD]+/g, ' ').trim();
+    const qStrip = raw
+      .replace(/[\u200B-\u200D\u2060\uFEFF\u00AD]+/g, '')
+      .replace(/[\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+/g, ' ')
+      .trim();
+    return terms.some(function (t) { return qSpace.indexOf(t) !== -1 || qStrip.indexOf(t) !== -1; });
   }
 
   function saiIsLabBoardQuery(query) { return saiMatchesAny(query, SAI_LAB_TERMS); }

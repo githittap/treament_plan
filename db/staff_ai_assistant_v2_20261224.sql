@@ -28,15 +28,20 @@ declare
   v_date_tok text;
   v_date_pos int;
   v_prev_ch text;
+  v_prev_tail text := '';
   v_next_ch text;
   v_excludes text[] := array['원장','실장','팀장','선생','직원','환자','고객','보호자','관리자','매니저','대표','과장','부장','간호사','위생사'];
 begin
+  -- 폭 없는 문자 제거 후 유니코드 공백을 단일 ASCII 공백으로 정규화한다.
+  v_txt := regexp_replace(v_txt, E'[\u200B\u200C\u200D\u2060\uFEFF\u00AD]+', '', 'g');
+  v_txt := regexp_replace(v_txt, E'[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+', ' ', 'g');
   v_txt := regexp_replace(v_txt, '\d{6}\s*-?\s*[1-4]\d{6}', '[주민번호]', 'g');
   v_txt := regexp_replace(v_txt, '01[016789][-\s]?\d{3,4}[-\s]?\d{4}', '[연락처]', 'g');
   v_txt := regexp_replace(v_txt, '0\d{1,2}[-\s]\d{3,4}[-\s]\d{4}', '[전화번호]', 'g');
   v_txt := regexp_replace(v_txt, '[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}', '[이메일]', 'g');
   v_txt := regexp_replace(v_txt, '(차트\s*(?:번호)?\s*[:#]?\s*|#)\d{3,}', '\1[번호]', 'g');
   -- 한글 밀착 날짜(생년월일2025-01-01)와 연속 날짜(2025-01-01 2025-01-02)를 모두 가리고 ASCII 숫자 앞뒤만 경계로 본다.
+  -- 직전 소비한 날짜 토큰의 마지막 문자를 v_prev_tail로 유지해 구분자 없는 연속 날짜(2025-01-012025-01-01)를 일관 판정한다.
   v_out := '';
   v_rest := v_txt;
   loop
@@ -44,7 +49,7 @@ begin
     exit when v_hit is null;
     v_date_tok := v_hit[1];
     v_date_pos := strpos(v_rest, v_date_tok);
-    v_prev_ch := case when v_date_pos > 1 then substr(v_rest, v_date_pos - 1, 1) else '' end;
+    v_prev_ch := case when v_date_pos > 1 then substr(v_rest, v_date_pos - 1, 1) else v_prev_tail end;
     v_next_ch := substr(v_rest, v_date_pos + char_length(v_date_tok), 1);
     v_out := v_out || substr(v_rest, 1, v_date_pos - 1);
     if v_prev_ch ~ '[0-9]' or v_next_ch ~ '[0-9]' then
@@ -52,6 +57,7 @@ begin
     else
       v_out := v_out || '[날짜]';
     end if;
+    v_prev_tail := right(v_date_tok, 1);
     v_rest := substr(v_rest, v_date_pos + char_length(v_date_tok));
   end loop;
   v_txt := v_out || v_rest;
@@ -339,7 +345,7 @@ create table if not exists public.staff_ai_manual_chunks (
   published boolean not null default true,
   updated_by uuid,
   updated_at timestamptz not null default now(),
-  check (
+  constraint staff_ai_chunks_manual_deck_id_chk check (
     source_kind <> 'manual_deck'
     or (
       id = 'manual_deck:' || source_id
@@ -350,6 +356,43 @@ create table if not exists public.staff_ai_manual_chunks (
 
 alter table public.staff_ai_manual_chunks add column if not exists allowed_depts text[] not null default '{}';
 alter table public.staff_ai_manual_chunks add column if not exists is_manual_link boolean not null default false;
+
+do $$
+declare
+  v_con record;
+begin
+  -- 과거 익명 manual_deck 결합 CHECK 제약이 있으면 이름 있는 정본 제약으로 교체한다.
+  for v_con in
+    select conname
+    from pg_constraint
+    where conrelid = 'public.staff_ai_manual_chunks'::regclass
+      and contype = 'c'
+      and conname <> 'staff_ai_chunks_manual_deck_id_chk'
+      and pg_get_constraintdef(oid) like '%manual_deck:%'
+  loop
+    execute format('alter table public.staff_ai_manual_chunks drop constraint if exists %I', v_con.conname);
+  end loop;
+
+  if not exists (
+    select 1
+    from pg_constraint
+    where conrelid = 'public.staff_ai_manual_chunks'::regclass
+      and conname = 'staff_ai_chunks_manual_deck_id_chk'
+  ) then
+    alter table public.staff_ai_manual_chunks
+      add constraint staff_ai_chunks_manual_deck_id_chk check (
+        source_kind <> 'manual_deck'
+        or (
+          id = 'manual_deck:' || source_id
+          and source_id ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+        )
+      ) not valid;
+  end if;
+
+  alter table public.staff_ai_manual_chunks
+    validate constraint staff_ai_chunks_manual_deck_id_chk;
+end;
+$$;
 
 create index if not exists staff_ai_chunks_source_idx on public.staff_ai_manual_chunks (source_kind, source_id);
 create index if not exists staff_ai_chunks_pub_dept_idx on public.staff_ai_manual_chunks (published, dept, updated_at desc);
@@ -423,8 +466,8 @@ as $$
       from public.profiles p
       cross join lateral (
         select
-          coalesce(nullif(btrim(p.job_group), ''),
-            case btrim(coalesce(p.dept, ''))
+          coalesce(nullif(btrim(p.job_group, E' \t\r\n\f\v\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF'), ''),
+            case btrim(coalesce(p.dept, ''), E' \t\r\n\f\v\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF')
               when '진료실' then 'clinical_consult'
               when '상담' then 'clinical_consult'
               when '데스크' then 'desk'
@@ -436,15 +479,15 @@ as $$
               else ''
             end
           ) as group_code,
-          nullif(btrim(p.job_group), '') as raw_group,
-          btrim(coalesce(p.dept, '')) as raw_dept
+          nullif(btrim(p.job_group, E' \t\r\n\f\v\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF'), '') as raw_group,
+          btrim(coalesce(p.dept, ''), E' \t\r\n\f\v\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF') as raw_dept
       ) g
       where p.user_id = auth.uid()
         and not exists (
           select 1 from public.app_settings s
           where g.group_code <> ''
             and s.key = 'manual.url.' || g.group_code
-            and btrim(coalesce(s.value, ''), E' \t\r\n\f\v\u00A0') ~* '^https?://[^[:space:]/\?#<>"''\\`@:]+(:[0-9]{1,5})?([/\?#][^[:space:]<>"''\\`]*)?$'
+            and btrim(coalesce(s.value, ''), E' \t\r\n\f\v\u00A0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF') ~* E'^https?://[^ \t\r\n\f\v\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF/\\?#<>"''\\\\`@:]+(:[0-9]{1,5})?([/\\?#][^ \t\r\n\f\v\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF<>"''\\\\`]*)?$'
         )
         and case
           when g.raw_group is not null then g.raw_group = 'clinical_consult'
@@ -820,7 +863,8 @@ security definer
 set search_path = ''
 as $$
 declare
-  v_check text;
+  v_check_space text;
+  v_check_strip text;
   v_sample text;
   v_norm text;
   v_dept text;
@@ -832,8 +876,11 @@ begin
   if p_badge not in ('supplement', 'missing') then
     raise exception 'invalid badge';
   end if;
-  v_check := lower(regexp_replace(coalesce(p_question, ''), E'[\\s\u00A0\u1680\u2000-\u200B\u2028\u2029\u202F\u205F\u3000\uFEFF]+', ' ', 'g'));
-  if v_check ~ '(기공차트|기공물|리메이크 장부|장착 대기|기공실 현황|기공 현황|보철 배송|지르코니아 대기|기공 납기|보철 왔|기공 보드|교정보드|교정 보드|교정 케이스|교정케이스|슈어스마일|인비절라인|투명교정|교정 배송|교정 환자|다음 내원|차트 ?번호|주민 ?번호|환자 ?연락처|진료 ?메모|히든 ?메모|처방 ?내역|수납 ?내역|\d{6} ?-? ?[1-4]\d{6}|차트 ?[:#]? ?\d{3,})' then
+  -- 폭 없는 문자를 공백 치환('다음\u200B내원')과 제거('기공\u200B차트') 양쪽 모두 검사한다.
+  v_check_space := lower(regexp_replace(coalesce(p_question, ''), E'[[:space:]\u00A0\u1680\u2000-\u200B\u200C\u200D\u2028\u2029\u202F\u205F\u2060\u3000\uFEFF\u00AD]+', ' ', 'g'));
+  v_check_strip := lower(regexp_replace(regexp_replace(coalesce(p_question, ''), E'[\u200B\u200C\u200D\u2060\uFEFF\u00AD]+', '', 'g'), E'[[:space:]\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+', ' ', 'g'));
+  if v_check_space ~ '(기공차트|기공물|리메이크 장부|장착 대기|기공실 현황|기공 현황|보철 배송|지르코니아 대기|기공 납기|보철 왔|기공 보드|교정보드|교정 보드|교정 케이스|교정케이스|슈어스마일|인비절라인|투명교정|교정 배송|교정 환자|다음 내원|차트 ?번호|주민 ?번호|환자 ?연락처|진료 ?메모|히든 ?메모|처방 ?내역|수납 ?내역|\d{6} ?-? ?[1-4]\d{6}|차트 ?[:#]? ?\d{3,})'
+     or v_check_strip ~ '(기공차트|기공물|리메이크 장부|장착 대기|기공실 현황|기공 현황|보철 배송|지르코니아 대기|기공 납기|보철 왔|기공 보드|교정보드|교정 보드|교정 케이스|교정케이스|슈어스마일|인비절라인|투명교정|교정 배송|교정 환자|다음 내원|차트 ?번호|주민 ?번호|환자 ?연락처|진료 ?메모|히든 ?메모|처방 ?내역|수납 ?내역|\d{6} ?-? ?[1-4]\d{6}|차트 ?[:#]? ?\d{3,})' then
     raise exception 'board_query_blocked';
   end if;
   v_sample := left(public.staff_ai_mask_pii(p_question), 240);
