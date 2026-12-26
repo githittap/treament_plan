@@ -1371,3 +1371,109 @@ test('신규: 용어·사용설명서 데이터·검색 필터 및 배지 마우
   assert.match(jwHtml, /title="[^"]*차단 시각보다 이전/);
   assert.match(jwHtml, /title="[^"]*직접 검색해 무료 결과로 들어온/);
 });
+
+test('신규: 모바일 브라우저(vid:) 차단 표시·설명서·returnBannedVid 및 원본 IP 연동 복구', async () => {
+  const ctx = makeSandbox({ window: {}, trafficNormalizeIp: x => String(x || '').trim() });
+  const guideHtml = ctx.trafficGuideBodyHtml('2트랙');
+  assert.match(guideHtml, /재접속 2트랙 자동 차단/);
+
+  const vidItem = {
+    key: 'vid:v_mob12345',
+    ip: '',
+    vid: 'v_mob12345',
+    observed_ip: '106.101.43.200',
+    reentry_source_ip: '203.244.10.1',
+    ip_version: 0,
+    banned_at: '2026-12-26T11:30:00+09:00',
+    status: 'banned',
+    memo: '재접속 브라우저 자동BAN (원장차단 203.244.10.1 · 모바일 IP 미차단)',
+    ad_sync: { naver: 'not_applicable', google: 'not_applicable' },
+  };
+  const archHtml = ctx.banArchivePanelHtml({
+    settings: { 'visitor_watch.ban_archive': JSON.stringify({ items: [vidItem] }) },
+    isOwner: true,
+    labelMap: new Map([['vid:v_mob12345', { label: 'banned' }]]),
+  });
+  assert.match(archHtml, /📱 브라우저 v_mob12345/);
+  assert.match(archHtml, /원본 차단 IP: 203\.244\.10\.1/);
+  assert.match(archHtml, /해당없음\(모바일 브라우저 차단\)/);
+  assert.match(archHtml, /returnBannedVid\('v_mob12345'\)/);
+
+  const exportRows = ctx.banArchiveRowsForExport([vidItem]);
+  assert.equal(exportRows[1][2], 'vid:v_mob12345');
+  assert.equal(exportRows[1][3], '브라우저');
+  assert.equal(exportRows[1][16], '해당없음');
+
+  // returnBannedVid updates visitor_ip_labels + ban_archive
+  const updated = [];
+  const upserts = [];
+  let rendered = 0;
+  const rCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '갱신됨',
+    SETTINGS: { 'visitor_watch.ban_archive': JSON.stringify({ updated_at: '', items: [{ ...vidItem }] }) },
+    confirm: () => true,
+    alert: () => {},
+    render: async () => { rendered++; },
+    sb: {
+      from: tbl => ({
+        update: vals => {
+          const chain = {
+            eq: (col, val) => { chain._eqs.push([col, val]); return chain; },
+            select: async () => { updated.push({ tbl, vals, eqs: chain._eqs }); return { data: [{ key: 'vid:v_mob12345' }], error: null }; },
+            _eqs: [],
+          };
+          return chain;
+        },
+        upsert: async payload => { upserts.push({ tbl, payload }); return { error: null }; },
+      }),
+    },
+  });
+  await rCtx.returnBannedVid('v_mob12345');
+  assert.equal(updated.length, 1);
+  assert.equal(updated[0].vals.label, 'auto_ban_exempt');
+  assert.equal(upserts.length, 1);
+  assert.equal(JSON.parse(upserts[0].payload.value).items[0].status, 'returned');
+  assert.equal(rendered, 1);
+
+  // returnBannedVisitor also restores linked vid: derived from that IP
+  const linkedUpdated = [];
+  const linkedUpserts = [];
+  const lCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '갱신됨',
+    TRAFFIC_LABEL_ROWS: [
+      { key: 'ip:203.244.10.1', label: 'banned', memo: '원장 수동 차단' },
+      { key: 'vid:v_mob12345', label: 'banned', memo: '재접속 브라우저 자동BAN (원장차단 203.244.10.1 · 모바일 IP 미차단)' },
+    ],
+    SETTINGS: { 'visitor_watch.ban_archive': JSON.stringify({ updated_at: '', items: [{ key: 'ip:203.244.10.1', ip: '203.244.10.1', status: 'banned' }, { ...vidItem }] }) },
+    confirm: () => true,
+    alert: () => {},
+    render: async () => {},
+    trafficNormalizeIp: x => String(x || '').trim(),
+    sb: {
+      from: tbl => ({
+        update: vals => {
+          const chain = {
+            eq: (col, val) => { chain._eqs.push([col, val]); return chain; },
+            select: async () => { linkedUpdated.push({ tbl, vals, eqs: chain._eqs }); return { data: [{ key: 'ok' }], error: null }; },
+            _eqs: [],
+          };
+          return chain;
+        },
+        upsert: async payload => { linkedUpserts.push({ tbl, payload }); return { error: null }; },
+      }),
+    },
+  });
+  await lCtx.returnBannedVisitor('203.244.10.1');
+  const touchedKeys = linkedUpdated.map(u => (u.eqs.find(e => e[0] === 'key') || [])[1]);
+  assert.ok(touchedKeys.includes('ip:203.244.10.1'));
+  assert.ok(touchedKeys.includes('vid:v_mob12345'));
+  const savedArch = JSON.parse(linkedUpserts[0].payload.value).items;
+  assert.equal(savedArch.find(x => x.key === 'ip:203.244.10.1').status, 'returned');
+  assert.equal(savedArch.find(x => x.key === 'vid:v_mob12345').status, 'returned');
+});

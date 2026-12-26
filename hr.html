@@ -6757,6 +6757,37 @@ async function setVisitorLabel(key,label,curMemo,expectedLabel){
       if(!(res&&Array.isArray(res.data)&&!res.data.length))allEmpty=false;
     }
     if(allEmpty){alert('해제 권한이 없거나 이미 해제된 항목입니다.');return;}
+    /* 원장 IP 차단을 해제할 때 그 IP에서 파생된 모바일 브라우저(vid:) 차단도 함께 해제해 영구 잠금 방지 */
+    if(expected==='banned'&&key.startsWith('ip:')){
+      const relCleanIp=normKeyIp(key);
+      if(relCleanIp){
+        const ipBoundaryRe=new RegExp('(?:^|[^0-9a-fA-F:.])'+relCleanIp.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?:$|[^0-9a-fA-F:.])');
+        const linkedVids=new Set();
+        const vidsWithStructuredSrc=new Set();
+        let archFresh=false;
+        try{
+          const arch=await banArchiveFetchFresh();
+          archFresh=Boolean(arch&&arch.fresh!==false);
+          (arch.items||[]).forEach(it=>{
+            if(!it||typeof it.key!=='string'||!it.key.startsWith('vid:'))return;
+            const sIp=trafficNormalizeIp(it.reentry_source_ip||'');
+            if(sIp){
+              vidsWithStructuredSrc.add(it.key);
+              if(sIp===relCleanIp)linkedVids.add(it.key);
+            }
+          });
+        }catch(_){}
+        if(archFresh){
+          (TRAFFIC_LABEL_ROWS||[]).forEach(r=>{
+            if(r&&typeof r.key==='string'&&r.key.startsWith('vid:')&&!vidsWithStructuredSrc.has(r.key)&&r.label==='banned'&&ipBoundaryRe.test(String(r.memo||'')))linkedVids.add(r.key);
+          });
+        }
+        for(const vk of linkedVids){
+          const vr=await sb.from(T).delete().eq('key',vk).eq('label','banned').select('key');
+          if(vr&&vr.error){alert('연결된 모바일 브라우저 차단 해제 실패('+vk+'): '+vr.error.message);}
+        }
+      }
+    }
     render();return;
   }
   const memo=curMemo!==undefined?curMemo:'';
@@ -6834,7 +6865,7 @@ async function editVisitorMemo(key,curLabel,curMemo){
     if(effKey.startsWith('ip:')&&typeof banArchiveGet==='function'&&typeof SETTINGS==='object'&&SETTINGS){
       try{
         const cleanIp=trafficNormalizeIp(effKey.slice(3))||effKey.slice(3);
-        const arch=banArchiveGet(SETTINGS);
+        const arch=await banArchiveFetchFresh();
         const idx=arch.items.findIndex(x=>x&&(trafficNormalizeIp(x.ip)||String(x.ip||'').trim())===cleanIp);
         if(idx>=0){
           arch.items[idx].memo=nextB.trim();
@@ -7280,18 +7311,19 @@ async function renderTraffic(m){
   const bannedList=(lblRes.data||[]).filter(x=>x.label==='banned').sort((a,b)=>String(b.updated_at||'').localeCompare(String(a.updated_at||'')));
   const isFalseBanFn=typeof banIsFalseBanAlert==='function'?banIsFalseBanAlert:trafficLocalIsFalseBanAlert;
   const bannedSnapOf=b=>{
-    if(!isOwner||!b||!b.key||b.key.startsWith('fp:'))return null;
-    const nip=trafficNormalizeIp(b.key.replace(/^(ip:|fp:)/,''));
+    if(!isOwner||!b||!b.key||b.key.startsWith('fp:')||b.key.startsWith('vid:'))return null;
+    const nip=trafficNormalizeIp(b.key.replace(/^(ip:|fp:|vid:)/,''));
     return (nip&&typeof banFindSnapshotForIp==='function')?banFindSnapshotForIp(nip,typeof SETTINGS==='object'?SETTINGS:null):null;
   };
   const renderBannedRow=b=>{
     const isFp=b.key.startsWith('fp:');
-    const disp=b.key.replace(/^(ip:|fp:)/,'');
-    const cleanIp=isFp?'':trafficNormalizeIp(disp);
+    const isVid=b.key.startsWith('vid:');
+    const disp=b.key.replace(/^(ip:|fp:|vid:)/,'');
+    const cleanIp=(isFp||isVid)?'':trafficNormalizeIp(disp);
     const exactKey=!!LK.nq&&(disp.toLowerCase()===LK.nq||(b.key.startsWith('ip:')&&!!cleanIp&&cleanIp===trafficNormalizeIp(LK.nq)));
     const lockB=!!lblErrLock||(LK.on&&!exactKey);
-    const canExpand=!isFp&&isOwner&&!!cleanIp&&typeof toggleBannedIpHistory==='function';
-    const snap=(!isFp&&isOwner&&typeof banFindSnapshotForIp==='function')?banFindSnapshotForIp(cleanIp,typeof SETTINGS==='object'?SETTINGS:null):null;
+    const canExpand=!isFp&&!isVid&&isOwner&&!!cleanIp&&typeof toggleBannedIpHistory==='function';
+    const snap=(!isFp&&!isVid&&isOwner&&typeof banFindSnapshotForIp==='function')?banFindSnapshotForIp(cleanIp,typeof SETTINGS==='object'?SETTINGS:null):null;
     const isWarn=isFalseBanFn(snap);
     const warnPct=(isWarn&&snap&&snap.false_ban_patient_prob!=null)?Math.round(Number(snap.false_ban_patient_prob)*100):null;
     const hSt=(canExpand&&typeof banHistoryState==='function')?banHistoryState():null;
@@ -7305,7 +7337,9 @@ async function renderTraffic(m){
     }else if(isOwner){
       const pairBtns=[];
       if(histBtn)pairBtns.push(histBtn);
-      if(!isFp&&cleanIp&&isWarn){
+      if(isVid){
+        pairBtns.push(`<button type="button" class="mini stamp" title="모바일 브라우저 차단을 풀고 앞으로 자동 차단에서도 제외합니다" onclick="returnBannedVid('${jevJsArg(disp)}')">↩️ 복구</button>`);
+      }else if(!isFp&&cleanIp&&isWarn){
         pairBtns.push(`<button type="button" class="mini stamp" title="차단을 풀고 앞으로 자동 차단에서도 영구 제외합니다 (실제 동네환자용)" onclick="returnBannedVisitor('${jevJsArg(cleanIp)}')">↩️ 복구</button>`);
         pairBtns.push(`<button type="button" class="mini" title="차단은 그대로 두고 동네환자 경고 딱지만 끕니다" onclick="keepBannedDismissWarn('${jevJsArg(cleanIp)}')">🚫 차단 유지</button>`);
       }
@@ -7314,8 +7348,9 @@ async function renderTraffic(m){
     }
     const drawerInner=(canExpand&&isOpen&&typeof banHistoryDrawerHtml==='function')?banHistoryDrawerHtml({ip:cleanIp,snapshot:snap,visits:hSt.cache[cleanIp],loading:Boolean(hSt.loading[cleanIp]),error:hSt.err[cleanIp]||'',isOwner:true}):'';
     const rowCls=[canExpand?'ban-ip-row':'',isOpen?'open':'',isWarn?'ban-warn-row':''].filter(Boolean).join(' ');
+    const typeNote=isVid?'📱 모바일 브라우저 표식 · IP 미차단(브라우저 차단 적용중)':(isFp?'옛 기기 기록 · 현재 차단 미적용 — 해제로 정리':'IP 주소');
     const mainRow=`<tr class="${rowCls}"${canExpand?` data-ban-row-ip="${esc(cleanIp)}" onclick="toggleBannedIpHistory('${jevJsArg(cleanIp)}',event)"`:''}>
-      <td style="font-family:monospace;font-size:12.5px"><b>${esc(disp)}</b> <span class="sub">(${isFp?'옛 기기 기록 · 현재 차단 미적용 — 해제로 정리':'IP 주소'})</span>${warnBadge}${locSub}</td>
+      <td style="font-family:monospace;font-size:12.5px"><b>${esc(disp)}</b> <span class="sub">(${typeNote})</span>${warnBadge}${locSub}</td>
       <td>${esc(b.memo||'영구 차단')}${(isOwner&&!lockB)?` <button type="button" class="mini" style="padding:1px 5px;font-size:11px;margin-left:4px" title="사유 메모 수정" onclick="event.stopPropagation();trafficMemoBtn(this)"${dattr('lbl-key',b.key)}${dattr('lbl-val','banned')}${dattr('lbl-memo',b.memo||'')}>✏️</button>`:''}</td>
       <td style="white-space:nowrap">${fmtTime(b.updated_at)}</td>
       <td style="white-space:nowrap">${actHtml}</td>
@@ -7546,7 +7581,7 @@ async function renderTraffic(m){
       if(matchedBanKeys.has(b.key)||(bNorm&&matchedBanKeys.has('ipnorm:'+bNorm)))return true;
       if(exactNorm)return b.key.startsWith('ip:')&&bNorm===exactNorm;
       if(hasExactCid)return false;
-      return trafficRowMatchesQuery([b.key,b.key.replace(/^(ip:|fp:)/,''),b.memo],nq);
+      return trafficRowMatchesQuery([b.key,b.key.replace(/^(ip:|fp:|vid:)/,''),b.memo],nq);
     }):bannedList;
     /* 「고정 의심 IP 복사」는 검색 뒤 남은 행 중 대상 IP가 하나로 확정되고 2일 이상 실제 관측된 IP만(확인 중인 부분 일치 행은 제외) */
     const fixedSet=new Set();
@@ -10011,6 +10046,7 @@ function trafficGuideSections(){
       items:[
         {term:'📅 주간재방문',badge:'b mid',desc:'하루에 여러 번 온 게 아니라, 며칠 또는 매주 간격을 두고 다시 들어온 반복 방문자입니다.'},
         {term:'🚨 차단 후 재접속',badge:'b no',desc:'이미 영구 차단된 IP의 「차단 시각 이후」에 같은 기기 흔적(① 브라우저 출입증 ② 클래리티 ID ③ 화면·그래픽·소리 기기 지문 ④ 공식 홈 자체통계 지문)으로 IP만 바꿔 다시 들어온 시도입니다. 즉시 점검·추가 차단 대상입니다.'},
+        {term:'⚡ 재접속 2트랙 자동 차단',badge:'b no',desc:'원장이 직접 영구차단한 대상이 브라우저 고유 표식(vid)까지 완전 일치한 채 차단 시각 이후 재접속하면, 유선·PC는 새 IP를 자동 영구차단하고 모바일은 일반 환자 보호를 위해 IP 대신 그 폰의 브라우저 표식만 자동 차단합니다. 자동BAN 출신이나 기기 지문만 비슷한 건은 경보만 유지하며, 원본 IP를 복구·해제하면 연결된 브라우저 차단도 함께 풀립니다.'},
         {term:'🔗 차단기기 옛 IP',badge:'b wait',desc:'같은 기기 흔적이 겹치지만, 이 IP의 마지막 접속 시각이 매칭된 차단 IP의 「차단 시각 이전」인 옛 접속 기록입니다. 차단이 뚫린 것은 아니며, 차단 전부터 쓰던 짝꿍 IP입니다.'},
         {term:'IP 옆 +1 · +3 / 지역 불일치',badge:'b mid',desc:'「+N」은 같은 기기로 묶인 추가 IP 개수입니다. 통신사 공용 IP나 모바일 망은 수원·하남처럼 인접 도시로 위치가 흔들릴 수 있어 지역 하나만으로 판단하지 않고 행동·영상을 함께 봅니다.'},
         {term:'WinPC (관리 프로그램 아님)',badge:'b mid',desc:'홈페이지 관리 프로그램(WinSCP)이 아니라 일반 「윈도우 컴퓨터(데스크톱·노트북)」에서 크롬·엣지 등으로 접속했다는 뜻입니다.'},
@@ -10263,7 +10299,7 @@ async function saveManualIpMemo(){
         if(res&&!res.error&&!(Array.isArray(res.data)&&res.data.length)){alert(TRAFFIC_STALE_MSG);render();return;}
         if(existing.label==='banned'&&!res.error&&typeof banArchiveGet==='function'&&typeof SETTINGS==='object'&&SETTINGS){
           try{
-            const arch=banArchiveGet(SETTINGS);
+            const arch=await banArchiveFetchFresh();
             const idx=arch.items.findIndex(x=>x&&(trafficNormalizeIp(x.ip)||String(x.ip||'').trim())===cleanIp);
             if(idx>=0){
               arch.items[idx].memo=memo;
@@ -10307,7 +10343,7 @@ async function trafficMemoDbSaveInline(key,curLabel,btn){
   if(curLabel==='banned'&&key.startsWith('ip:')&&typeof banArchiveGet==='function'&&typeof SETTINGS==='object'&&SETTINGS){
     try{
       const cleanIp=trafficNormalizeIp(key.slice(3))||key.slice(3);
-      const arch=banArchiveGet(SETTINGS);
+      const arch=await banArchiveFetchFresh();
       const idx=arch.items.findIndex(x=>x&&(trafficNormalizeIp(x.ip)||String(x.ip||'').trim())===cleanIp);
       if(idx>=0){
         arch.items[idx].memo=nextMemo;
@@ -10445,11 +10481,40 @@ function banArchiveGet(settings){
     return {updated_at:String((obj&&obj.updated_at)||''),items:Array.isArray(obj&&obj.items)?obj.items:[]};
   }catch(_){return {updated_at:'',items:[]};}
 }
+async function banArchiveFetchFresh(){
+  let noSelectMock=false;
+  try{
+    if(typeof sb!=='undefined'&&sb&&typeof sb.from==='function'){
+      const q=sb.from('app_settings');
+      if(q&&typeof q.select==='function'){
+        const res=await q.select('value').eq('key','visitor_watch.ban_archive').limit(1);
+        if(res&&!res.error&&Array.isArray(res.data)){
+          if(res.data[0]&&res.data[0].value){
+            const raw=res.data[0].value;
+            const obj=typeof raw==='string'?JSON.parse(raw):raw;
+            if(obj&&Array.isArray(obj.items)){
+              if(typeof SETTINGS==='object'&&SETTINGS)SETTINGS['visitor_watch.ban_archive']=typeof raw==='string'?raw:JSON.stringify(obj);
+              return {updated_at:String(obj.updated_at||''),items:obj.items,fresh:true};
+            }
+          }else{
+            return {updated_at:'',items:[],fresh:true};
+          }
+        }
+      }else if(q){
+        noSelectMock=true;
+      }
+    }
+  }catch(_){
+    noSelectMock=false;
+  }
+  const fb=banArchiveGet(typeof SETTINGS==='object'?SETTINGS:null);
+  return {updated_at:fb.updated_at,items:fb.items,fresh:noSelectMock};
+}
 async function banArchiveAppendFromBan(cleanIp,memo){
   if(typeof ME==='undefined'||ME.role!=='owner'||typeof sb==='undefined')return;
   const rep=jevWatchReport(SETTINGS);
   const hit=rep&&Array.isArray(rep.items)?rep.items.find(it=>it&&(it.ip===cleanIp||(Array.isArray(it.ips)&&it.ips.includes(cleanIp)))):null;
-  const arch=banArchiveGet(SETTINGS);
+  const arch=await banArchiveFetchFresh();
   const isV6=String(cleanIp).includes(':');
   const nowIso=new Date(Date.now()+9*3600*1000).toISOString().replace('Z','+09:00').slice(0,19)+'+09:00';
   const entry={
@@ -10478,6 +10543,7 @@ async function banArchiveAppendFromBan(cleanIp,memo){
     clarity_player_url:hit?String(hit.clarity_player_url||''):'',
     clarity_recordings_url:hit?String(hit.clarity_recordings_url||''):'',
     ad_sync:{naver:isV6?'ipv4_only':'pending',google:'pending'},
+    source:'manual_owner',
     batch:'hub'
   };
   const nextItems=[entry,...arch.items.filter(x=>x&&x.ip!==cleanIp)];
@@ -10499,8 +10565,40 @@ async function returnBannedVisitor(ip){
   if(error){alert('복구 실패: '+error.message);return;}
   if(!Array.isArray(data)||!data.length){alert(TRAFFIC_STALE_MSG);if(typeof render==='function')render();return;}
   try{
-    const arch=banArchiveGet(SETTINGS);
-    const idx=arch.items.findIndex(x=>x&&(typeof trafficNormalizeIp==='function'?trafficNormalizeIp(x.ip):String(x.ip||'').trim())===cleanIp);
+    const arch=await banArchiveFetchFresh();
+    /* 원본 IP 복구 시 그 IP에서 파생된 모바일 브라우저(vid:) 차단도 함께 복구해 영구 잠금 방지 */
+    const ipBoundaryRe=new RegExp('(?:^|[^0-9a-fA-F:.])'+cleanIp.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'(?:$|[^0-9a-fA-F:.])');
+    const linkedVidKeys=new Set();
+    const vidsWithStructuredSrc=new Set();
+    (arch.items||[]).forEach(x=>{
+      if(!x||typeof x.key!=='string'||!x.key.startsWith('vid:'))return;
+      const sIp=trafficNormalizeIp(x.reentry_source_ip||'');
+      if(sIp){
+        vidsWithStructuredSrc.add(x.key);
+        if(sIp===cleanIp)linkedVidKeys.add(x.key);
+      }
+    });
+    if(arch.fresh!==false){
+      (typeof TRAFFIC_LABEL_ROWS!=='undefined'&&Array.isArray(TRAFFIC_LABEL_ROWS)?TRAFFIC_LABEL_ROWS:[]).forEach(r=>{
+        if(r&&typeof r.key==='string'&&r.key.startsWith('vid:')&&!vidsWithStructuredSrc.has(r.key)&&r.label==='banned'&&ipBoundaryRe.test(String(r.memo||'')))linkedVidKeys.add(r.key);
+      });
+    }
+    for(const vk of linkedVidKeys){
+      const vr=await sb.from('visitor_ip_labels').update({label:'auto_ban_exempt',memo,updated_at:new Date().toISOString()}).eq('key',vk).eq('label','banned').select('key');
+      if(vr&&vr.error){
+        alert('연결된 모바일 브라우저 복구 실패('+vk+'): '+vr.error.message);
+        continue;
+      }
+      if(vr&&Array.isArray(vr.data)&&vr.data.length){
+        const vIdx=arch.items.findIndex(x=>x&&x.key===vk);
+        if(vIdx>=0){
+          arch.items[vIdx].status='returned';
+          arch.items[vIdx].returned_at=nowIso;
+          arch.items[vIdx].memo=memo;
+        }
+      }
+    }
+    const idx=arch.items.findIndex(x=>x&&!String(x.key||'').startsWith('vid:')&&(typeof trafficNormalizeIp==='function'?trafficNormalizeIp(x.ip):String(x.ip||'').trim())===cleanIp);
     if(idx>=0){
       arch.items[idx].status='returned';
       arch.items[idx].returned_at=nowIso;
@@ -10518,6 +10616,37 @@ async function returnBannedVisitor(ip){
   }catch(e){console.warn('ban_archive sync error:',e);}
   if(typeof render==='function')render();
 }
+async function returnBannedVid(vid){
+  if(typeof ME==='undefined'||ME.role!=='owner'||typeof sb==='undefined')return;
+  if(typeof TRAFFIC_LABELS_LOCKED!=='undefined'&&TRAFFIC_LABELS_LOCKED){alert(TRAFFIC_LOCK_MSG);return;}
+  const cleanVid=String(vid||'').trim().toLowerCase();
+  if(!/^v_[a-z0-9_-]{3,32}$/.test(cleanVid)){alert('올바른 브라우저 표식이 아닙니다.');return;}
+  if(!confirm(`[모바일 브라우저 복구 확인]\n대상: ${cleanVid}\n\n브라우저 차단을 해제하고 '자동BAN 제외' 목록으로 복구할까요?`))return;
+  const key='vid:'+cleanVid;
+  const today=new Date(Date.now()+9*3600*1000).toISOString().slice(0,10);
+  const nowIso=new Date(Date.now()+9*3600*1000).toISOString().replace('Z','+09:00').slice(0,19)+'+09:00';
+  const memo=`원장 복구(모바일 브라우저 자동차단 제외) · ${today}`;
+  const {data,error}=await sb.from('visitor_ip_labels').update({label:'auto_ban_exempt',memo,updated_at:new Date().toISOString()}).eq('key',key).eq('label','banned').select('key');
+  if(error){alert('복구 실패: '+error.message);return;}
+  if(!Array.isArray(data)||!data.length){alert(TRAFFIC_STALE_MSG);if(typeof render==='function')render();return;}
+  try{
+    const arch=await banArchiveFetchFresh();
+    const idx=arch.items.findIndex(x=>x&&x.key===key);
+    if(idx>=0){
+      arch.items[idx].status='returned';
+      arch.items[idx].returned_at=nowIso;
+      arch.items[idx].memo=memo;
+      arch.items[idx].ad_sync={naver:'not_applicable',google:'not_applicable'};
+    }else{
+      arch.items.unshift({key,ip:'',vid:cleanVid,ip_version:0,banned_at:nowIso,returned_at:nowIso,status:'returned',memo,ad_sync:{naver:'not_applicable',google:'not_applicable'},batch:'hub_return_vid'});
+    }
+    arch.updated_at=nowIso;
+    const val=JSON.stringify(arch);
+    const arRes=await sb.from('app_settings').upsert({key:'visitor_watch.ban_archive',value:val},{onConflict:'key'});
+    if(!arRes||!arRes.error){if(typeof SETTINGS==='object'&&SETTINGS)SETTINGS['visitor_watch.ban_archive']=val;}
+  }catch(e){console.warn('ban_archive vid sync error:',e);}
+  if(typeof render==='function')render();
+}
 async function keepBannedDismissWarn(ip){
   if(typeof ME==='undefined'||ME.role!=='owner'||typeof sb==='undefined')return;
   if(typeof TRAFFIC_LABELS_LOCKED!=='undefined'&&TRAFFIC_LABELS_LOCKED){alert(TRAFFIC_LOCK_MSG);return;}
@@ -10525,7 +10654,7 @@ async function keepBannedDismissWarn(ip){
   if(!cleanIp){alert('올바른 IP 주소가 아닙니다.');return;}
   if(!confirm(`[차단 유지 확인]\n대상: ${cleanIp}\n\n영구 차단은 그대로 유지하고, '동네환자 오차단 가능' 경고 딱지만 해제할까요?`))return;
   const nowIso=new Date(Date.now()+9*3600*1000).toISOString().replace('Z','+09:00').slice(0,19)+'+09:00';
-  const arch=banArchiveGet(typeof SETTINGS==='object'?SETTINGS:null);
+  const arch=await banArchiveFetchFresh();
   const idx=arch.items.findIndex(x=>x&&(typeof trafficNormalizeIp==='function'?trafficNormalizeIp(x.ip):String(x.ip||'').trim())===cleanIp);
   if(idx>=0){
     arch.items[idx].false_ban_alert=false;
@@ -10541,13 +10670,15 @@ async function keepBannedDismissWarn(ip){
   if(typeof SETTINGS==='object'&&SETTINGS)SETTINGS['visitor_watch.ban_archive']=val;
   if(typeof render==='function')render();
 }
-async function banArchiveSaveMemo(ip,btn){
+async function banArchiveSaveMemo(targetKeyOrIp,btn){
   if(typeof ME==='undefined'||ME.role!=='owner'||typeof sb==='undefined')return;
   const row=btn&&btn.closest?btn.closest('tr'):null;
   const inp=row&&row.querySelector('.ban-arch-memo');
   const nextMemo=inp?inp.value.trim():'';
-  const arch=banArchiveGet(SETTINGS);
-  const idx=arch.items.findIndex(x=>x&&x.ip===ip);
+  const rawTarget=String(targetKeyOrIp||'').trim();
+  const isVidKey=rawTarget.startsWith('vid:');
+  const arch=await banArchiveFetchFresh();
+  const idx=arch.items.findIndex(x=>x&&(isVidKey?x.key===rawTarget:(x.ip===rawTarget||x.key===rawTarget)));
   if(idx<0)return;
   arch.items[idx].memo=nextMemo;
   arch.updated_at=new Date().toISOString();
@@ -10555,9 +10686,13 @@ async function banArchiveSaveMemo(ip,btn){
   const {error}=await sb.from('app_settings').upsert({key:'visitor_watch.ban_archive',value:val},{onConflict:'key'});
   if(error){alert('메모 저장 실패: '+error.message);return;}
   try{
-    const cleanIp=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(ip):String(ip||'').trim();
-    if(cleanIp){
-      await sb.from('visitor_ip_labels').update({memo:nextMemo,updated_at:new Date().toISOString()}).eq('key','ip:'+cleanIp).eq('label','banned');
+    if(isVidKey){
+      await sb.from('visitor_ip_labels').update({memo:nextMemo,updated_at:new Date().toISOString()}).eq('key',rawTarget).eq('label','banned');
+    }else{
+      const cleanIp=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(rawTarget):rawTarget;
+      if(cleanIp){
+        await sb.from('visitor_ip_labels').update({memo:nextMemo,updated_at:new Date().toISOString()}).eq('key','ip:'+cleanIp).eq('label','banned');
+      }
     }
   }catch(_){}
   if(typeof SETTINGS==='object'&&SETTINGS)SETTINGS['visitor_watch.ban_archive']=val;
@@ -10569,12 +10704,13 @@ function banArchiveRowsForExport(items){
   const rows=items.map(it=>{
     const secs=(Array.isArray(it.sections_viewed)?it.sections_viewed:[]).map(s=>jevWatchSectionMeta(s).label).join(' / ');
     const ad=it.ad_sync||{};
+    const isVidRow=String(it.key||'').startsWith('vid:');
     const stTxt=it.status==='returned'?'복구됨':(it.status==='released'?'해제됨':'차단중');
     return [
       stTxt,
       String(it.banned_at||'').replace('T',' ').slice(0,16),
-      it.ip||'',
-      'IPv'+(it.ip_version||(String(it.ip||'').includes(':')?6:4)),
+      isVidRow?(it.key||it.vid||''):(it.ip||''),
+      isVidRow?'브라우저':('IPv'+(it.ip_version||(String(it.ip||'').includes(':')?6:4))),
       jevKoLoc(it.cities,it.country),
       jevKoDevice(it.device_type||''),
       jevKoChannel(it.traffic_source||''),
@@ -10587,8 +10723,8 @@ function banArchiveRowsForExport(items){
       jevWatchSuspectLabel(it.suspect_type),
       it.clarity_id||'',
       it.clarity_player_url||it.clarity_recordings_url||'',
-      banKoAdSync(ad.naver),
-      banKoAdSync(ad.google),
+      isVidRow?'해당없음':banKoAdSync(ad.naver),
+      isVidRow?'해당없음':banKoAdSync(ad.google),
       it.memo||''
     ];
   });
@@ -10624,17 +10760,20 @@ function banArchivePanelHtml({settings,isOwner,labelMap}={}){
   const filteredItems=banFilter==='returned'
     ?arch.items.filter(it=>{
       if(!it)return false;
-      const liveLbl=(labelMap&&labelMap.get('ip:'+trafficNormalizeIp(it.ip)))||null;
+      const isVidIt=String(it.key||'').startsWith('vid:');
+      const liveLbl=(labelMap&&(isVidIt?labelMap.get(it.key):labelMap.get('ip:'+trafficNormalizeIp(it.ip))))||null;
       return it.status==='returned'||(liveLbl&&liveLbl.label==='auto_ban_exempt');
     })
     :banFilter==='warn'
     ?arch.items.filter(it=>{
-      if(!it)return false;
+      if(!it||String(it.key||'').startsWith('vid:'))return false;
       const liveLbl=(labelMap&&labelMap.get('ip:'+trafficNormalizeIp(it.ip)))||null;
       return Boolean(liveLbl&&liveLbl.label==='banned')&&banIsFalseBanAlert(it);
     })
     :arch.items;
   const rows=filteredItems.map(it=>{
+    const isVidEntry=String(it.key||'').startsWith('vid:');
+    const vidDisp=isVidEntry?(it.vid||String(it.key).slice(4)):'';
     const playerUrl=typeof it.clarity_player_url==='string'&&/^https:\/\/clarity\.microsoft\.com\/player\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(it.clarity_player_url)?it.clarity_player_url:'';
     const cid=typeof it.clarity_id==='string'&&/^[A-Za-z0-9_-]{4,64}$/.test(it.clarity_id)?it.clarity_id:'';
     const clarityHtml=playerUrl?`<a class="mini stamp" href="${esc(playerUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 영상</a>`
@@ -10642,29 +10781,37 @@ function banArchivePanelHtml({settings,isOwner,labelMap}={}){
     const trigs=(Array.isArray(it.triggers)?it.triggers:[]).map(t=>`<span class="b wait" style="font-size:10.5px">${esc(Object.prototype.hasOwnProperty.call(trigMap,t)?trigMap[t]:t)}</span>`).join(' ');
     const secHtml=jevWatchRenderSectionsHtml(it)||'<span class="sub">-</span>';
     const ad=it.ad_sync||{};
-    const adHtml=`<div class="sub">네이버: ${esc(banKoAdSync(ad.naver))}</div><div class="sub">구글: ${esc(banKoAdSync(ad.google))}</div>`;
+    const adHtml=isVidEntry?'<div class="sub">해당없음(모바일 브라우저 차단)</div>':`<div class="sub">네이버: ${esc(banKoAdSync(ad.naver))}</div><div class="sub">구글: ${esc(banKoAdSync(ad.google))}</div>`;
     const bannedDt=String(it.banned_at||'').replace('T',' ').slice(5,16)||'-';
-    const normArchIp=trafficNormalizeIp(it.ip);
-    const liveLbl=(labelMap&&labelMap.get('ip:'+normArchIp))||null;
+    const normArchIp=isVidEntry?'':trafficNormalizeIp(it.ip);
+    const liveLbl=(labelMap&&(isVidEntry?labelMap.get(it.key):labelMap.get('ip:'+normArchIp)))||null;
     const isStillBanned=liveLbl&&liveLbl.label==='banned';
-    const isWarn=banIsFalseBanAlert(it)&&Boolean(isStillBanned);
+    const isWarn=!isVidEntry&&banIsFalseBanAlert(it)&&Boolean(isStillBanned);
     const warnBadge=isWarn?`<div><span class="b wait" style="font-size:10px">⚠️ 동네환자 가능${it.false_ban_patient_prob!=null?` ${Math.round(Number(it.false_ban_patient_prob)*100)}%`:''}</span></div>`:'';
     let rowActs='';
     if(labelsLocked){
       rowActs='<div class="sub" style="margin-top:4px">딱지 조회 실패 — 새로고침 후 조작</div>';
     }else if(isStillBanned){
-      rowActs=`<div style="margin-top:4px"><span class="tr-btn-group"><button type="button" class="mini stamp" onclick="returnBannedVisitor('${jevJsArg(normArchIp||it.ip)}')">↩️ 복구</button>${isWarn?`<button type="button" class="mini" onclick="keepBannedDismissWarn('${jevJsArg(normArchIp||it.ip)}')">🚫 차단 유지</button>`:''}<button type="button" class="mini" onclick="setVisitorLabel('ip:${jevJsArg(normArchIp||it.ip)}','','','banned')">차단 해제</button></span></div>`;
-    }else{
+      if(isVidEntry){
+        rowActs=`<div style="margin-top:4px"><span class="tr-btn-group"><button type="button" class="mini stamp" onclick="returnBannedVid('${jevJsArg(vidDisp)}')">↩️ 복구</button><button type="button" class="mini" onclick="setVisitorLabel('${jevJsArg(it.key)}','','','banned')">차단 해제</button></span></div>`;
+      }else{
+        rowActs=`<div style="margin-top:4px"><span class="tr-btn-group"><button type="button" class="mini stamp" onclick="returnBannedVisitor('${jevJsArg(normArchIp||it.ip)}')">↩️ 복구</button>${isWarn?`<button type="button" class="mini" onclick="keepBannedDismissWarn('${jevJsArg(normArchIp||it.ip)}')">🚫 차단 유지</button>`:''}<button type="button" class="mini" onclick="setVisitorLabel('ip:${jevJsArg(normArchIp||it.ip)}','','','banned')">차단 해제</button></span></div>`;
+      }
+    }else if(!isVidEntry){
       rowActs=`<div style="margin-top:4px"><button type="button" class="mini" style="border-color:#ff4d4f;color:#ff7875" onclick="banVisitorPermanently('${jevJsArg(it.ip)}','','재차단')">🚫 재차단</button></div>`;
     }
+    const targetCellHtml=isVidEntry
+      ?`<b>📱 브라우저 ${esc(vidDisp)}</b><div class="sub">원본 차단 IP: ${esc(it.reentry_source_ip||'-')}</div><div class="sub">관측 모바일 IP: ${esc(it.observed_ip||'-')} (IP 미차단)</div>`
+      :`<b>${esc(it.ip||'-')}</b><div class="sub">${esc(jevKoLoc(it.cities,it.country))} · ${esc(jevKoDevice(it.device_type))}${it.traffic_source?` · ${esc(jevKoChannel(it.traffic_source))}`:''}</div><div class="sub">30일 ${Number(it.visits_30d||0)}회 · ${esc(jevWatchFmtDwell(it.total_dwell_sec||0))}</div>`;
+    const memoSaveArg=isVidEntry?it.key:(it.ip||'');
     return `<tr class="${isWarn&&isStillBanned?'ban-warn-row':''}">
       <td class="sub" style="white-space:nowrap">${esc(bannedDt)}${isStillBanned?'<div><span class="b no" style="font-size:10px">차단중</span></div>':(it.status==='returned'||(liveLbl&&liveLbl.label==='auto_ban_exempt')?'<div><span class="b ok" style="font-size:10px">↩️ 복구됨</span></div>':'<div><span class="b ok" style="font-size:10px">해제됨</span></div>')}${warnBadge}</td>
-      <td><b>${esc(it.ip||'-')}</b><div class="sub">${esc(jevKoLoc(it.cities,it.country))} · ${esc(jevKoDevice(it.device_type))}${it.traffic_source?` · ${esc(jevKoChannel(it.traffic_source))}`:''}</div><div class="sub">30일 ${Number(it.visits_30d||0)}회 · ${esc(jevWatchFmtDwell(it.total_dwell_sec||0))}</div></td>
+      <td>${targetCellHtml}</td>
       <td style="white-space:nowrap">${clarityHtml}</td>
       <td><div class="chips" style="gap:3px">${trigs||'-'}</div>${secHtml}</td>
       <td style="white-space:nowrap">의심 <b>${it.fits!=null?Number(it.fits).toFixed(2):'-'}</b><br>심각 <b>${it.intensity!=null?Number(it.intensity).toFixed(2):'-'}</b><div class="sub">${esc(jevWatchSuspectLabel(it.suspect_type))}</div></td>
       <td style="white-space:nowrap">${adHtml}</td>
-      <td><div style="display:flex;gap:4px;align-items:center"><input type="text" class="ban-arch-memo" value="${esc(it.memo||'')}"><button type="button" class="mini" onclick="banArchiveSaveMemo('${jevJsArg(it.ip)}',this)">저장</button></div>${rowActs}</td>
+      <td><div style="display:flex;gap:4px;align-items:center"><input type="text" class="ban-arch-memo" value="${esc(it.memo||'')}"><button type="button" class="mini" onclick="banArchiveSaveMemo('${jevJsArg(memoSaveArg)}',this)">저장</button></div>${rowActs}</td>
     </tr>`;
   }).join('');
   const emptyArchHtml=banFilter==='returned'
