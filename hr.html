@@ -9522,10 +9522,17 @@ function jevWatchEnsureReentryPriors(item){
   if(!item||typeof trafficCalIsReentryItem!=='function'||!trafficCalIsReentryItem(item))return Promise.resolve();
   const detList=Array.isArray(item.matched_banned_details)?item.matched_banned_details:[];
   const detHasFirst=new Set();
+  const detCutoffMap=Object.create(null);
   detList.forEach(d=>{
-    if(d&&d.ip&&d.prior_first_seen){
-      const nip=jevWatchNormIp(d.ip);
-      if(nip)detHasFirst.add(nip);
+    if(!d||!d.ip)return;
+    const nip=jevWatchNormIp(d.ip);
+    const banCutoff=String(d.banned_at||item.matched_banned_at||'').trim();
+    if(nip&&banCutoff&&!detCutoffMap[nip])detCutoffMap[nip]=banCutoff;
+    if(d.prior_first_seen){
+      const fMs=jevWatchParseSortMs(d.prior_first_seen);
+      const bMs=banCutoff?jevWatchParseSortMs(banCutoff):NaN;
+      const validPreBan=!Number.isFinite(bMs)||!Number.isFinite(fMs)||fMs<=bMs;
+      if(nip&&validPreBan)detHasFirst.add(nip);
     }
   });
   const candIps=Array.from(new Set([
@@ -9540,9 +9547,15 @@ function jevWatchEnsureReentryPriors(item){
     if(cur&&(cur.status==='loading'||cur.status==='ready'))return Promise.resolve();
     cache[nip]={status:'loading',rows:[],error:''};
     const cols='ip,session_id,created_at,country,city,user_agent,ad,event_type,detail,stay_sec,click_ids';
+    const banCutoff=detCutoffMap[nip]||String(item.matched_banned_at||'').trim();
+    const buildQuery=asc=>{
+      let q=sb.from('landing_events').select(cols).eq('ip',nip);
+      if(banCutoff&&q&&typeof q.lte==='function')q=q.lte('created_at',banCutoff);
+      return q.order('created_at',{ascending:asc}).limit(50);
+    };
     return Promise.all([
-      sb.from('landing_events').select(cols).eq('ip',nip).order('created_at',{ascending:true}).limit(50),
-      sb.from('landing_events').select(cols).eq('ip',nip).order('created_at',{ascending:false}).limit(50)
+      buildQuery(true),
+      buildQuery(false)
     ]).then(([earlyRes,lateRes])=>{
       if(earlyRes&&earlyRes.error)throw new Error(earlyRes.error.message||'조회 오류');
       if(lateRes&&lateRes.error)throw new Error(lateRes.error.message||'조회 오류');
@@ -9657,41 +9670,58 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
     const lblHit=jevWatchFindLabelInMap(labelMap,'ip:'+nip);
     const cacheEntry=priorCache[nip]||null;
     const cacheRows=(cacheEntry&&cacheEntry.status==='ready'&&Array.isArray(cacheEntry.rows))?cacheEntry.rows:[];
-    const cacheVisits=cacheRows.length&&typeof banGroupLandingRowsToVisits==='function'?banGroupLandingRowsToVisits(cacheRows):[];
     const mkMatches=mkSessionsAll.filter(s=>jevWatchNormIp(s.ip)===nip);
+
+    const bannedAt=String(det.banned_at||(archIpHit&&archIpHit.banned_at)||(lblHit&&lblHit.updated_at)||item.matched_banned_at||'').trim();
+    const bMsPre=bannedAt?jevWatchParseSortMs(bannedAt):NaN;
+    const preBanRows=Number.isFinite(bMsPre)
+      ?cacheRows.filter(r=>{const rm=jevWatchParseSortMs(r&&r.created_at||'');return Number.isFinite(rm)&&rm<=bMsPre;})
+      :cacheRows;
+    const hasIdentityClues=Boolean(allClueVids.size||currentFp2s.length||currentFp3s.length||seenClarityIds.size);
+    const matchedPriorRows=hasIdentityClues
+      ?preBanRows.filter(r=>{
+        const rd=(r&&r.detail&&typeof r.detail==='object')?r.detail:{};
+        const rVid=typeof rd.vid==='string'?rd.vid.trim():'';
+        const rFp2=typeof rd.device_fp_v2==='string'?rd.device_fp_v2.trim():'';
+        const rFp3=typeof rd.device_fp_v3==='string'?rd.device_fp_v3.trim():'';
+        const rCid=typeof rd.clarity_id==='string'?rd.clarity_id.trim():'';
+        if(rVid&&allClueVids.has(rVid))return true;
+        if(allowFp2&&rFp2&&currentFp2s.includes(rFp2))return true;
+        if(allowFp3&&rFp3&&currentFp3s.includes(rFp3))return true;
+        if(rCid&&seenClarityIds.has(rCid))return true;
+        return false;
+      })
+      :preBanRows;
+    const effectivePriorRows=matchedPriorRows;
+    const priorVisits=effectivePriorRows.length&&typeof banGroupLandingRowsToVisits==='function'?banGroupLandingRowsToVisits(effectivePriorRows):[];
 
     const pVids=new Set([
       ...(Array.isArray(det.prior_vids)?det.prior_vids:[]),
       ...((det.matched_keys&&Array.isArray(det.matched_keys.vids))?det.matched_keys.vids:[])
     ].map(x=>String(x||'').trim()).filter(Boolean));
-    cacheRows.forEach(r=>{
+    effectivePriorRows.forEach(r=>{
       const v=r&&r.detail&&typeof r.detail.vid==='string'?r.detail.vid.trim():'';
       if(v)pVids.add(v);
     });
-    archDerivedHits.forEach(x=>{if(x.vid)pVids.add(String(x.vid).trim());});
+    archDerivedHits.forEach(x=>{if(x.vid&&(!allClueVids.size||allClueVids.has(String(x.vid).trim())))pVids.add(String(x.vid).trim());});
     mkMatches.forEach(s=>{
       if(s.legacy_vid&&currentVids.includes(String(s.legacy_vid).trim()))pVids.add(String(s.legacy_vid).trim());
     });
 
-    const pClarity=String(det.prior_clarity_id||(archIpHit&&archIpHit.clarity_id)||(cacheVisits[0]&&cacheVisits[0].cid)||'').trim();
+    const pClarity=String(det.prior_clarity_id||(archIpHit&&archIpHit.clarity_id)||(priorVisits[0]&&priorVisits[0].cid)||'').trim();
     if(pClarity&&item.clarity_id&&pClarity===String(item.clarity_id).trim())seenClarityIds.add(pClarity);
     const pClarityUrl=String(det.prior_clarity_player_url||(archIpHit&&archIpHit.clarity_player_url)||'').trim();
 
-    const bannedAt=String(det.banned_at||(archIpHit&&archIpHit.banned_at)||(lblHit&&lblHit.updated_at)||item.matched_banned_at||'').trim();
-    const bMsPre=bannedAt?jevWatchParseSortMs(bannedAt):NaN;
-    const preBanVisits=Number.isFinite(bMsPre)
-      ?cacheVisits.filter(v=>{const vm=jevWatchParseSortMs(v.firstAt||v.lastAt||'');return Number.isFinite(vm)&&vm<=bMsPre;})
-      :cacheVisits;
-    const preBanRows=Number.isFinite(bMsPre)
-      ?cacheRows.filter(r=>{const rm=jevWatchParseSortMs(r&&r.created_at||'');return Number.isFinite(rm)&&rm<=bMsPre;})
-      :cacheRows;
-    const firstVisit=preBanVisits.length?preBanVisits[0]:null;
-    const lastVisit=preBanVisits.length?preBanVisits[preBanVisits.length-1]:null;
+    const firstVisit=priorVisits.length?priorVisits[0]:null;
+    const lastVisit=priorVisits.length?priorVisits[priorVisits.length-1]:null;
     const rawDetFirst=String(det.prior_first_seen||'').trim();
     const rawDetFirstMs=rawDetFirst?jevWatchParseSortMs(rawDetFirst):NaN;
     const detFirstAllowed=rawDetFirst&&(!Number.isFinite(bMsPre)||!Number.isFinite(rawDetFirstMs)||rawDetFirstMs<=bMsPre)?rawDetFirst:'';
-    const priorFirstSeen=String(detFirstAllowed||(firstVisit&&firstVisit.firstAt)||(preBanRows[0]&&preBanRows[0].created_at)||'').trim();
-    const priorLastSeen=String(det.prior_last_seen||(lastVisit&&lastVisit.lastAt)||(preBanRows.length?preBanRows[preBanRows.length-1].created_at:'')||'').trim();
+    const rawDetLast=String(det.prior_last_seen||'').trim();
+    const rawDetLastMs=rawDetLast?jevWatchParseSortMs(rawDetLast):NaN;
+    const detLastAllowed=rawDetLast&&(!Number.isFinite(bMsPre)||!Number.isFinite(rawDetLastMs)||rawDetLastMs<=bMsPre)?rawDetLast:'';
+    const priorFirstSeen=String(detFirstAllowed||(firstVisit&&firstVisit.firstAt)||(effectivePriorRows[0]&&effectivePriorRows[0].created_at)||'').trim();
+    const priorLastSeen=String(detLastAllowed||(lastVisit&&lastVisit.lastAt)||(effectivePriorRows.length?effectivePriorRows[effectivePriorRows.length-1].created_at:'')||'').trim();
     const src=String(det.source||(archIpHit&&archIpHit.source)||(typeof trafficClassifyBannedSource==='function'?trafficClassifyBannedSource(nip,labelMap,archItems,repSources):'')||'unknown').trim();
     const memo=String(det.memo||repMemos[nip]||(lblHit&&lblHit.memo)||(archIpHit&&archIpHit.memo)||'').trim();
     const matchedRule=String(det.matched_rule||(archIpHit&&archIpHit.matched_rule)||'').trim();
@@ -9699,18 +9729,18 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
     const pCities=Array.from(new Set([
       ...(Array.isArray(det.prior_cities)?det.prior_cities:[]),
       ...((archIpHit&&Array.isArray(archIpHit.cities))?archIpHit.cities:[]),
-      ...(cacheVisits.map(v=>v.city))
+      ...(priorVisits.map(v=>v.city))
     ].map(x=>String(x||'').trim()).filter(Boolean)));
     const pCountry=String(det.prior_country||(archIpHit&&archIpHit.country)||(firstVisit&&firstVisit.country)||'').trim();
     const pDevice=String(det.prior_device||(archIpHit&&archIpHit.device_type)||(firstVisit&&firstVisit.device)||'').trim();
     const pIsp=String(det.prior_isp||(archIpHit&&archIpHit.isp_type)||'').trim();
     const pChannel=String(det.prior_traffic_source||(archIpHit&&archIpHit.traffic_source)||(firstVisit&&firstVisit.channel)||'').trim();
-    const pVisits30d=det.prior_visits_30d!=null?Number(det.prior_visits_30d):((archIpHit&&archIpHit.visits_30d!=null)?Number(archIpHit.visits_30d):(cacheVisits.length||null));
-    const pDwellSec=det.prior_dwell_sec!=null?Number(det.prior_dwell_sec):((archIpHit&&archIpHit.total_dwell_sec!=null)?Number(archIpHit.total_dwell_sec):(cacheVisits.length?cacheVisits.reduce((a,v)=>a+Number(v.dwellSec||0),0):null));
+    const pVisits30d=det.prior_visits_30d!=null?Number(det.prior_visits_30d):((archIpHit&&archIpHit.visits_30d!=null)?Number(archIpHit.visits_30d):(priorVisits.length||null));
+    const pDwellSec=det.prior_dwell_sec!=null?Number(det.prior_dwell_sec):((archIpHit&&archIpHit.total_dwell_sec!=null)?Number(archIpHit.total_dwell_sec):(priorVisits.length?priorVisits.reduce((a,v)=>a+Number(v.dwellSec||0),0):null));
     const pSections=Array.from(new Set([
       ...(Array.isArray(det.prior_sections)?det.prior_sections:[]),
       ...((archIpHit&&Array.isArray(archIpHit.sections_viewed))?archIpHit.sections_viewed:[]),
-      ...cacheVisits.flatMap(v=>Array.isArray(v.sections)?v.sections:[])
+      ...priorVisits.flatMap(v=>Array.isArray(v.sections)?v.sections:[])
     ].map(x=>String(x||'').trim()).filter(Boolean)));
     const pTriggers=Array.from(new Set([
       ...(Array.isArray(det.prior_triggers)?det.prior_triggers:[]),
@@ -9729,7 +9759,7 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
         const linkIp=jevWatchNormIp(x.reentry_source_ip||x.strong_ban_source_ip||x.observed_ip||'');
         return linkIp===nip&&currentFp2s.includes(String(x.fp2||xk.slice(4)).trim());
       })
-      ||cacheRows.some(r=>r&&r.detail&&r.detail.device_fp_v2&&currentFp2s.includes(String(r.detail.device_fp_v2).trim()))
+      ||effectivePriorRows.some(r=>r&&r.detail&&r.detail.device_fp_v2&&currentFp2s.includes(String(r.detail.device_fp_v2).trim()))
     );
     const priorHasFp3=Boolean(
       (det.matched_keys&&Array.isArray(det.matched_keys.fp3s)&&det.matched_keys.fp3s.length)
@@ -9740,7 +9770,7 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
         const linkIp=jevWatchNormIp(x.reentry_source_ip||x.strong_ban_source_ip||x.observed_ip||'');
         return linkIp===nip&&currentFp3s.includes(String(x.fp3||xk.slice(4)).trim());
       })
-      ||cacheRows.some(r=>r&&r.detail&&r.detail.device_fp_v3&&currentFp3s.includes(String(r.detail.device_fp_v3).trim()))
+      ||effectivePriorRows.some(r=>r&&r.detail&&r.detail.device_fp_v3&&currentFp3s.includes(String(r.detail.device_fp_v3).trim()))
     );
     if(allowFp2&&priorHasFp2)matchedBySet.add('fp2');
     else if(!allowFp2)matchedBySet.delete('fp2');
@@ -9754,7 +9784,7 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
     if(archIpHit||archDerivedHits.length)sourcesSet.add('ban_archive');
     if(lblHit)sourcesSet.add('visitor_ip_labels');
     if(mkMatches.length)sourcesSet.add('mkstat_feed');
-    if(cacheRows.length)sourcesSet.add('landing_events');
+    if(effectivePriorRows.length)sourcesSet.add('landing_events');
 
     let afterBan=infoGlobal.afterBan;
     if(typeof det.after_ban==='boolean')afterBan=det.after_ban;
