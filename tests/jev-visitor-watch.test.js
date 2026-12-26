@@ -2300,8 +2300,8 @@ test('A308: 채널 배지·이동 꼬리표·다채널 동일인 통합 타임�
 
   // 2) 매칭 점수 공식 (85/60/35) 및 D-19 자동 차단 금지
   const confirmed = ctx.trafficScoreLinkPair(
-    { jp_x: 'x_0123456789abcdef', vid: 'v_abc', ip: '203.0.113.10', ts: '2026-12-26T10:00:00Z' },
-    { jp_x: 'x_0123456789abcdef', vid: 'v_abc', ip: '203.0.113.10', ts: '2026-12-26T10:01:00Z' }
+    { jp_x: 'x_0123456789abcdef', jp_x_verified: true, vid: 'v_abc', ip: '203.0.113.10', ts: '2026-12-26T10:00:00Z' },
+    { jp_x: 'x_0123456789abcdef', jp_x_verified: true, vid: 'v_abc', ip: '203.0.113.10', ts: '2026-12-26T10:01:00Z' }
   );
   assert.equal(confirmed.score, 100);
   assert.equal(confirmed.grade, 'confirmed');
@@ -2310,9 +2310,9 @@ test('A308: 채널 배지·이동 꼬리표·다채널 동일인 통합 타임�
   // 3) 통합 타임라인: event_id 중복 제거 + channel_preview 제외 + 꼬리표 생성
   const built = ctx.trafficBuildUnifiedPersonas([
     { event_type: 'channel_preview', ad: 'relay', ip: '203.0.113.20', created_at: '2026-12-26T10:00:00Z', detail: { site: 'relay', src: 'ig' } },
-    { event_type: 'relay_click', ad: 'relay', ip: '203.0.113.20', created_at: '2026-12-26T10:01:00Z', detail: { site: 'relay', src: 'ig', event_id: 'e_dup1', jp_x: 'x_0123456789abcdef', vid: 'v_u1' } },
-    { event_type: 'relay_click', ad: 'relay', ip: '203.0.113.20', created_at: '2026-12-26T10:01:00Z', detail: { site: 'relay', src: 'ig', event_id: 'e_dup1', jp_x: 'x_0123456789abcdef', vid: 'v_u1' } },
-    { event_type: 'page_view', ad: 'homepage', ip: '203.0.113.20', created_at: '2026-12-26T10:01:02Z', detail: { site: 'homepage', event_id: 'e_hp1', jp_x: 'x_0123456789abcdef', vid: 'v_u1', edge_sig: 'es_11223344aabbccdd' } },
+    { event_type: 'relay_click', ad: 'relay', ip: '203.0.113.20', created_at: '2026-12-26T10:01:00Z', detail: { site: 'relay', src: 'ig', event_id: 'e_dup1', jp_x: 'x_0123456789abcdef', jp_x_verified: true, vid: 'v_u1' } },
+    { event_type: 'relay_click', ad: 'relay', ip: '203.0.113.20', created_at: '2026-12-26T10:01:00Z', detail: { site: 'relay', src: 'ig', event_id: 'e_dup1', jp_x: 'x_0123456789abcdef', jp_x_verified: true, vid: 'v_u1' } },
+    { event_type: 'page_view', ad: 'homepage', ip: '203.0.113.20', created_at: '2026-12-26T10:01:02Z', detail: { site: 'homepage', event_id: 'e_hp1', jp_x: 'x_0123456789abcdef', jp_x_verified: true, vid: 'v_u1', edge_sig: 'es_11223344aabbccdd' } },
     { event_type: 'page_view', ad: 'tistory', ip: '203.0.113.20', created_at: '2026-12-26T10:02:00Z', detail: { site: 'tistory', event_id: 'e_ts1', vid: 'v_u1', edge_sig: 'es_11223344aabbccdd' } },
   ]);
   assert.equal(built.dedupedCount, 1);
@@ -2499,4 +2499,99 @@ test('메모 RPC DB 가드: 3개 실시간 호출은 p_require_label:true, banAr
   assert.match(migSql, /begin;[\s\S]*drop function if exists public\.visitor_patch_ban_memo_atomic\(text, text, text\);[\s\S]*create or replace function public\.visitor_patch_ban_memo_atomic\([\s\S]*p_require_label boolean default false[\s\S]*for update;[\s\S]*'archive_updated', 0[\s\S]*revoke all on function public\.visitor_patch_ban_memo_atomic\(text, text, text, boolean\) from public, anon;[\s\S]*grant execute on function public\.visitor_patch_ban_memo_atomic\(text, text, text, boolean\) to authenticated, service_role;[\s\S]*commit;/i);
   assert.match(rbSql, /begin;[\s\S]*drop function if exists public\.visitor_patch_ban_memo_atomic\(text, text, text, boolean\);[\s\S]*create or replace function public\.visitor_patch_ban_memo_atomic\(\s*p_target_key text,\s*p_memo text,\s*p_now_iso text default ''\s*\)[\s\S]*revoke all on function public\.visitor_patch_ban_memo_atomic\(text, text, text\) from public, anon;[\s\S]*grant execute on function public\.visitor_patch_ban_memo_atomic\(text, text, text\) to authenticated, service_role;[\s\S]*commit;/i);
   assert.doesNotMatch(rbSql, /p_require_label/);
+});
+
+test('B1/B2/B5: jp_x_verified 서명 검증 가드·event_id 고유 인덱스 SQL·tracker_health 점검시각 표시', () => {
+  const ctx = makeSandbox();
+  const jx = 'x_0123456789abcdef';
+  const jxOther = 'x_fedcba9876543210';
+
+  // 1) B1: 미검증 jp_x(양쪽 없음/false 또는 한쪽만 검증)는 0점 처리 및 병합 금지
+  assert.equal(ctx.trafficScoreLinkPair(
+    { jp_x: jx, ip: '198.51.100.1', ts: '2026-12-27T10:00:00Z' },
+    { jp_x: jx, ip: '203.0.113.2', ts: '2026-12-27T10:01:00Z' }
+  ).score, 0);
+  assert.equal(ctx.trafficScoreLinkPair(
+    { jp_x: jx, jp_x_verified: true, ip: '198.51.100.1', ts: '2026-12-27T10:00:00Z' },
+    { jp_x: jx, jp_x_verified: false, ip: '203.0.113.2', ts: '2026-12-27T10:01:00Z' }
+  ).score, 0);
+  const bothVerified = ctx.trafficScoreLinkPair(
+    { jp_x: jx, jp_x_verified: true, ip: '198.51.100.1', ts: '2026-12-27T10:00:00Z' },
+    { jp_x: jx, jp_x_verified: true, ip: '203.0.113.2', ts: '2026-12-27T10:01:00Z' }
+  );
+  assert.equal(bothVerified.score, 65);
+  assert.equal(bothVerified.grade, 'likely');
+  assert.equal(bothVerified.autoBanAllowed, false);
+
+  // 2) B1 통합 타임라인 병합 및 앵커 전파 검증
+  const unverifiedBuilt = ctx.trafficBuildUnifiedPersonas([
+    { event_type: 'relay_click', ad: 'relay', ip: '198.51.100.1', created_at: '2026-12-27T10:00:00Z', detail: { site: 'relay', jp_x: jx } },
+    { event_type: 'page_view', ad: 'homepage', ip: '203.0.113.2', created_at: '2026-12-27T10:01:00Z', detail: { site: 'homepage', jp_x: jx } },
+  ]);
+  assert.equal(unverifiedBuilt.personas.length, 2);
+
+  const halfVerifiedBuilt = ctx.trafficBuildUnifiedPersonas([
+    { event_type: 'relay_click', ad: 'relay', ip: '198.51.100.1', created_at: '2026-12-27T10:00:00Z', detail: { site: 'relay', jp_x: jx, jp_x_verified: true } },
+    { event_type: 'page_view', ad: 'homepage', ip: '203.0.113.2', created_at: '2026-12-27T10:01:00Z', detail: { site: 'homepage', jp_x: jx, jp_x_verified: false } },
+  ]);
+  assert.equal(halfVerifiedBuilt.personas.length, 2);
+
+  const verifiedBuilt = ctx.trafficBuildUnifiedPersonas([
+    { event_type: 'relay_click', ad: 'relay', ip: '198.51.100.1', created_at: '2026-12-27T10:00:00Z', detail: { site: 'relay', jp_x: jx, jp_x_verified: true } },
+    { event_type: 'page_view', ad: 'homepage', ip: '203.0.113.2', created_at: '2026-12-27T10:01:00Z', detail: { site: 'homepage', jp_x: jx, jp_x_verified: true } },
+  ]);
+  assert.equal(verifiedBuilt.personas.length, 1);
+  assert.equal(verifiedBuilt.personas[0].maxScore, 65);
+
+  // 앵커 승격(미검증 -> vid 병합된 검증 이벤트) 및 스푸핑 방지(검증된 앵커는 미검증 이벤트로 덮어씌워지지 않음)
+  const promoBuilt = ctx.trafficBuildUnifiedPersonas([
+    { event_type: 'page_view', ad: 'homepage', ip: '198.51.100.10', created_at: '2026-12-27T10:00:00Z', detail: { site: 'homepage', vid: 'v_same', edge_sig: 'es_1', jp_x: jxOther, jp_x_verified: false } },
+    { event_type: 'page_view', ad: 'tistory', ip: '198.51.100.10', created_at: '2026-12-27T10:01:00Z', detail: { site: 'tistory', vid: 'v_same', edge_sig: 'es_1', jp_x: jx, jp_x_verified: true } },
+    { event_type: 'page_view', ad: 'bio', ip: '198.51.100.10', created_at: '2026-12-27T10:02:00Z', detail: { site: 'bio', vid: 'v_same', edge_sig: 'es_1', jp_x: jxOther, jp_x_verified: false } },
+    { event_type: 'page_view', ad: 'landing', ip: '203.0.113.99', created_at: '2026-12-27T10:03:00Z', detail: { site: 'landing', jp_x: jx, jp_x_verified: true } },
+  ]);
+  assert.equal(promoBuilt.personas.length, 1);
+  assert.equal(promoBuilt.personas[0].anchor.jp_x, jx);
+  assert.equal(promoBuilt.personas[0].anchor.jp_x_verified, true);
+
+  // 3) B2 SQL 파일 계약 검증
+  const b2Sql = fs.readFileSync('db/landing_events_event_id_uniq_20261227.sql', 'utf8');
+  const b2RbSql = fs.readFileSync('db/landing_events_event_id_uniq_20261227_rollback.sql', 'utf8');
+  assert.match(b2Sql, /create unique index if not exists idx_landing_events_event_id_uniq\s+on public\.landing_events \(\(detail->>'event_id'\)\)\s+where nullif\(detail->>'event_id', ''\) is not null;/i);
+  assert.match(b2RbSql, /drop index if exists public\.idx_landing_events_event_id_uniq;/i);
+
+  // 4) B5: trafficAuditChannelMappings checked_at + true/false/null/malformed 처리
+  const aOk = ctx.trafficAuditChannelMappings({
+    'visitor_watch.tracker_health': JSON.stringify({
+      cors_ok: true,
+      cors_note: 'CORS 허용 정상',
+      site_ok: null,
+      site_note: '관측(최근 90일): tistory 0 / bio 0 / relay 0',
+      checked_at: '2026-12-27T00:15:42+09:00',
+    }),
+  });
+  assert.equal(aOk.cors.status, 'ok');
+  assert.equal(aOk.cors.note, 'CORS 허용 정상 (점검 12-27 00:15)');
+  assert.equal(aOk.site.status, 'unverified');
+  assert.equal(aOk.site.note, '관측(최근 90일): tistory 0 / bio 0 / relay 0 (점검 12-27 00:15)');
+  assert.equal(aOk.badge.status, 'ok');
+
+  const aFail = ctx.trafficAuditChannelMappings({
+    'visitor_watch.tracker_health': JSON.stringify({
+      cors_ok: false,
+      cors_note: 'evil.example 반사됨',
+      site_ok: false,
+      site_note: '누락 감지',
+      checked_at: '2026-12-27 01:05:00',
+    }),
+  });
+  assert.equal(aFail.cors.status, 'fail');
+  assert.equal(aFail.cors.note, 'evil.example 반사됨 (점검 12-27 01:05)');
+  assert.equal(aFail.site.status, 'fail');
+  assert.equal(aFail.site.note, '누락 감지 (점검 12-27 01:05)');
+
+  const aBad = ctx.trafficAuditChannelMappings({ 'visitor_watch.tracker_health': '{broken' });
+  assert.equal(aBad.cors.status, 'unverified');
+  assert.equal(aBad.site.status, 'unverified');
+  assert.doesNotMatch(aBad.cors.note, /\(점검 /);
 });

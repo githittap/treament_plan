@@ -8377,7 +8377,7 @@ function trafficStepKo(ev){
 function trafficScoreLinkPair(a,b){
   if(!a||!b)return {score:0,grade:'separate',autoBanAllowed:false,reasons:[]};
   let score=0;const reasons=[];
-  if(a.jp_x&&b.jp_x&&a.jp_x===b.jp_x){score+=65;reasons.push('jp_x 일치(+65)');}
+  if(a.jp_x_verified===true&&b.jp_x_verified===true&&a.jp_x&&b.jp_x&&a.jp_x===b.jp_x){score+=65;reasons.push('jp_x 일치(+65)');}
   if(a.vid&&b.vid&&a.vid===b.vid){score+=40;reasons.push('vid 일치(+40)');}
   if(a.fp3&&b.fp3&&a.fp3===b.fp3&&!a.sharedFp3&&!b.sharedFp3){score+=25;reasons.push('fp3 일치(+25)');}
   if(a.fp2&&b.fp2&&a.fp2===b.fp2&&!a.sharedFp2&&!b.sharedFp2){score+=15;reasons.push('fp2 일치(+15)');}
@@ -8415,6 +8415,7 @@ function trafficBuildUnifiedPersonas(events){
     return {
       ip:String(ev.ip||'').trim(),
       jp_x:/^x_[0-9a-f]{16}$/.test(jx)?jx:'',
+      jp_x_verified:d.jp_x_verified===true,
       vid:typeof d.vid==='string'?d.vid.trim().toLowerCase():'',
       fp2:typeof d.device_fp_v2==='string'&&/^fp2_/i.test(d.device_fp_v2)?d.device_fp_v2.trim().toLowerCase():'',
       fp3:typeof d.device_fp_v3==='string'&&/^fp3_/i.test(d.device_fp_v3)?d.device_fp_v3.trim().toLowerCase():'',
@@ -8442,7 +8443,7 @@ function trafficBuildUnifiedPersonas(events){
       p.sites.add(site);
       if(src&&src!=='direct')p.srcs.add(src);
       if(sig.ip)p.ips.add(sig.ip);
-      if(!p.anchor.jp_x&&sig.jp_x)p.anchor.jp_x=sig.jp_x;
+      if(sig.jp_x_verified===true&&sig.jp_x&&!(p.anchor.jp_x_verified===true&&p.anchor.jp_x)){p.anchor.jp_x=sig.jp_x;p.anchor.jp_x_verified=true;}
       if(!p.anchor.vid&&sig.vid)p.anchor.vid=sig.vid;
       if(!p.anchor.fp2&&sig.fp2)p.anchor.fp2=sig.fp2;
       if(!p.anchor.fp3&&sig.fp3)p.anchor.fp3=sig.fp3;
@@ -8483,9 +8484,16 @@ function trafficAuditChannelMappings(settings){
   const rawHealth=settings&&settings['visitor_watch.tracker_health'];
   let snap=null;
   if(rawHealth){try{snap=typeof rawHealth==='string'?JSON.parse(rawHealth):rawHealth;}catch(_){snap=null;}}
+  const checkedRaw=snap&&typeof snap.checked_at==='string'?snap.checked_at.trim():'';
+  let checkedSuffix='';
+  if(checkedRaw){
+    const m=checkedRaw.match(/(\d{2}-\d{2})[T ](\d{2}:\d{2})/);
+    checkedSuffix=` (점검 ${m?`${m[1]} ${m[2]}`:checkedRaw.slice(0,16)})`;
+  }
+  const withChecked=note=>checkedSuffix?`${note}${checkedSuffix}`:note;
   return {
-    cors:{status:snap&&snap.cors_ok===true?'ok':snap&&snap.cors_ok===false?'fail':'unverified',note:(snap&&snap.cors_note)||'서버 점검 스냅샷 대기(티스토리·홈·랜딩)'},
-    site:{status:snap&&snap.site_ok===true?'ok':snap&&snap.site_ok===false?'fail':'unverified',note:(snap&&snap.site_note)||'실유입 site=tistory/bio/relay 점검 대기'},
+    cors:{status:snap&&snap.cors_ok===true?'ok':snap&&snap.cors_ok===false?'fail':'unverified',note:withChecked((snap&&snap.cors_note)||'서버 점검 스냅샷 대기(티스토리·홈·랜딩)')},
+    site:{status:snap&&snap.site_ok===true?'ok':snap&&snap.site_ok===false?'fail':'unverified',note:withChecked((snap&&snap.site_note)||'실유입 site=tistory/bio/relay 점검 대기')},
     badge:{status:missingBadges.length===0?'ok':'fail',note:missingBadges.length===0?`등록 ${TRAFFIC_REGISTERED_CHANNELS.length}종 매핑 완료`:`누락: ${missingBadges.join(', ')}`}
   };
 }
