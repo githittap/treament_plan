@@ -757,9 +757,8 @@ test('신규: banIsFalseBanAlert 불리언/문자열 통일, 위험점수·버�
   const noWarnDrawer = ctx.banHistoryDrawerHtml({ ip: '180.67.122.155', snapshot: { ...boolSnap, false_ban_alert: false }, visits: [], isOwner: true });
   assert.doesNotMatch(noWarnDrawer, /동네환자 오차단 가능성/);
 
-  // keepBannedDismissWarn 가드 및 app_settings 갱신 (visitor_ip_labels 무변경)
-  const upserts = [];
-  const labelCalls = [];
+  // keepBannedDismissWarn 가드 및 원자 RPC 호출 검증 (app_settings 직접 upsert·visitor_ip_labels 무변경)
+  const rpcCalls = [];
   let rendered = 0;
   const settings = { 'visitor_watch.ban_archive': JSON.stringify({ updated_at: '', items: [{ ...boolSnap }] }) };
   const makeWarnCtx = (role, locked = false) => makeSandbox({
@@ -771,23 +770,22 @@ test('신규: banIsFalseBanAlert 불리언/문자열 통일, 위험점수·버�
     alert: () => {},
     render: async () => { rendered++; },
     sb: {
-      from: tbl => ({
-        upsert: async payload => {
-          if (tbl === 'visitor_ip_labels') labelCalls.push(payload);
-          else upserts.push({ tbl, payload });
-          return { error: null };
-        },
-      }),
+      from: tbl => { throw new Error('MUST NOT call direct from(' + tbl + ')'); },
+      rpc: async (name, args) => {
+        rpcCalls.push({ name, args });
+        return { data: { ok: true, patched: 1, inserted: false }, error: null };
+      },
     },
   });
   await makeWarnCtx('manager').keepBannedDismissWarn('180.67.122.155');
-  assert.equal(upserts.length, 0);
+  assert.equal(rpcCalls.length, 0);
   await makeWarnCtx('owner', true).keepBannedDismissWarn('180.67.122.155');
-  assert.equal(upserts.length, 0);
+  assert.equal(rpcCalls.length, 0);
   await makeWarnCtx('owner', false).keepBannedDismissWarn('180.67.122.155');
-  assert.equal(upserts.length, 1);
-  assert.equal(labelCalls.length, 0);
-  const saved = JSON.parse(upserts[0].payload.value);
+  assert.equal(rpcCalls.length, 1);
+  assert.equal(rpcCalls[0].name, 'visitor_patch_keep_banned_atomic');
+  assert.equal(rpcCalls[0].args.p_ip, '180.67.122.155');
+  const saved = JSON.parse(settings['visitor_watch.ban_archive']);
   assert.equal(saved.items[0].false_ban_alert, false);
   assert.equal(saved.items[0].false_ban_reviewed, 'kept_banned');
   assert.equal(rendered, 1);
@@ -1751,4 +1749,517 @@ test('reentry_2track_enabled UI 배지·저장 보존 및 재접속 출처·미�
   });
   assert.equal(renderOnFail, 0);
   assert.match(failReloadMsg.textContent, /최신 설정 재조회에 실패했습니다/);
+});
+
+test('Stage 2: 🔥 강력차단 버튼·비공유 fp2/fp3 검증·공유기기/구형 fp 제외·원자 해제·jp_blocked_visitor 안내 검증', async () => {
+  // Extract outer traffic helper functions for strongBanVisitor / trafficResolveStrongBanTargets
+  const outerStart = html.indexOf('function trafficNormalizeVid(raw)');
+  const outerEnd = html.indexOf('async function banManualIp()');
+  assert.ok(outerStart > 0 && outerEnd > outerStart, 'strongBanVisitor helper block must exist');
+  const outerCode = html.slice(outerStart, outerEnd);
+
+  const FP2 = 'fp2_11223344aabbccdd';
+  const FP3 = 'fp3_1122334455667788';
+  const IP = '211.249.40.99';
+  const VID = 'v_strong01';
+
+  const makeMockSb = ({ ipRows, revVidRows, revFp2Rows, revFp3Rows, labels = [], rpcResult }) => {
+    const rpcCalls = [];
+    return {
+      rpcCalls,
+      rpc: async (fn, args) => {
+        rpcCalls.push({ fn, args });
+        return rpcResult ? rpcResult(fn, args) : { data: { ok: true, ip_banned: true, vid_banned: Boolean(args.p_vid), fp2_banned: Boolean(args.p_fp2), fp3_banned: Boolean(args.p_fp3), derived_keys: [] }, error: null };
+      },
+      from: table => {
+        if (table === 'visitor_ip_labels') {
+          return {
+            select: () => {
+              let eqKey = null, eqLabel = null;
+              const chain = {
+                eq: (col, val) => { if (col === 'key') eqKey = val; if (col === 'label') eqLabel = val; return chain; },
+                order: () => chain,
+                range: async () => ({ data: labels.filter(r => (!eqLabel || r.label === eqLabel)), count: labels.filter(r => (!eqLabel || r.label === eqLabel)).length, error: null }),
+                then: (resolve, reject) => Promise.resolve({
+                  data: labels.filter(r => (!eqKey || r.key === eqKey) && (!eqLabel || r.label === eqLabel)),
+                  error: null,
+                }).then(resolve, reject),
+              };
+              return chain;
+            },
+          };
+        }
+        if (table === 'landing_events') {
+          return {
+            select: () => ({
+              eq: (col, val) => {
+                if (col === 'ip') return { limit: async () => ({ data: ipRows, count: ipRows.length, error: null }) };
+                return { limit: async () => ({ data: [], count: 0, error: null }) };
+              },
+              filter: col => ({
+                limit: async () => {
+                  const rows = col === 'detail->>vid' ? revVidRows : (col === 'detail->>device_fp_v2' ? revFp2Rows : revFp3Rows);
+                  return { data: rows, count: rows.length, error: null };
+                },
+              }),
+            }),
+          };
+        }
+        throw new Error('unexpected table ' + table);
+      },
+    };
+  };
+
+  function makeOuterCtx(overrides = {}) {
+    const base = makeSandbox({
+      TRAFFIC_LABELS_LOCKED: false,
+      TRAFFIC_LOCK_MSG: '잠김',
+      TRAFFIC_STALE_MSG: '갱신됨',
+      TRAFFIC_MY_IP: '112.222.12.123',
+      TRAFFIC_LABEL_MAP: new Map(),
+      TRAFFIC_LABEL_ROWS: [],
+      trafficNormalizeIp: x => String(x || '').trim(),
+      trafficIsNonPublicIp: x => /^(10\.|127\.|192\.168\.)/.test(String(x || '')),
+      trafficNet6Of: () => '',
+      trafficNormalizeNet6: x => x,
+      trafficClinicProtectedLive: async () => ({ ok: true, protected: false }),
+      fetchAllTrafficLabels: async () => ({ complete: true, data: [] }),
+      prompt: () => '테스트 강력차단',
+      confirm: () => true,
+      alert: () => {},
+      ...overrides,
+    });
+    vm.runInContext(outerCode, base);
+    return base;
+  }
+
+  // 1) Shared fp2 (3 distinct vids) + unique vid + unique fp3 -> bans IP + vid + fp3, skips fp2!
+  const alerts1 = [];
+  const prompts1 = [];
+  const sb1 = makeMockSb({
+    ipRows: [{ detail: { vid: VID, device_fp: 'fp_deadbeef', device_fp_v2: FP2, device_fp_v3: FP3 } }],
+    revVidRows: [{ ip: IP, detail: { vid: VID } }],
+    revFp2Rows: [
+      { ip: IP, detail: { vid: VID, device_fp_v2: FP2, clarity_id: 'c1^1' } },
+      { ip: '203.0.113.5', detail: { vid: 'v_other1', device_fp_v2: FP2, clarity_id: 'c2' } },
+      { ip: '203.0.113.6', detail: { vid: 'v_other2', device_fp_v2: FP2, clarity_id: 'c3' } },
+    ],
+    revFp3Rows: [
+      { ip: IP, detail: { vid: VID, device_fp_v3: FP3, clarity_id: 'c1|2' } },
+    ],
+  });
+  const ctx1 = makeOuterCtx({
+    sb: sb1,
+    prompt: txt => { prompts1.push(txt); return '안동형 강력차단'; },
+    alert: msg => alerts1.push(String(msg)),
+  });
+  assert.equal(ctx1.trafficNormalizeFp2('fp_deadbeef'), '');
+  assert.equal(ctx1.trafficNormalizeFp3('fp2_11223344aabbccdd'), '');
+  await ctx1.strongBanVisitor(IP, 'fp_deadbeef', '의심', { vid: VID, fp2: FP2, fp3: FP3 });
+  assert.match(prompts1[0], /shared_fp2/);
+  assert.match(prompts1[0], /구형 지문\(fp\): 항상 제외/);
+  assert.equal(sb1.rpcCalls.length, 1);
+  assert.equal(sb1.rpcCalls[0].fn, 'visitor_strong_ban_atomic');
+  assert.equal(sb1.rpcCalls[0].args.p_vid, VID);
+  assert.equal(sb1.rpcCalls[0].args.p_fp2, '');
+  assert.equal(sb1.rpcCalls[0].args.p_fp3, FP3);
+  assert.match(alerts1[0], /강력차단 완료/);
+
+  // 2) Manager role cannot call strongBanVisitor or returnBannedFp
+  const mgrSb = makeMockSb({ ipRows: [], revVidRows: [], revFp2Rows: [], revFp3Rows: [] });
+  const mgrCtx = makeOuterCtx({ ME: { role: 'manager' }, sb: mgrSb });
+  await mgrCtx.strongBanVisitor(IP, '', '', {});
+  await mgrCtx.returnBannedFp(`fp2:${FP2}`);
+  assert.equal(mgrSb.rpcCalls.length, 0);
+
+  // 3) returnBannedFp uses visitor_release_atomic strictly (fail-closed)
+  const fpRpc = [];
+  const fpCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '갱신됨',
+    confirm: () => true,
+    alert: () => {},
+    render: async () => {},
+    sb: { rpc: async (fn, args) => { fpRpc.push({ fn, args }); return { data: { ok: true }, error: null }; } },
+  });
+  await fpCtx.returnBannedFp(`fp3:${FP3}`);
+  assert.equal(fpRpc.length, 1);
+  assert.equal(fpRpc[0].fn, 'visitor_release_atomic');
+  assert.equal(fpRpc[0].args.p_ip, `fp3:${FP3}`);
+  assert.equal(fpRpc[0].args.p_action, 'return');
+
+  // 4) banArchivePanelHtml renders fp2/fp3 derived rows & strong_ban badge + guide card owner-only
+  const uiCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_BAN_FILTER: 'all',
+    TRAFFIC_LABELS_LOCKED: false,
+    trafficNormalizeIp: x => String(x || '').trim(),
+  });
+  const labelMap = new Map([
+    [`ip:${IP}`, { key: `ip:${IP}`, label: 'banned' }],
+    [`fp2:${FP2}`, { key: `fp2:${FP2}`, label: 'banned' }],
+  ]);
+  const settings = {
+    'visitor_watch.ban_archive': JSON.stringify({
+      updated_at: '2026-12-26T21:45:00+09:00',
+      items: [
+        { key: `ip:${IP}`, ip: IP, status: 'banned', strong_ban: true, ad_sync: { naver: 'pending', google: 'pending' }, memo: '원본' },
+        { key: `fp2:${FP2}`, fp2: FP2, ip: '', observed_ip: IP, reentry_source_ip: IP, status: 'banned', ad_sync: { naver: 'not_applicable', google: 'not_applicable' }, memo: '파생' },
+      ],
+    }),
+  };
+  const archHtml = uiCtx.banArchivePanelHtml({ settings, isOwner: true, labelMap });
+  assert.match(archHtml, /🔥 강력차단/);
+  assert.match(archHtml, /정밀지문v2/);
+  assert.match(archHtml, /해당없음\(정밀지문 차단\)/);
+  assert.match(archHtml, /returnBannedFp\('fp2:fp2_11223344aabbccdd'\)/);
+
+  const ownerPanel = uiCtx.jevWatchPanelHtml({ report: null, config: uiCtx.jevWatchConfig({}), isOwner: true });
+  const mgrPanel = uiCtx.jevWatchPanelHtml({ report: null, config: uiCtx.jevWatchConfig({}), isOwner: false });
+  assert.match(ownerPanel, /jpBlockedAudienceGuideCard/);
+  assert.match(ownerPanel, /jp_blocked_visitor/);
+  assert.doesNotMatch(mgrPanel, /jpBlockedAudienceGuideCard/);
+
+  // 5) role mask strips strongBan buttons
+  assert.match(html, /\[onclick\^="trafficStrongBanBtn"\],\[onclick\^="banVisitorPermanently"\],\[onclick\^="strongBanVisitor"\],\[onclick\^="returnBannedFp"\]/);
+});
+
+test('Stage 2 R1: banArchiveSaveMemo uses atomic RPC, formula-safe CSV/TSV, auto_ban_exempt msg', async () => {
+  const rpcCalls = [];
+  const memoCtx = makeSandbox({
+    ME: { role: 'owner' },
+    SETTINGS: {
+      'visitor_watch.ban_archive': JSON.stringify({
+        updated_at: '',
+        items: [{ key: 'ip:203.244.70.1', ip: '203.244.70.1', memo: 'old' }],
+      }),
+    },
+    alert: msg => { throw new Error('unexpected alert: ' + msg); },
+    setTimeout: () => 0,
+    sb: {
+      from: () => { throw new Error('MUST NOT call direct app_settings upsert'); },
+      rpc: async (name, args) => {
+        rpcCalls.push({ name, args });
+        return { data: { ok: true, patched: 1, label_updated: 1, memo: args.p_memo }, error: null };
+      },
+    },
+  });
+  const btn = { textContent: '저장', closest: () => ({ querySelector: () => ({ value: '새 메모' }) }) };
+  await memoCtx.banArchiveSaveMemo('203.244.70.1', btn);
+  assert.equal(rpcCalls.length, 1);
+  assert.equal(rpcCalls[0].name, 'visitor_patch_ban_memo_atomic');
+  assert.equal(rpcCalls[0].args.p_target_key, '203.244.70.1');
+  assert.equal(rpcCalls[0].args.p_memo, '새 메모');
+  assert.equal(JSON.parse(memoCtx.SETTINGS['visitor_watch.ban_archive']).items[0].memo, '새 메모');
+
+  assert.equal(memoCtx.banFormulaSafeCell('=CMD()'), "'=CMD()");
+  assert.equal(memoCtx.banFormulaSafeCell('+1+1'), "'+1+1");
+  assert.equal(memoCtx.banFormulaSafeCell('-2'), "'-2");
+  assert.equal(memoCtx.banFormulaSafeCell('@SUM(A1)'), "'@SUM(A1)");
+  assert.equal(memoCtx.banFormulaSafeCell('정상 메모'), '정상 메모');
+  assert.match(html, /out\.reason==='auto_ban_exempt'/);
+});
+
+test('Stage 2 R2: trafficMemoDbSaveInline uses atomic RPC & setVisitorLabel handles uppercase IPv6', async () => {
+  // R2-1: trafficMemoDbSaveInline calls visitor_patch_ban_memo_atomic and never upserts app_settings
+  const memoStart = html.indexOf('async function trafficMemoDbSaveInline(');
+  const memoEnd = html.indexOf('async function trafficMemoDbDeleteRow(');
+  assert.ok(memoStart > 0 && memoEnd > memoStart);
+  const rpcCalls = [];
+  const labelRow = { key: 'IP:203.244.70.9', label: 'banned', memo: 'old', updated_at: '' };
+  const memoCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '갱신됨',
+    TRAFFIC_LABEL_ROWS: [labelRow],
+    TRAFFIC_LABEL_MAP: new Map([[labelRow.key, labelRow]]),
+    SETTINGS: { 'visitor_watch.ban_archive': JSON.stringify({ updated_at: '', items: [{ key: 'ip:203.244.70.9', ip: '203.244.70.9', memo: 'old' }] }) },
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    alert: msg => { throw new Error('unexpected alert: ' + msg); },
+    setTimeout: () => 0,
+    sb: {
+      from: tbl => { throw new Error('MUST NOT call direct from(' + tbl + ') for banned IP memo'); },
+      rpc: async (name, args) => {
+        rpcCalls.push({ name, args });
+        return { data: { ok: true, patched: 1, label_updated: 1, memo: args.p_memo }, error: null };
+      },
+    },
+  });
+  vm.runInContext(html.slice(memoStart, memoEnd), memoCtx);
+  const btn = { textContent: '저장', closest: () => ({ querySelector: () => ({ value: '원자 메모' }) }) };
+  await memoCtx.trafficMemoDbSaveInline(labelRow.key, 'banned', btn);
+  assert.equal(rpcCalls.length, 1);
+  assert.equal(rpcCalls[0].name, 'visitor_patch_ban_memo_atomic');
+  assert.equal(rpcCalls[0].args.p_target_key, '203.244.70.9');
+  assert.equal(rpcCalls[0].args.p_memo, '원자 메모');
+  assert.equal(JSON.parse(memoCtx.SETTINGS['visitor_watch.ban_archive']).items[0].memo, '원자 메모');
+  assert.equal(labelRow.memo, '원자 메모');
+  assert.equal(btn.textContent, '저장됨');
+
+  // B1: RPC 실패 시 '저장됨' 미표시 및 로컬 상태 무변경
+  const failAlerts = [];
+  const failBtn = { textContent: '저장', closest: () => ({ querySelector: () => ({ value: '실패 메모' }) }) };
+  const failRow = { key: 'ip:203.244.70.9', label: 'banned', memo: 'keep_old', updated_at: '' };
+  const failCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '갱신됨',
+    TRAFFIC_LABEL_ROWS: [failRow],
+    TRAFFIC_LABEL_MAP: new Map([[failRow.key, failRow]]),
+    SETTINGS: { 'visitor_watch.ban_archive': JSON.stringify({ updated_at: '', items: [{ key: 'ip:203.244.70.9', ip: '203.244.70.9', memo: 'keep_old' }] }) },
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    alert: msg => failAlerts.push(String(msg)),
+    setTimeout: () => 0,
+    sb: {
+      from: tbl => { throw new Error('MUST NOT call direct from(' + tbl + ')'); },
+      rpc: async () => ({ data: null, error: { message: 'rpc down' } }),
+    },
+  });
+  vm.runInContext(html.slice(memoStart, memoEnd), failCtx);
+  await failCtx.trafficMemoDbSaveInline(failRow.key, 'banned', failBtn);
+  assert.equal(failAlerts.length, 1);
+  assert.equal(failBtn.textContent, '저장');
+  assert.equal(failRow.memo, 'keep_old');
+  assert.equal(JSON.parse(failCtx.SETTINGS['visitor_watch.ban_archive']).items[0].memo, 'keep_old');
+
+  // R2-2: setVisitorLabel normalizes uppercase IPv6 prefix and routes to visitor_release_atomic
+  const svStart = html.indexOf('async function setVisitorLabel(');
+  const svEnd = html.indexOf('async function editVisitorMemo(');
+  assert.ok(svStart > 0 && svEnd > svStart);
+  const relCalls = [];
+  const svCtx = makeSandbox({
+    ME: { role: 'owner' },
+    trafficCanView: () => true,
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '갱신됨',
+    TRAFFIC_LABEL_MAP: new Map(),
+    TRAFFIC_LABEL_ROWS: [],
+    trafficNormalizeIp: s => String(s || '').trim().toLowerCase() === '2001:0db8:abcd:0099::10' ? '2001:db8:abcd:99::10' : String(s || '').trim().toLowerCase(),
+    trafficNormalizeVid: s => String(s || '').trim().toLowerCase(),
+    trafficNormalizeFp2: s => String(s || '').trim().toLowerCase(),
+    trafficNormalizeFp3: s => String(s || '').trim().toLowerCase(),
+    alert: msg => { throw new Error('unexpected alert: ' + msg); },
+    render: async () => {},
+    sb: {
+      from: tbl => { throw new Error('MUST NOT call direct from(' + tbl + ')'); },
+      rpc: async (name, args) => {
+        relCalls.push({ name, args });
+        return { data: { ok: true }, error: null };
+      },
+    },
+  });
+  vm.runInContext(html.slice(svStart, svEnd), svCtx);
+  await svCtx.setVisitorLabel('IP:2001:0DB8:ABCD:0099::10', '', '', 'banned');
+  assert.equal(relCalls.length, 1);
+  assert.equal(relCalls[0].name, 'visitor_release_atomic');
+  assert.equal(relCalls[0].args.p_ip, '2001:db8:abcd:99::10');
+
+  // B1: trafficMemoDbSaveInline fails loudly & does NOT mutate row or button text when RPC fails
+  const alertsB1 = [];
+  const labelRowB1 = { key: 'IP:203.244.70.10', label: 'banned', memo: 'old-memo', updated_at: '' };
+  const btnB1 = { textContent: '저장', closest: () => ({ querySelector: () => ({ value: 'fail-memo' }) }) };
+  const b1Ctx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '갱신됨',
+    TRAFFIC_LABEL_ROWS: [labelRowB1],
+    TRAFFIC_LABEL_MAP: new Map([[labelRowB1.key, labelRowB1]]),
+    SETTINGS: { 'visitor_watch.ban_archive': JSON.stringify({ updated_at: '', items: [{ key: 'ip:203.244.70.10', ip: '203.244.70.10', memo: 'old-memo' }] }) },
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    alert: msg => alertsB1.push(String(msg)),
+    render: async () => {},
+    sb: {
+      from: tbl => { throw new Error('MUST NOT call direct from(' + tbl + ')'); },
+      rpc: async () => ({ data: { ok: false, reason: 'db_err' }, error: null }),
+    },
+  });
+  vm.runInContext(html.slice(memoStart, memoEnd), b1Ctx);
+  await b1Ctx.trafficMemoDbSaveInline(labelRowB1.key, 'banned', btnB1);
+  assert.equal(alertsB1.length, 1);
+  assert.match(alertsB1[0], /메모 저장 실패/);
+  assert.equal(btnB1.textContent, '저장');
+  assert.equal(labelRowB1.memo, 'old-memo');
+  assert.equal(JSON.parse(b1Ctx.SETTINGS['visitor_watch.ban_archive']).items[0].memo, 'old-memo');
+});
+
+test('추가 승인 C: 기존 banned IP 행 강력차단 격상 버튼 렌더·호출·권한 가드 및 SQL 스냅샷 보존', async () => {
+  const uiCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_BAN_FILTER: 'all',
+    TRAFFIC_LABELS_LOCKED: false,
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+  });
+  const PLAIN_IP = '203.0.113.41';
+  const STRONG_IP = '203.0.113.42';
+  const UPPER_IP = '203.0.113.43';
+  const labelMap = new Map([
+    [`ip:${PLAIN_IP}`, { key: `ip:${PLAIN_IP}`, label: 'banned', memo: '기존 일반차단' }],
+    [`ip:${STRONG_IP}`, { key: `ip:${STRONG_IP}`, label: 'banned', memo: '이미 강력차단' }],
+    [`IP:${UPPER_IP}`, { key: `IP:${UPPER_IP}`, label: 'banned', memo: '대문자 별칭' }],
+    ['vid:v_der001', { key: 'vid:v_der001', label: 'banned' }],
+    ['fp2:fp2_11223344aabbccdd', { key: 'fp2:fp2_11223344aabbccdd', label: 'banned' }],
+    ['fp3:fp3_1122334455667788', { key: 'fp3:fp3_1122334455667788', label: 'banned' }],
+    ['fp:fp_legacy01', { key: 'fp:fp_legacy01', label: 'banned' }],
+  ]);
+  const settings = {
+    'visitor_watch.ban_archive': JSON.stringify({
+      updated_at: '2026-12-26T22:00:00+09:00',
+      items: [
+        { key: `ip:${PLAIN_IP}`, ip: PLAIN_IP, status: 'banned', strong_ban: false, ad_sync: { naver: 'synced', google: 'synced' }, memo: '기존 일반차단' },
+        { key: `ip:${STRONG_IP}`, ip: STRONG_IP, status: 'banned', strong_ban: true, ad_sync: { naver: 'synced', google: 'synced' }, memo: '이미 강력차단' },
+        { key: `ip:${UPPER_IP}`, ip: UPPER_IP, status: 'banned', ad_sync: { naver: 'synced', google: 'synced' }, memo: '대문자 별칭' },
+        { key: 'vid:v_der001', vid: 'v_der001', ip: '', status: 'banned', memo: '파생vid' },
+        { key: 'fp2:fp2_11223344aabbccdd', fp2: 'fp2_11223344aabbccdd', ip: '', status: 'banned', memo: '파생fp2' },
+        { key: 'fp3:fp3_1122334455667788', fp3: 'fp3_1122334455667788', ip: '', status: 'banned', memo: '파생fp3' },
+        { key: 'fp:fp_legacy01', ip: '', status: 'banned', memo: '옛fp' },
+      ],
+    }),
+  };
+  const archHtml = uiCtx.banArchivePanelHtml({ settings, isOwner: true, labelMap });
+  // 기존 일반 IP 행과 대문자 별칭 행에는 격상 버튼 노출 + data-owner-only="1"
+  assert.match(archHtml, new RegExp(`data-owner-only="1"[^>]*onclick="strongBanVisitor\\('${PLAIN_IP.replace(/\./g, '\\.')}','','기존 일반차단',\\{requireExistingBanned:true\\}\\)">🔥 강력차단 격상<\\/button>`));
+  assert.match(archHtml, new RegExp(`data-owner-only="1"[^>]*onclick="strongBanVisitor\\('${UPPER_IP.replace(/\./g, '\\.')}','','대문자 별칭',\\{requireExistingBanned:true\\}\\)">🔥 강력차단 격상<\\/button>`));
+  // 이미 strong_ban=true인 행·파생키·옛 fp: 행에는 격상 버튼 미노출
+  assert.doesNotMatch(archHtml, new RegExp(`strongBanVisitor\\('${STRONG_IP.replace(/\./g, '\\.')}'`));
+  assert.doesNotMatch(archHtml, /strongBanVisitor\('v_der001'/);
+  assert.doesNotMatch(archHtml, /strongBanVisitor\('fp2_11223344aabbccdd'/);
+  assert.doesNotMatch(archHtml, /strongBanVisitor\('fp3_1122334455667788'/);
+  assert.doesNotMatch(archHtml, /strongBanVisitor\('fp_legacy01'/);
+  // 원장 외 권한에는 빈 문자열
+  assert.equal(uiCtx.banArchivePanelHtml({ settings, isOwner: false, labelMap }), '');
+
+  // renderBannedRow 및 applyTrafficRoleMask 가드 정적 확인
+  assert.match(html, /if\(!isStrongBanned\)\{\s*pairBtns\.push\(`<button type="button" data-owner-only="1"[\s\S]*?trafficStrongBanBtn\(this\)"\$\{dattr\('upgrade-ip',cleanIp\)\}\$\{dattr\('upgrade-memo',b\.memo\|\|''\)\}>🔥 강력차단 격상<\/button>`\);/);
+  assert.match(html, /\[data-owner-only="1"\],\[onclick\^="trafficBanBtn"\],\[onclick\^="trafficStrongBanBtn"\],\[onclick\^="banVisitorPermanently"\],\[onclick\^="strongBanVisitor"\]/);
+
+  // editVisitorMemo 대문자 IP: 행도 visitor_patch_ban_memo_atomic 원자 RPC 호출 + 파생키 보존
+  const evStart = html.indexOf('async function editVisitorMemo(');
+  const evEnd = html.indexOf('function copyFixedSuspectIps(');
+  assert.ok(evStart > 0 && evEnd > evStart);
+  const evRpc = [];
+  const upperRow = { key: `IP:${UPPER_IP}`, label: 'banned', memo: 'old', updated_at: '' };
+  const evCtx = makeSandbox({
+    ME: { role: 'owner' },
+    trafficCanView: () => true,
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '갱신됨',
+    TRAFFIC_LABEL_ROWS: [upperRow],
+    TRAFFIC_LABEL_MAP: new Map([[upperRow.key, upperRow]]),
+    SETTINGS: {
+      'visitor_watch.ban_archive': JSON.stringify({
+        updated_at: '',
+        items: [
+          { key: `ip:${UPPER_IP}`, ip: UPPER_IP, memo: 'old' },
+          { key: `vid:v_keep01`, vid: 'v_keep01', ip: UPPER_IP, memo: 'keep_vid' },
+        ],
+      }),
+    },
+    trafficNormalizeIp: s => String(s || '').trim().toLowerCase(),
+    prompt: () => '대문자 원자 메모',
+    alert: msg => { throw new Error('unexpected alert: ' + msg); },
+    render: async () => {},
+    sb: {
+      from: tbl => { throw new Error('MUST NOT call direct from(' + tbl + ') for banned IP memo'); },
+      rpc: async (name, args) => {
+        evRpc.push({ name, args });
+        return { data: { ok: true, patched: 1, label_updated: 1, memo: args.p_memo }, error: null };
+      },
+    },
+  });
+  vm.runInContext(html.slice(evStart, evEnd), evCtx);
+  await evCtx.editVisitorMemo(upperRow.key, 'banned', 'old');
+  assert.equal(evRpc.length, 1);
+  assert.equal(evRpc[0].name, 'visitor_patch_ban_memo_atomic');
+  assert.equal(evRpc[0].args.p_target_key, UPPER_IP);
+  assert.equal(evRpc[0].args.p_memo, '대문자 원자 메모');
+  const parsedAfter = JSON.parse(evCtx.SETTINGS['visitor_watch.ban_archive']).items;
+  assert.equal(parsedAfter[0].memo, '대문자 원자 메모');
+  assert.equal(parsedAfter[1].memo, 'keep_vid');
+
+  // SQL 스냅샷 보존 병합 계약 확인
+  const sql = fs.readFileSync('db/visitor_watch_stage2_strong_ban_20261226.sql', 'utf8');
+  assert.match(sql, /v_ip_is_upgrade\s*:=\s*\(\(v_ip_exists and v_cur_ip_label = 'banned'\) or v_has_banned_alias\) and v_prev_ip_arch is not null;/);
+  assert.match(sql, /coalesce\(p_ip_archive, '\{\}'::jsonb\) \|\| v_prev_ip_arch \|\| jsonb_build_object/);
+  assert.match(sql, /'strong_ban_keys', to_jsonb\(v_merged_keys\)/);
+  assert.match(sql, /'upgraded', v_ip_is_upgrade/);
+  assert.match(sql, /elsif p_expected_ip_label = 'banned' then/);
+
+  // 격상 버튼은 requireExistingBanned:true로 호출하고, 격상 도중 해제(stale/label 변경) 시 재차단 방지
+  assert.match(archHtml, /strongBanVisitor\('203\.0\.113\.41','','기존 일반차단',\{requireExistingBanned:true\}\)/);
+  const helperStart = html.indexOf('function trafficStrongBanBtn(');
+  const helperEnd = html.indexOf('function trafficLabelBtn(');
+  assert.ok(helperStart > 0 && helperEnd > helperStart);
+  const sbStart = html.indexOf('async function strongBanVisitor(');
+  const sbEnd = html.indexOf('async function trafficResolveCompanionVid(');
+  assert.ok(sbStart > 0 && sbEnd > sbStart);
+  const passedOpts = [];
+  const btnCtx = makeSandbox({ strongBanVisitor: (ip, fp, memo, opts) => passedOpts.push({ ip, fp, memo, opts }) });
+  vm.runInContext(html.slice(helperStart, helperEnd), btnCtx);
+  btnCtx.trafficStrongBanBtn({ dataset: { upgradeIp: PLAIN_IP, upgradeMemo: '기존 일반차단' } });
+  assert.equal(passedOpts.length, 1);
+  assert.equal(passedOpts[0].opts.requireExistingBanned, true);
+
+  const staleAlerts = [];
+  const upgRpc = [];
+  const upgCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '상태 변경됨',
+    TRAFFIC_MY_IP: '',
+    TRAFFIC_LABEL_MAP: new Map(),
+    TRAFFIC_LABEL_ROWS: [],
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    trafficIsNonPublicIp: () => false,
+    trafficNet6Of: () => '',
+    trafficClinicProtectedLive: async () => ({ ok: true, protected: false }),
+    trafficResolveStrongBanTargets: async () => ({ vid: { value: '', status: 'none' }, fp2: { value: '', status: 'none' }, fp3: { value: '', status: 'none' } }),
+    trafficStrongSkipKo: s => s,
+    prompt: () => '격상 메모',
+    alert: m => staleAlerts.push(String(m)),
+    render: async () => {},
+    sb: {
+      from: () => ({ select: () => ({ eq: async () => ({ data: [{ key: `ip:${PLAIN_IP}`, label: 'auto_ban_exempt' }], error: null }) }) }),
+      rpc: async (name, args) => { upgRpc.push({ name, args }); return { data: { ok: false, reason: 'stale' }, error: null }; },
+    },
+  });
+  vm.runInContext(html.slice(sbStart, sbEnd), upgCtx);
+  await upgCtx.strongBanVisitor(PLAIN_IP, '', '기존', { requireExistingBanned: true });
+  assert.equal(upgRpc.length, 0);
+  assert.equal(staleAlerts[0], '상태 변경됨');
+
+  // 소문자 ip: 행이 사라졌어도 대문자 IP: 별칭 확인을 위해 SQL에 p_expected_ip_label='banned' 강제 전달
+  const missingRowCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '상태 변경됨',
+    TRAFFIC_MY_IP: '',
+    TRAFFIC_LABEL_MAP: new Map(),
+    TRAFFIC_LABEL_ROWS: [],
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    trafficIsNonPublicIp: () => false,
+    trafficNet6Of: () => '',
+    trafficClinicProtectedLive: async () => ({ ok: true, protected: false }),
+    trafficResolveStrongBanTargets: async () => ({ vid: { value: '', status: 'none' }, fp2: { value: '', status: 'none' }, fp3: { value: '', status: 'none' } }),
+    trafficStrongSkipKo: s => s,
+    prompt: () => '격상 메모',
+    alert: m => staleAlerts.push(String(m)),
+    render: async () => {},
+    sb: {
+      from: () => ({ select: () => ({ eq: async () => ({ data: [], error: null }) }) }),
+      rpc: async (name, args) => { upgRpc.push({ name, args }); return { data: { ok: false, reason: 'stale' }, error: null }; },
+    },
+  });
+  vm.runInContext(html.slice(sbStart, sbEnd), missingRowCtx);
+  await missingRowCtx.strongBanVisitor(PLAIN_IP, '', '기존', { requireExistingBanned: true });
+  assert.equal(upgRpc.length, 1);
+  assert.equal(upgRpc[0].args.p_expected_ip_label, 'banned');
 });

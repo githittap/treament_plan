@@ -470,7 +470,7 @@ test('B3: 장기 응답의 3번째 이후 ID(id11)도 검색 시 배지·복사 
   assert.match(wrap.innerHTML, /일치 1건/);
   const card = wrap.innerHTML.slice(0, wrap.innerHTML.indexOf('영구 차단 목록'));
   assert.match(card, /203\.0\.113\.9/);
-  assert.deepEqual(banArgs(card), [['203.0.113.9', '']]);               // 공유 기기라 기기 흔적은 제외
+  assert.deepEqual(banArgs(card), [['203.0.113.9', ''], ['203.0.113.9', '']]); // 일반 차단 + 강력차단 모두 공유 기기 흔적 제외
 });
 
 test('B3: 서버 검색이 실패하면 실패 문구를 보여 주고, 장기 조회 실패는 빈 목록과 구분해 보여 준다', async () => {
@@ -644,7 +644,7 @@ test('R2-7: 기기 흔적·메모에 역슬래시·따옴표가 있어도 onclic
   const tb = tbodiesOf(elements.get('trafficTablesWrap').innerHTML);
   const onclicks = Array.from(tb.matchAll(/onclick="([^"]*)"/g)).map(x => x[1]);
   assert.ok(onclicks.length >= 6);
-  onclicks.forEach(o => assert.match(o, /^traffic(Ban|Label|Memo|CopyIps|ExcludeMyIp)Btn\(this\)$|^copyTrafficClarityId\(this\.dataset\.clarityCopy,this\)$/));
+  onclicks.forEach(o => assert.match(o, /^traffic(Ban|StrongBan|Label|Memo|CopyIps|ExcludeMyIp)Btn\(this\)$|^copyTrafficClarityId\(this\.dataset\.clarityCopy,this\)$/));
   const m = tb.match(/data-ban-ip="([^"]*)" data-ban-fp="([^"]*)" data-ban-memo="([^"]*)"/);
   assert.ok(m, '차단 단추가 있어야 함');
   const got = [];
