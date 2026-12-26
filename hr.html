@@ -6312,7 +6312,7 @@ async function renderContract(m){
 
 /* ── AI 실제 청구액 ── */
 /* ── 방문자·광고 관제 + 의심 IP·기기 감시반 (원장 전용 · 랜딩 + 공식 홈페이지 통합) ── */
-let TRAFFIC_DAYS=7,TRAFFIC_SITE='all',TRAFFIC_HIDE_CLINIC=true,TRAFFIC_LONG_DAYS=90,TRAFFIC_MY_IP='',TRAFFIC_QUERY='',TRAFFIC_APPLY_FILTER=null,TRAFFIC_SEARCH_SEQ=0,TRAFFIC_SEARCH_TIMER=null,TRAFFIC_SERVER_RES=null;
+let TRAFFIC_DAYS=7,TRAFFIC_SITE='all',TRAFFIC_HIDE_CLINIC=true,TRAFFIC_LONG_DAYS=90,TRAFFIC_MY_IP='',TRAFFIC_QUERY='',TRAFFIC_APPLY_FILTER=null,TRAFFIC_SEARCH_SEQ=0,TRAFFIC_SEARCH_TIMER=null,TRAFFIC_SERVER_RES=null,TRAFFIC_EXCL_SERVER_KEYS=new Set(),TRAFFIC_EXCL_SERVER_KEYS_READY=false;
 let TRAFFIC_LABEL_MAP=new Map(),TRAFFIC_LABEL_ROWS=[];
 let TRAFFIC_SUB_TAB='suspect',TRAFFIC_BAN_FILTER='all',TRAFFIC_MEMO_FILTER='all',TRAFFIC_MEMO_QUERY='';
 function trafficLocalIsFalseBanAlert(obj){
@@ -6398,6 +6398,140 @@ function setTrafficSite(s){TRAFFIC_SITE=s;render();}
 function toggleTrafficClinic(){TRAFFIC_HIDE_CLINIC=!TRAFFIC_HIDE_CLINIC;render();}
 function onTrafficSearchInput(v){TRAFFIC_QUERY=String(v||'');if(typeof TRAFFIC_APPLY_FILTER==='function')TRAFFIC_APPLY_FILTER();clearTimeout(TRAFFIC_SEARCH_TIMER);if(TRAFFIC_QUERY.trim().length>=2)TRAFFIC_SEARCH_TIMER=setTimeout(runTrafficServerSearch,350);}
 function clearTrafficSearch(){TRAFFIC_QUERY='';TRAFFIC_SERVER_RES=null;++TRAFFIC_SEARCH_SEQ;clearTimeout(TRAFFIC_SEARCH_TIMER);const inp=document.getElementById('trafficSearch');if(inp){inp.value='';inp.focus();}if(typeof TRAFFIC_APPLY_FILTER==='function')TRAFFIC_APPLY_FILTER();}
+/* 365일 제외 대상(preview_only·합성 롤아웃) 전수 페이지네이션 조회 ([4차:B1]) */
+async function trafficFetchExcludedEvents365d(){
+  try{
+    const since365d=new Date(Date.now()-365*86400000).toISOString();
+    const orExpr='event_type.eq.channel_preview,detail->>preview_only.eq.true,detail->>kind.eq.preview_only,detail->>synthetic_test.eq.true,detail->>is_synthetic_rollout.eq.true,detail->>rollout_id.not.is.null,session_id.ilike.synth_rollout_%,session_id.ilike.v6test_%,session_id.ilike.test_rollout_%';
+    const mkQ=()=>{
+      let q=sb.from('landing_events').select('id,ip,session_id,event_type,detail,created_at');
+      if(!q||typeof q.gte!=='function')return null;
+      q=q.gte('created_at',since365d);
+      if(!q||typeof q.or!=='function')return null;
+      q=q.or(orExpr);
+      if(q&&typeof q.order==='function')q=q.order('created_at',{ascending:false});
+      return q;
+    };
+    const probe=mkQ();
+    if(!probe)return {data:[]};
+    if(typeof probe.range==='function'){
+      const PAGE=1000,MAX_PAGES=20,all=[];
+      for(let p=0;p<MAX_PAGES;p++){
+        const q=mkQ();
+        if(!q||typeof q.range!=='function')break;
+        const res=await q.range(p*PAGE,(p+1)*PAGE-1);
+        if(!res||res.error||!Array.isArray(res.data))return {data:all};
+        all.push(...res.data);
+        if(res.data.length<PAGE)break;
+      }
+      return {data:all};
+    }
+    const qLim=(typeof probe.limit==='function')?probe.limit(2000):probe;
+    const r=await qLim;
+    return (r&&!r.error&&Array.isArray(r.data))?r:{data:[]};
+  }catch(_){
+    return {data:[]};
+  }
+}
+/* 50건 RPC 한도를 preview/합성이 채워 실제 방문이 밀린 경우 365일 clean landing_events 클라이언트 페이지네이션 폴백 ([4차:B3]) */
+async function trafficFallbackServerSearch365d(q){
+  const qRaw=String(q||'').trim();
+  const qLow=qRaw.toLowerCase();
+  const exactIpNorm=trafficNormalizeIp(qLow);
+  const since365d=new Date(Date.now()-365*86400000).toISOString();
+  const cols='id,created_at,ip,city,country,session_id,ad,event_type,detail,visit_count,stay_sec';
+  const mkQ=()=>{
+    let qr=sb.from('landing_events').select(cols);
+    if(!qr||typeof qr.gte!=='function')return null;
+    qr=qr.gte('created_at',since365d);
+    if(qr&&typeof qr.neq==='function')qr=qr.neq('event_type','cors_check');
+    if(qr&&typeof qr.order==='function')qr=qr.order('created_at',{ascending:false});
+    return qr;
+  };
+  const probe=mkQ();
+  if(!probe)return null;
+  let all=[];
+  if(typeof probe.range==='function'){
+    const PAGE=1000,MAX_PAGES=20;
+    for(let p=0;p<MAX_PAGES;p++){
+      const qr=mkQ();
+      if(!qr||typeof qr.range!=='function')break;
+      const res=await qr.range(p*PAGE,(p+1)*PAGE-1);
+      if(!res||res.error||!Array.isArray(res.data))return null;
+      all.push(...res.data);
+      if(res.data.length<PAGE)break;
+    }
+  }else if(typeof probe.limit==='function'){
+    const res=await probe.limit(2000);
+    if(!res||res.error||!Array.isArray(res.data))return null;
+    all=res.data;
+  }else{
+    return null;
+  }
+  const fpVids=new Map(),fpCids=new Map();
+  const clean=[];
+  all.forEach(r=>{
+    if(!r||String(r.event_type||'').trim().toLowerCase()==='cors_check'||trafficIsExcludedLandingEvent(r))return;
+    const d=(r.detail&&typeof r.detail==='object')?r.detail:{};
+    const fp=(d.device_fp&&d.device_fp!=='fp_unknown')?String(d.device_fp).trim():'';
+    const vid=typeof d.vid==='string'?d.vid.trim():'';
+    const cid=trafficNormalizeClarityId(d.clarity_id);
+    if(fp&&vid){if(!fpVids.has(fp))fpVids.set(fp,new Set());fpVids.get(fp).add(vid);}
+    if(fp&&cid){if(!fpCids.has(fp))fpCids.set(fp,new Set());fpCids.get(fp).add(cid);}
+    clean.push(r);
+  });
+  const groups=new Map();
+  clean.forEach(r=>{
+    const d=(r.detail&&typeof r.detail==='object')?r.detail:{};
+    const sid=String(r.session_id||(r.id!=null?('row_'+r.id):'')).trim()||'row_0';
+    const ip=trafficCanonIp(r.ip)||'unknown';
+    const ipNorm=trafficNormalizeIp(ip)||'';
+    const fp=(d.device_fp&&d.device_fp!=='fp_unknown')?String(d.device_fp).trim():'';
+    const gk=sid+'|'+ip+'|'+fp;
+    let g=groups.get(gk);
+    if(!g){
+      g={session_id:sid,ip,ipNorm,device_fp:fp,city:'',country:'',vids:new Set(),cids:new Set(),site_ko:'임플란트 광고',siteRank:0,path:'',visit_count:1,stay_sec:0,first_seen:String(r.created_at||''),last_seen:String(r.created_at||'')};
+      groups.set(gk,g);
+    }
+    const city=String(r.city||'').trim();
+    const country=String(r.country||'').trim();
+    if(city&&!g.city)g.city=city;
+    if(country&&!g.country)g.country=country;
+    const vid=typeof d.vid==='string'?d.vid.trim():'';
+    if(vid)g.vids.add(vid);
+    const cid=trafficNormalizeClarityId(d.clarity_id);
+    if(cid)g.cids.add(cid);
+    const ad=String(r.ad||'').toLowerCase(),ds=String(d.site||'').toLowerCase();
+    const sKo=(ds==='relay'||ad==='relay')?'중계링크':(ad==='homepage'||ds==='homepage')?'공식 홈':(ad==='ortho'||ds==='ortho')?'교정 광고':(ad==='tistory'||ds==='tistory')?'티스토리':(ad==='bio'||ds==='bio')?'바이오허브':'임플란트 광고';
+    const sRank=sKo==='공식 홈'?3:(sKo==='교정 광고'?2:1);
+    if(sRank>=g.siteRank){g.site_ko=sKo;g.siteRank=sRank;}
+    const pt=String(d.path||'').trim();
+    if(pt&&!g.path)g.path=pt;
+    g.visit_count=Math.max(g.visit_count,Number(r.visit_count||1));
+    g.stay_sec=Math.max(g.stay_sec,Number(r.stay_sec||0));
+    const ts=String(r.created_at||'');
+    if(ts&&(!g.first_seen||ts<g.first_seen))g.first_seen=ts;
+    if(ts&&(!g.last_seen||ts>g.last_seen))g.last_seen=ts;
+  });
+  const matched=[];
+  groups.forEach(g=>{
+    const vids=Array.from(g.vids).sort();
+    const cids=Array.from(g.cids).sort();
+    const ipLow=g.ip.toLowerCase(),fpLow=g.device_fp.toLowerCase();
+    const isHit=exactIpNorm
+      ?(g.ipNorm===exactIpNorm)
+      :(ipLow.includes(qLow)||g.ipNorm.includes(qLow)||cids.some(c=>c.toLowerCase().includes(qLow))||fpLow.includes(qLow)||vids.some(v=>v.toLowerCase().includes(qLow))||g.city.toLowerCase().includes(qLow)||g.country.toLowerCase().includes(qLow));
+    if(!isHit)return;
+    const isExact=ipLow===qLow||(Boolean(exactIpNorm)&&g.ipNorm===exactIpNorm)||cids.some(c=>c.toLowerCase()===qLow)||fpLow===qLow||vids.some(v=>v.toLowerCase()===qLow);
+    const shared=Boolean(g.device_fp&&((fpVids.get(g.device_fp)&&fpVids.get(g.device_fp).size>=2)||(fpCids.get(g.device_fp)&&fpCids.get(g.device_fp).size>=2)));
+    matched.push({session_id:g.session_id,ip:g.ip,city:g.city,country:g.country,device_fp:g.device_fp,vid:vids[0]||'',clarity_ids:cids,site_ko:g.site_ko,path:g.path,visit_count:g.visit_count,stay_sec:g.stay_sec,first_seen:g.first_seen,last_seen:g.last_seen,shared_fp:shared,_exactRank:isExact?0:1});
+  });
+  const hasExact=matched.some(x=>x._exactRank===0);
+  const narrowed=hasExact?matched.filter(x=>x._exactRank===0):matched;
+  narrowed.sort((a,b)=>String(b.last_seen||'').localeCompare(String(a.last_seen||'')));
+  const total=narrowed.length;
+  return narrowed.slice(0,50).map(x=>{const copy=Object.assign({},x,{total_matches:total});delete copy._exactRank;return copy;});
+}
 /* 서버 전체 검색: 화면이 받은 최근 2,000건·장기 100묶음 밖(최대 1년)까지 Clarity ID·IP·기기·방문자·지역으로 직접 찾는다. 늦게 온 옛 응답은 버림 */
 async function runTrafficServerSearch(){
   if(!trafficCanView())return;
@@ -6410,7 +6544,47 @@ async function runTrafficServerSearch(){
   let res;
   try{res=await sb.rpc('search_traffic_by_query',{p_query:q,p_days:365});}catch(e){res={data:null,error:{message:String((e&&e.message)||e)}};}
   if(seq!==TRAFFIC_SEARCH_SEQ)return;
-  TRAFFIC_SERVER_RES={q,loading:false,rows:(res&&Array.isArray(res.data))?res.data:[],error:(res&&res.error)||null};
+  let rows=(res&&Array.isArray(res.data))?res.data:[];
+  const rpcErr=(res&&res.error)||null;
+  if(!rpcErr&&rows.length){
+    let exclKeys=TRAFFIC_EXCL_SERVER_KEYS_READY?TRAFFIC_EXCL_SERVER_KEYS:null;
+    if(!exclKeys){
+      exclKeys=new Set();
+      try{
+        const exRes=await trafficFetchExcludedEvents365d();
+        if(seq!==TRAFFIC_SEARCH_SEQ)return;
+        ((exRes&&Array.isArray(exRes.data))?exRes.data:[]).forEach(r=>{
+          if(!r||!(trafficIsExcludedLandingEvent(r)||r.event_type==='channel_preview'))return;
+          const sid=String(r.session_id||(r.id!=null?('row_'+r.id):'')).trim();
+          const ipRaw=trafficCanonIp(r.ip);
+          const ip=(ipRaw&&ipRaw!=='-'&&ipRaw!=='unknown')?ipRaw:'';
+          const d=(r.detail&&typeof r.detail==='object')?r.detail:{};
+          const fp=(d.device_fp&&d.device_fp!=='fp_unknown')?String(d.device_fp).trim():'';
+          if(sid)exclKeys.add(sid+'|'+ip+'|'+fp);
+        });
+      }catch(_){}
+    }
+    const kept=rows.filter(x=>{
+      if(!x||typeof x!=='object')return false;
+      const rawSid=String(x.session_id||x.sid||'').trim();
+      if(TRAFFIC_SYNTH_ROLLOUT_RE.test(rawSid))return false;
+      if(!rawSid)return true;
+      const ipRaw=trafficCanonIp(x.ip);
+      const ip=(ipRaw&&ipRaw!=='-'&&ipRaw!=='unknown')?ipRaw:'';
+      const fp=(x.device_fp&&x.device_fp!=='fp_unknown')?String(x.device_fp).trim():'';
+      return !exclKeys.has(rawSid+'|'+ip+'|'+fp);
+    });
+    const rawTotal=Math.max(rows.length,Number(rows[0]&&rows[0].total_matches)||0);
+    const hasExcluded=kept.length<rows.length;
+    if(hasExcluded&&(rawTotal>rows.length||(kept.length===0&&rawTotal>0)||rows.length>=50)){
+      try{
+        const fbRows=await trafficFallbackServerSearch365d(q);
+        if(seq!==TRAFFIC_SEARCH_SEQ)return;
+        if(Array.isArray(fbRows))rows=fbRows;
+      }catch(_){}
+    }
+  }
+  TRAFFIC_SERVER_RES={q,loading:false,rows,error:rpcErr};
   if(typeof TRAFFIC_APPLY_FILTER==='function')TRAFFIC_APPLY_FILTER();
 }
 function copyTrafficClarityId(cid,btn){
@@ -7522,28 +7696,12 @@ async function renderTraffic(m){
   if(typeof trafficCalApplyUrlDeepLink==='function')trafficCalApplyUrlDeepLink();
   const isOwner=ME.role==='owner';
   const since=new Date(Date.now()-TRAFFIC_DAYS*86400000).toISOString();
-  const since365d=new Date(Date.now()-365*86400000).toISOString();
-  const fetchExcludedEvents365d=async()=>{
-    try{
-      let q=sb.from('landing_events').select('id,ip,session_id,event_type,detail,created_at');
-      if(!q||typeof q.gte!=='function')return {data:[]};
-      q=q.gte('created_at',since365d);
-      if(!q||typeof q.or!=='function')return {data:[]};
-      q=q.or('event_type.eq.channel_preview,detail->>preview_only.eq.true,detail->>kind.eq.preview_only,detail->>synthetic_test.eq.true,detail->>is_synthetic_rollout.eq.true,detail->>rollout_id.not.is.null,session_id.ilike.synth_rollout_%,session_id.ilike.v6test_%,session_id.ilike.test_rollout_%');
-      if(q&&typeof q.order==='function')q=q.order('created_at',{ascending:false});
-      if(q&&typeof q.limit==='function')q=q.limit(2000);
-      const r=await q;
-      return (r&&!r.error&&Array.isArray(r.data))?r:{data:[]};
-    }catch(_){
-      return {data:[]};
-    }
-  };
   const [evRes,lblRes,myIpData,ltRes,exclRes]=await Promise.all([
     sb.from('landing_events').select('*').gte('created_at',since).order('created_at',{ascending:false}).limit(2000),
     fetchAllTrafficLabels(),
     fetch('https://lp.jung-plant.com/api/my-ip').then(r=>r.ok?r.json():null).catch(()=>null),
     sb.rpc('get_longterm_scouts_v2',{p_days:TRAFFIC_LONG_DAYS}),
-    fetchExcludedEvents365d()
+    trafficFetchExcludedEvents365d()
   ]);
   if(evRes.error){
     m.innerHTML=`<div class="tr-card"><h2>📡 방문자·광고 관제</h2>${trafficErrorStateHtml('방문 기록을 불러오지 못했습니다',`기록을 불러오지 못했습니다: ${evRes.error.message}`,'<button type="button" class="mini stamp" onclick="render()">🔄 다시 불러오기</button>')}</div>`;
@@ -7606,12 +7764,14 @@ async function renderTraffic(m){
   const ltCutoffMs=Date.now()-TRAFFIC_LONG_DAYS*86400000;
   const exclSessByFp=new Map(),exclIpsByFp=new Map(),exclSessByIpNoFp=new Map();
   const validSessByFp=new Map(),validIpsByFp=new Map(),validSessByIpNoFp=new Map();
-  const exclServerRaw=[],exclAllSids=new Set(),validServerKeys=new Set(),validAllSids=new Set();
+  const exclCidsByFp=new Map(),exclCidsByIpNoFp=new Map(),validCidsByFp=new Map(),validCidsByIpNoFp=new Map();
+  const exclServerRaw=[],validServerKeys=new Set();
   exclEvRows.forEach(r=>{
     const ipRaw=trafficCanonIp(r.ip);
     const ip=(ipRaw&&ipRaw!=='-'&&ipRaw!=='unknown')?ipRaw:'';
     const d=(r.detail&&typeof r.detail==='object')?r.detail:{};
     const fp=(d.device_fp&&d.device_fp!=='fp_unknown')?String(d.device_fp).trim():'';
+    const cid=trafficNormalizeClarityId(d.clarity_id);
     const rawSid=String(r.session_id||'').trim();
     const sid=rawSid||(r.id!=null?('row_'+r.id):'');
     const cMs=r.created_at?Date.parse(String(r.created_at)):NaN;
@@ -7621,14 +7781,15 @@ async function renderTraffic(m){
         if(!exclSessByFp.has(fp))exclSessByFp.set(fp,new Set());
         exclSessByFp.get(fp).add(sid);
         if(ip){if(!exclIpsByFp.has(fp))exclIpsByFp.set(fp,new Set());exclIpsByFp.get(fp).add(ip);}
+        if(cid){if(!exclCidsByFp.has(fp))exclCidsByFp.set(fp,new Set());exclCidsByFp.get(fp).add(cid);}
       }else if(ip){
         if(!exclSessByIpNoFp.has(ip))exclSessByIpNoFp.set(ip,new Set());
         exclSessByIpNoFp.get(ip).add(sid);
+        if(cid){if(!exclCidsByIpNoFp.has(ip))exclCidsByIpNoFp.set(ip,new Set());exclCidsByIpNoFp.get(ip).add(cid);}
       }
     }
     if(sid){
       exclServerRaw.push({sid,ip,fp});
-      exclAllSids.add(sid);
     }
   });
   const allRows=rawEvRows.filter(r=>r&&r.event_type!=='cors_check'&&!trafficIsExcludedLandingEvent(r)).map(r=>{
@@ -7636,6 +7797,7 @@ async function renderTraffic(m){
     const ip=(row.ip&&row.ip!=='-'&&row.ip!=='unknown')?row.ip:'';
     const d=(row.detail&&typeof row.detail==='object')?row.detail:{};
     const fp=(d.device_fp&&d.device_fp!=='fp_unknown')?String(d.device_fp).trim():'';
+    const cid=trafficNormalizeClarityId(d.clarity_id);
     const rawSid=String(row.session_id||'').trim();
     const sid=rawSid||(row.id!=null?('row_'+row.id):'');
     if(sid){
@@ -7643,12 +7805,13 @@ async function renderTraffic(m){
         if(!validSessByFp.has(fp))validSessByFp.set(fp,new Set());
         validSessByFp.get(fp).add(sid);
         if(ip){if(!validIpsByFp.has(fp))validIpsByFp.set(fp,new Set());validIpsByFp.get(fp).add(ip);}
+        if(cid){if(!validCidsByFp.has(fp))validCidsByFp.set(fp,new Set());validCidsByFp.get(fp).add(cid);}
       }else if(ip){
         if(!validSessByIpNoFp.has(ip))validSessByIpNoFp.set(ip,new Set());
         validSessByIpNoFp.get(ip).add(sid);
+        if(cid){if(!validCidsByIpNoFp.has(ip))validCidsByIpNoFp.set(ip,new Set());validCidsByIpNoFp.get(ip).add(cid);}
       }
       validServerKeys.add(sid+'|'+ip+'|'+fp);
-      validAllSids.add(sid);
     }
     return row;
   });
@@ -7657,7 +7820,8 @@ async function renderTraffic(m){
     const k=e.sid+'|'+e.ip+'|'+e.fp;
     if(!validServerKeys.has(k))exclServerKeys.add(k);
   });
-  const exclOnlySids=new Set(Array.from(exclAllSids).filter(s=>!validAllSids.has(s)));
+  TRAFFIC_EXCL_SERVER_KEYS=exclServerKeys;
+  TRAFFIC_EXCL_SERVER_KEYS_READY=true;
   const ipLocMap=trafficBuildIpLocMap(allRows);
   const ipDaysMap=new Map();
   allRows.forEach(r=>{const ip=r.ip&&r.ip!=='-'&&r.ip!=='unknown'?String(r.ip).trim():'';const d=String(r.created_at||'').slice(0,10);if(ip&&d){if(!ipDaysMap.has(ip))ipDaysMap.set(ip,new Set());ipDaysMap.get(ip).add(d);}});
@@ -8096,6 +8260,21 @@ async function renderTraffic(m){
       adjSessCount=Math.max(0,adjSessCount-exclSids.size);
       if(adjSessCount===0||(adjSessCount<2&&!r.label))return acc;
     }
+    const exclOnlyCidsForRow=new Set();
+    if(fp){
+      const eCids=exclCidsByFp.get(fp);
+      const vCids=validCidsByFp.get(fp);
+      if(eCids)eCids.forEach(c=>{if(!vCids||!vCids.has(c))exclOnlyCidsForRow.add(c);});
+    }else{
+      const cIp=(typeof r.cluster_key==='string'&&r.cluster_key.startsWith('ip:'))?trafficCanonIp(r.cluster_key.slice(3)):'';
+      const targetIps=rawIps.length?rawIps:(cIp?[cIp]:[]);
+      const vCidAll=new Set();
+      targetIps.forEach(ip=>{if(validCidsByIpNoFp.has(ip))validCidsByIpNoFp.get(ip).forEach(c=>vCidAll.add(c));});
+      targetIps.forEach(ip=>{
+        const eCids=exclCidsByIpNoFp.get(ip);
+        if(eCids)eCids.forEach(c=>{if(!vCidAll.has(c))exclOnlyCidsForRow.add(c);});
+      });
+    }
     let cleanIps=rawIps;
     if(stripIps&&stripIps.size&&rawIps.length>1){
       const filtered=rawIps.filter(ip=>!stripIps.has(ip));
@@ -8105,25 +8284,31 @@ async function renderTraffic(m){
     const dbMap=(r.clarity_ip_map&&typeof r.clarity_ip_map==='object')?r.clarity_ip_map:{};
     const cleanMap=Object.create(null);
     Object.keys(dbMap).forEach(k=>{
+      const nk=trafficNormalizeClarityId(k);
+      if(nk&&exclOnlyCidsForRow.has(nk))return;
       const arr=(Array.isArray(dbMap[k])?dbMap[k]:[]).filter(ip=>cleanIpSet.has(trafficCanonIp(ip)));
       if(arr.length)cleanMap[k]=arr;
     });
-    acc.push(Object.assign({},r,{ips:cleanIps,session_count:adjSessCount,clarity_ip_map:cleanMap}));
+    const cleanCids=Array.isArray(r.clarity_ids)?r.clarity_ids.map(x=>trafficNormalizeClarityId(x)).filter(c=>c&&!exclOnlyCidsForRow.has(c)):r.clarity_ids;
+    const cleanCidSingle=(typeof r.clarity_id==='string'&&exclOnlyCidsForRow.has(trafficNormalizeClarityId(r.clarity_id)))?'':r.clarity_id;
+    acc.push(Object.assign({},r,{ips:cleanIps,session_count:adjSessCount,clarity_id:cleanCidSingle,clarity_ids:cleanCids,clarity_ip_map:cleanMap,_exclOnlyCids:exclOnlyCidsForRow}));
     return acc;
   },[]);
   const ltRowsData=ltAll.map(r=>{
     const ips=Array.from(new Set((Array.isArray(r.ips)?r.ips:[]).map(x=>trafficCanonIp(x)).filter(Boolean)));
+    const exCids=(r._exclOnlyCids instanceof Set)?r._exclOnlyCids:new Set();
     const dbMap=(r.clarity_ip_map&&typeof r.clarity_ip_map==='object')?r.clarity_ip_map:{};
-    const cmap=Object.create(null);Object.keys(dbMap).forEach(id0=>{const id=trafficNormalizeClarityId(id0);if(!id)return;const add=(Array.isArray(dbMap[id0])?dbMap[id0]:[]).map(x=>trafficCanonIp(x)).filter(Boolean);cmap[id]=Array.from(new Set([...(cmap[id]||[]),...add]));}); /* 쿠키 꼬리가 다른 같은 ID는 하나로 합친다 */
+    const cmap=Object.create(null);Object.keys(dbMap).forEach(id0=>{const id=trafficNormalizeClarityId(id0);if(!id||exCids.has(id))return;const add=(Array.isArray(dbMap[id0])?dbMap[id0]:[]).map(x=>trafficCanonIp(x)).filter(Boolean);cmap[id]=Array.from(new Set([...(cmap[id]||[]),...add]));}); /* 쿠키 꼬리가 다른 같은 ID는 하나로 합친다 */
     return Object.assign({},r,{ips,clarity_ip_map:cmap});
   });
   ltRowsData.forEach(r=>{
     const ips=Array.isArray(r.ips)?r.ips:[];
+    const exCids=(r._exclOnlyCids instanceof Set)?r._exclOnlyCids:new Set();
     const claritySet=new Set();
-    if(typeof r.clarity_id==='string'&&trafficNormalizeClarityId(r.clarity_id))claritySet.add(trafficNormalizeClarityId(r.clarity_id));
-    if(Array.isArray(r.clarity_ids))r.clarity_ids.forEach(x=>{const nx=trafficNormalizeClarityId(x);if(nx)claritySet.add(nx);});
-    if(r.device_fp&&fpClarityMap.has(r.device_fp))fpClarityMap.get(r.device_fp).forEach(x=>claritySet.add(x));
-    if(!r.device_fp)ips.forEach(ip=>{if(ipClarityMap.has(ip))ipClarityMap.get(ip).forEach(x=>claritySet.add(x));});
+    if(typeof r.clarity_id==='string'&&trafficNormalizeClarityId(r.clarity_id)){const nc=trafficNormalizeClarityId(r.clarity_id);if(!exCids.has(nc))claritySet.add(nc);}
+    if(Array.isArray(r.clarity_ids))r.clarity_ids.forEach(x=>{const nx=trafficNormalizeClarityId(x);if(nx&&!exCids.has(nx))claritySet.add(nx);});
+    if(r.device_fp&&fpClarityMap.has(r.device_fp))fpClarityMap.get(r.device_fp).forEach(x=>{if(!exCids.has(x))claritySet.add(x);});
+    if(!r.device_fp)ips.forEach(ip=>{if(ipClarityMap.has(ip))ipClarityMap.get(ip).forEach(x=>{if(!exCids.has(x))claritySet.add(x);});});
     r._clarityIds=Array.from(claritySet);
     /* 이 묶음의 ID→IP는 DB가 알려 준 값 중 이 행의 실제 IP에 속한 것만 쓴다(최근 7일 전체 기록이나 다른 기기에서 빌려오지 않음 → 미상이면 조작 차단) */
     const rowIpSet=new Set(ips.map(x=>String(x||'').trim()).filter(x=>x&&x!=='-'&&x!=='unknown'));
@@ -8268,9 +8453,7 @@ async function renderTraffic(m){
       const sipRaw=trafficCanonIp(x.ip);
       const sip=(sipRaw&&sipRaw!=='-'&&sipRaw!=='unknown')?sipRaw:'';
       const sfp=(x.device_fp&&x.device_fp!=='fp_unknown')?String(x.device_fp).trim():'';
-      if(exclServerKeys.has(rawSid+'|'+sip+'|'+sfp))return true;
-      if(exclOnlySids.has(rawSid))return true;
-      return false;
+      return exclServerKeys.has(rawSid+'|'+sip+'|'+sfp);
     };
     const serverRowsFiltered0=rawServerArr.filter(x=>!isExcludedServerRow(x));
     const serverRemovedSynthCnt=rawServerArr.length-serverRowsFiltered0.length;

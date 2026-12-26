@@ -4240,3 +4240,233 @@ test('Sol R3 [3차:B1][3차:B2][3차:B3]: 365일 제외조회 · ckey/session_id
   });
   assert.equal(relExcl.priors[0].prior_visits_30d, 1);
 });
+
+test('Sol R4 [4차:B1][4차:B2][4차:B3][4차:B4]: 2000건 초과 제외 페이지네이션 · session_id 다른IP/FP 보존 · 50건 RPC 한도 365일 폴백 복구 · 합성 Clarity ID 스트립', async () => {
+  const escLine = html.match(/const esc=s=>[^\n]+/)[0];
+  const rtStart = html.indexOf("let TRAFFIC_DAYS=7,TRAFFIC_SITE='all'");
+  const rtEnd = html.indexOf('/* aicost-platform:test-start */');
+  const rtEls = new Map();
+  const mkRtEl = id => ({ id, value: '', textContent: '', innerHTML: '', style: {}, dataset: {}, setAttribute() {}, querySelectorAll() { return []; } });
+  ['trafficTablesWrap', 'trafficSearch', 'trafficSearchClear', 'trafficSearchMeta', 'trafficKpiRow', 'trafficHideClinicBtn', 'trafficSubTabs'].forEach(id => rtEls.set(id, mkRtEl(id)));
+
+  const nowMs = Date.now();
+  const isoAgo = days => new Date(nowMs - days * 86400000).toISOString();
+
+  // [4차:B1] 2,050건의 최근 제외 행 + 40일 전 합성 행 1건(페이지 3번째에 위치)
+  const exclOver2k = [];
+  for (let i = 0; i < 2050; i++) {
+    exclOver2k.push({
+      id: 5000 + i,
+      ip: '203.0.113.190',
+      session_id: `s_bulk_prev_${i}`,
+      event_type: 'channel_preview',
+      detail: { site: 'relay', preview_only: true, device_fp: 'fp_bulk_prev' },
+      created_at: isoAgo(1),
+    });
+  }
+  const synth40dRow = {
+    id: 9001,
+    ip: '203.0.113.71',
+    session_id: 's_40d_synth',
+    event_type: 'channel_visit',
+    detail: { site: 'relay', synthetic_test: true, device_fp: 'fp_40d_synth' },
+    created_at: isoAgo(40),
+  };
+  // [4차:B2] 같은 session_id='s_shared_sid'이지만 IP/FP가 다른 8일 전 합성 행 vs 10일 전 정상 행
+  const b2Synth8d = {
+    id: 9002,
+    ip: '203.0.113.72',
+    session_id: 's_shared_sid',
+    event_type: 'channel_visit',
+    detail: { site: 'relay', synthetic_test: true, device_fp: 'fp_synth72' },
+    created_at: isoAgo(8),
+  };
+  const b2Real10d = {
+    id: 9003,
+    ip: '203.0.113.73',
+    city: 'Asan',
+    country: 'KR',
+    ad: 'homepage',
+    session_id: 's_shared_sid',
+    event_type: 'page_view',
+    detail: { site: 'homepage', device_fp: 'fp_real73', path: '/price.php' },
+    visit_count: 1,
+    stay_sec: 45,
+    created_at: isoAgo(10),
+  };
+  // [4차:B4] 같은 device_fp('fp_b4_mix')에 정상 2건(cid_real_b4) + 합성 1건(cid_synth_b4)
+  const b4Real1 = {
+    id: 9004, ip: '203.0.113.74', city: 'Asan', country: 'KR', ad: 'homepage',
+    session_id: 's_b4_r1', event_type: 'page_view',
+    detail: { site: 'homepage', device_fp: 'fp_b4_mix', clarity_id: 'cid_real_b4', path: '/' },
+    visit_count: 1, stay_sec: 30, created_at: isoAgo(2),
+  };
+  const b4Real2 = {
+    id: 9005, ip: '203.0.113.74', city: 'Asan', country: 'KR', ad: 'homepage',
+    session_id: 's_b4_r2', event_type: 'page_view',
+    detail: { site: 'homepage', device_fp: 'fp_b4_mix', clarity_id: 'cid_real_b4', path: '/price.php' },
+    visit_count: 1, stay_sec: 60, created_at: isoAgo(1),
+  };
+  const b4Synth = {
+    id: 9006, ip: '203.0.113.74',
+    session_id: 's_b4_s1', event_type: 'channel_visit',
+    detail: { site: 'relay', synthetic_test: true, device_fp: 'fp_b4_mix', clarity_id: 'cid_synth_b4' },
+    created_at: isoAgo(1),
+  };
+  // [4차:B3] 50건의 channel_preview가 RPC 50건 상한을 채우고, 51번째 과거 정상 방문을 가림
+  const b3Prev50 = [];
+  for (let i = 0; i < 50; i++) {
+    b3Prev50.push({
+      id: 9500 + i,
+      ip: '198.51.100.80',
+      session_id: `s_b3_prev_${i}`,
+      event_type: 'channel_preview',
+      detail: { site: 'relay', preview_only: true, device_fp: 'fp_b3_prev', clarity_id: 'cid_b3_hit' },
+      created_at: isoAgo(1),
+    });
+  }
+  const b3Real51 = {
+    id: 9600,
+    ip: '198.51.100.81',
+    city: 'Cheonan',
+    country: 'KR',
+    ad: 'homepage',
+    session_id: 's_b3_real_51',
+    event_type: 'page_view',
+    detail: { site: 'homepage', device_fp: 'fp_b3_real51', clarity_id: 'cid_b3_hit', path: '/price.php' },
+    visit_count: 2,
+    stay_sec: 77,
+    created_at: isoAgo(15),
+  };
+
+  const allExclPaginated = [...exclOver2k, synth40dRow, b2Synth8d, b4Synth, ...b3Prev50];
+  const allLanding365 = [b4Real1, b4Real2, b2Real10d, b3Real51, ...allExclPaginated];
+  const ev7dRows = [b4Real1, b4Real2, b4Synth];
+
+  let exclMaxRangeEnd = -1;
+  const rtCtxR4 = {
+    ME: { role: 'owner' },
+    SETTINGS: {},
+    setTimeout,
+    clearTimeout,
+    document: { getElementById: id => rtEls.get(id) || null },
+    fetch: async () => ({ ok: false }),
+    sb: {
+      from: tbl => {
+        if (tbl === 'landing_events') {
+          return {
+            select: () => ({
+              gte: () => ({
+                order: () => ({
+                  limit: async () => ({ data: ev7dRows, error: null }),
+                }),
+                or: () => ({
+                  order: () => ({
+                    range: async (from, to) => {
+                      exclMaxRangeEnd = Math.max(exclMaxRangeEnd, to);
+                      return { data: allExclPaginated.slice(from, to + 1), error: null };
+                    },
+                  }),
+                }),
+                neq: () => ({
+                  order: () => ({
+                    range: async (from, to) => ({ data: allLanding365.slice(from, to + 1), error: null }),
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        return { select: () => ({ order: () => ({ range: async () => ({ data: [], error: null }) }) }) };
+      },
+      rpc: async (fn, args) => {
+        if (fn === 'get_longterm_scouts_v2') {
+          return {
+            data: [
+              // [B1] 40일 전 합성 행 (2050건 이후 3페이지에서 포착되어야 함)
+              { cluster_key: 'fp:fp_40d_synth', device_fp: 'fp_40d_synth', ips: ['203.0.113.71'], session_count: 2, distinct_weeks: 1, distinct_days: 1, first_seen: isoAgo(40), last_seen: isoAgo(40), sites: ['relay'], top_paths: [], lead_cnt: 0, kakao_cnt: 0, price_views: 0 },
+              // [B4] 같은 fp_b4_mix에 cid_real_b4 + cid_synth_b4 공존 (session_count 3 -> 2, cid_synth_b4만 제거)
+              { cluster_key: 'fp:fp_b4_mix', device_fp: 'fp_b4_mix', ips: ['203.0.113.74'], session_count: 3, distinct_weeks: 1, distinct_days: 2, first_seen: isoAgo(2), last_seen: isoAgo(1), sites: ['homepage'], top_paths: ['/price.php'], clarity_ids: ['cid_real_b4', 'cid_synth_b4'], clarity_ip_map: { cid_real_b4: ['203.0.113.74'], cid_synth_b4: ['203.0.113.74'] }, lead_cnt: 0, kakao_cnt: 0, price_views: 1 },
+            ],
+            error: null,
+          };
+        }
+        if (fn === 'search_traffic_by_query') {
+          const q = String((args && args.p_query) || '').trim();
+          if (q === 's_shared_sid' || q === '203.0.113.7') {
+            return {
+              data: [
+                { ip: '203.0.113.72', session_id: 's_shared_sid', device_fp: 'fp_synth72', site_ko: '중계링크', last_seen: isoAgo(8), visit_count: 1, stay_sec: 0, clarity_ids: [], total_matches: 2 },
+                { ip: '203.0.113.73', session_id: 's_shared_sid', device_fp: 'fp_real73', site_ko: '공식 홈', last_seen: isoAgo(10), visit_count: 1, stay_sec: 45, clarity_ids: [], total_matches: 2 },
+              ],
+              error: null,
+            };
+          }
+          if (q === 'cid_b3_hit') {
+            // [B3] 50건의 channel_preview가 RPC 50건 상한을 채움 (total_matches: 51)
+            return {
+              data: b3Prev50.map(r => ({
+                ip: r.ip, session_id: r.session_id, device_fp: 'fp_b3_prev',
+                site_ko: '중계링크', last_seen: r.created_at, visit_count: 1, stay_sec: 0,
+                clarity_ids: ['cid_b3_hit'], total_matches: 51,
+              })),
+              error: null,
+            };
+          }
+          // cid_synth_b4 검색 시 합성 행 1건만 있거나 0건
+          if (q === 'cid_synth_b4') {
+            return {
+              data: [
+                { ip: '203.0.113.74', session_id: 's_b4_s1', device_fp: 'fp_b4_mix', site_ko: '중계링크', last_seen: isoAgo(1), visit_count: 1, stay_sec: 0, clarity_ids: ['cid_synth_b4'], total_matches: 1 },
+              ],
+              error: null,
+            };
+          }
+          return { data: [], error: null };
+        }
+        return { data: [], error: null };
+      },
+    },
+  };
+
+  vm.createContext(rtCtxR4);
+  vm.runInContext(`${escLine}\n${html.slice(rtStart, rtEnd)}`, rtCtxR4);
+  await rtCtxR4.renderTraffic({ innerHTML: '' });
+
+  // [4차:B1] 페이지네이션이 2,000건 넘어 3페이지(2999)까지 조회해 40일 전 합성 행을 장기 표에서 제거
+  assert.ok(exclMaxRangeEnd >= 2999, `expected paginated fetch beyond 2000, got ${exclMaxRangeEnd}`);
+  const initHtml = rtEls.get('trafficTablesWrap').innerHTML;
+  const initLt = initHtml.slice(initHtml.indexOf('🔭 장기·주기 정찰 추적'), initHtml.indexOf('채널별 요약'));
+  assert.doesNotMatch(initLt, /203\.0\.113\.71|fp_40d_synth/);
+  assert.match(initLt, /203\.0\.113\.74|fp_b4_mix/);
+  assert.match(initLt, /cid_real_b4/);
+  assert.doesNotMatch(initLt, /cid_synth_b4/);
+
+  // [4차:B2] 같은 session_id지만 IP·FP가 다른 10일 전 정상 행(203.0.113.73) 보존 확인
+  rtCtxR4.onTrafficSearchInput('s_shared_sid');
+  await rtCtxR4.runTrafficServerSearch();
+  let srvHtml = rtEls.get('trafficTablesWrap').innerHTML;
+  let srvSec = srvHtml.slice(0, srvHtml.indexOf('data-tr-sec="ban"'));
+  assert.match(srvSec, /203\.0\.113\.73/);
+  assert.doesNotMatch(srvSec, /203\.0\.113\.72/);
+  assert.match(srvSec, /일치 1건/);
+
+  // [4차:B3] 50건 preview로 잘린 RPC 한도를 365일 폴백으로 복구해 51번째 정상 행(198.51.100.81) 표시 (일치 1건)
+  rtCtxR4.onTrafficSearchInput('cid_b3_hit');
+  await rtCtxR4.runTrafficServerSearch();
+  srvHtml = rtEls.get('trafficTablesWrap').innerHTML;
+  srvSec = srvHtml.slice(0, srvHtml.indexOf('data-tr-sec="ban"'));
+  assert.match(srvSec, /198\.51\.100\.81/);
+  assert.doesNotMatch(srvSec, /198\.51\.100\.80|fp_b3_prev/);
+  assert.match(srvSec, /일치 1건/);
+
+  // [4차:B4] 합성 전용 Clarity ID(cid_synth_b4) 검색 시 서버 표·장기 표 모두 0건
+  rtCtxR4.onTrafficSearchInput('cid_synth_b4');
+  await rtCtxR4.runTrafficServerSearch();
+  srvHtml = rtEls.get('trafficTablesWrap').innerHTML;
+  srvSec = srvHtml.slice(0, srvHtml.indexOf('data-tr-sec="ban"'));
+  const ltAfterB4 = srvHtml.slice(srvHtml.indexOf('🔭 장기·주기 정찰 추적'), srvHtml.indexOf('채널별 요약'));
+  assert.doesNotMatch(srvSec, /203\.0\.113\.74/);
+  assert.match(srvSec, /일치하는 방문이 없습니다/);
+  assert.doesNotMatch(ltAfterB4, /203\.0\.113\.74|fp_b4_mix/);
+});
