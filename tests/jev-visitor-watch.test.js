@@ -2595,3 +2595,217 @@ test('B1/B2/B5: jp_x_verified 서명 검증 가드·event_id 고유 인덱스 SQ
   assert.equal(aBad.site.status, 'unverified');
   assert.doesNotMatch(aBad.cors.note, /\(점검 /);
 });
+
+test('v6+A308: visit_id 연결(+65/review_only)·v4/v6/ETag 증거 표시·preview_only 및 합성 롤아웃 전소비자 제외', async () => {
+  const ctx = makeSandbox({
+    window: {},
+    SETTINGS: {},
+    trafficCanView: () => true,
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    trafficNormalizeSrc: raw => {
+      const s = String(raw || '').trim().toLowerCase();
+      if (s === 'naver_blog') return 'nblog';
+      if (s === 'nplace') return 'place';
+      return s || 'direct';
+    },
+    trafficNormalizeClarityId: raw => String(raw || '').trim(),
+  });
+
+  // 1) visit_id 일치 시 +65 / grade='likely' / autoBanAllowed=false
+  const vid6 = 'v6visit_1a2b3c4d5e6f7788';
+  const linkRes = ctx.trafficScoreLinkPair(
+    { visit_id: vid6, ip: '198.51.100.1', ts: '2026-12-26T10:00:00Z' },
+    { visit_id: vid6, ip: '203.0.113.2', ts: '2026-12-26T10:01:00Z' }
+  );
+  assert.equal(linkRes.score, 65);
+  assert.equal(linkRes.grade, 'likely');
+  assert.equal(linkRes.autoBanAllowed, false);
+
+  // 2) 통합 타임라인: /go channel_visit + revisit_marker + page_view + device_fp_v4 + device_fp_v6 연결 + review_only 증거 보존
+  //    (preview_only + synthetic_test + synth_rollout_/v6test_/test_rollout_ 행은 모두 제외, missing은 0 가중치)
+  const realEvents = [
+    {
+      event_type: 'channel_visit', ad: 'relay', ip: '203.0.113.50', created_at: '2026-12-26T10:00:00Z',
+      detail: { site: 'relay', origin_key: 'landing', src: 'ig', visit_id: vid6, event_id: 'e_cv_real_1' },
+    },
+    {
+      event_type: 'revisit_marker', ad: 'homepage', ip: '203.0.113.50', created_at: '2026-12-26T10:00:02Z',
+      detail: { site: 'homepage', origin_key: 'homepage', visit_id: vid6, event_id: 'e_rev_real_1', revisit: { status: 'present', recovered_from: 'http_cache_etag', visit_id: vid6 } },
+    },
+    {
+      event_type: 'page_view', ad: 'homepage', ip: '203.0.113.50', created_at: '2026-12-26T10:00:03Z',
+      detail: { site: 'homepage', origin_key: 'homepage', event_id: 'e_pv_real_1', jp_x: 'x_1a2b3c4d5e6f7788', jp_x_verified: true },
+    },
+    {
+      event_type: 'device_fp_v4', ad: 'homepage', ip: '203.0.113.50', created_at: '2026-12-26T10:00:04Z',
+      detail: {
+        site: 'homepage', origin_key: 'homepage', visit_id: vid6, event_id: 'e_v4_real_1',
+        fp4_strict: 'fp4s_' + 'a'.repeat(32), fp_hw_cross: 'fp4x_' + 'b'.repeat(32),
+        lie_flags: ['canvas_noise'],
+      },
+    },
+    {
+      event_type: 'device_fp_v6', ad: 'homepage', ip: '203.0.113.50', created_at: '2026-12-26T10:00:05Z',
+      detail: {
+        site: 'homepage', origin_key: 'homepage', visit_id: vid6, event_id: 'e_v6_real_1',
+        v6_consistency: { status: 'present', checks: [{ id: 'random_integer_path', status: 'mismatch' }, { id: 'random_render_path', status: 'unsupported' }] },
+        v6_markers: { marker_id: 'synthetic_link' },
+      },
+    },
+    // 제외 대상 5종 (preview_only + synthetic_test + rollout_id + session_id + visit_id/event_id)
+    { event_type: 'channel_preview', ad: 'relay', ip: '203.0.113.200', created_at: '2026-12-26T10:01:00Z', detail: { site: 'relay', kind: 'preview_only', preview_only: true } },
+    { event_type: 'channel_visit', ad: 'relay', ip: '203.0.113.201', created_at: '2026-12-26T10:01:01Z', detail: { site: 'relay', synthetic_test: true, rollout_id: 'synth_rollout_1226' } },
+    { event_type: 'page_view', ad: 'homepage', ip: '203.0.113.202', session_id: 'v6test_sess_01', created_at: '2026-12-26T10:01:02Z', detail: { site: 'homepage' } },
+    { event_type: 'page_view', ad: 'homepage', ip: '203.0.113.203', created_at: '2026-12-26T10:01:03Z', detail: { site: 'homepage', visit_id: 'test_rollout_v1', event_id: 'e_test_1' } },
+    { event_type: 'page_view', ad: 'homepage', ip: '203.0.113.204', created_at: '2026-12-26T10:01:04Z', detail: { site: 'homepage', event_id: 'synth_rollout_evt_1' } },
+  ];
+
+  const built = ctx.trafficBuildUnifiedPersonas(realEvents);
+  assert.equal(built.personas.length, 1);
+  assert.equal(built.personas[0].review_only, true);
+  assert.deepEqual(Array.from(built.personas[0].visit_ids), [vid6]);
+  assert.deepEqual(Array.from(built.personas[0].reviewEvidence.fp4_stricts), ['fp4s_' + 'a'.repeat(32)]);
+  assert.deepEqual(Array.from(built.personas[0].reviewEvidence.fp_hw_crosses), ['fp4x_' + 'b'.repeat(32)]);
+  assert.deepEqual(Array.from(built.personas[0].reviewEvidence.v4_lie_flags), ['canvas_noise']);
+  assert.equal(built.personas[0].reviewEvidence.revisit_statuses[0].status, 'present');
+  assert.equal(built.personas[0].reviewEvidence.v6_consistency_checks.length, 1);
+  assert.deepEqual(Array.from(built.personas[0].reviewEvidence.v6_synthetic_markers), ['synthetic_link']);
+
+  const cardHtml = ctx.trafficPersonaCardHtml(realEvents);
+  assert.match(cardHtml, /ETag:present/);
+  assert.match(cardHtml, /v4정밀/);
+  assert.match(cardHtml, /review_only/);
+  assert.doesNotMatch(cardHtml, /203\.0\.113\.200|203\.0\.113\.201|203\.0\.113\.202|203\.0\.113\.203|203\.0\.113\.204/);
+
+  // 3) missing/unavailable 상태는 0점·빈 배지
+  assert.equal(ctx.jevWatchReviewOnlyBadgesHtml({
+    revisit_statuses: [{ status: 'missing' }],
+    v6_consistency_checks: [{ id: 'random_render_path', status: 'unsupported' }],
+  }), '');
+
+  // 4) jevWatchPanelHtml에 review_only 증거 배지 표시
+  const repHtml = ctx.jevWatchPanelHtml({
+    report: {
+      generated_at: '2026-12-26T20:00:00+09:00',
+      summary: { total_clusters: 1, candidates: 1, immediate_count: 1, digest_count: 0, dropped_count: 0 },
+      items: [{
+        cluster_id: 'ip:203.0.113.50', action: 'immediate_alert', ip: '203.0.113.50', ips: ['203.0.113.50'],
+        cities: ['Asan'], country: 'KR', device_type: 'desktop', isp_type: 'kr_wired_broadband',
+        traffic_source: 'organic', visits_30d: 1, section_count: 2, total_dwell_sec: 120,
+        fits: 0.85, intensity: 2.1, suspect_type: 'hostile_reporter_or_ex_staff',
+        visit_ids: [vid6], channel_srcs: ['ig'],
+        revisit_statuses: [{ status: 'present', recovered_from: 'http_cache_etag', visit_id: vid6 }],
+        fp4_stricts: ['fp4s_' + 'a'.repeat(32)], fp_hw_crosses: ['fp4x_' + 'b'.repeat(32)],
+        v4_lie_flags: ['canvas_noise'],
+        v6_consistency_checks: [{ id: 'random_integer_path', status: 'mismatch' }],
+        v6_synthetic_markers: ['synthetic_link'],
+        review_only: true,
+      }],
+    },
+    config: ctx.jevWatchConfig({}),
+    isOwner: true,
+  });
+  assert.match(repHtml, /ETag:present/);
+  assert.match(repHtml, /review_only/);
+
+  // 5) trafficCalEnsureMonthCounts: detail SELECT 포함 + preview_only/합성 롤아웃 제외
+  const monthSelects = [];
+  const monthRows = [
+    { ip: '203.0.113.50', event_type: 'page_view', detail: { site: 'homepage' }, created_at: '2026-12-26T01:00:00Z' },
+    { ip: '203.0.113.210', event_type: 'channel_preview', detail: { kind: 'preview_only', preview_only: true }, created_at: '2026-12-26T01:05:00Z' },
+    { ip: '203.0.113.211', event_type: 'channel_visit', detail: { synthetic_test: true, rollout_id: 'synth_rollout_cal' }, created_at: '2026-12-26T01:06:00Z' },
+    { ip: '203.0.113.212', event_type: 'banned_blocked', detail: { rollout_id: 'v6test_blk' }, created_at: '2026-12-26T01:07:00Z' },
+  ];
+  const calCtx = makeSandbox({
+    ME: { role: 'owner' },
+    window: {},
+    trafficNormalizeIp: x => String(x || '').trim(),
+    trafficCalEnsureHome403Month: () => {},
+    trafficCalRerender: () => {},
+    sb: {
+      from: tbl => ({
+        select: cols => {
+          monthSelects.push({ tbl, cols });
+          return {
+            gte: () => ({ lt: () => ({ order: () => ({ range: async () => ({ data: monthRows, error: null }) }) }) }),
+          };
+        },
+      }),
+    },
+  });
+  await calCtx.trafficCalEnsureMonthCounts('2026-12');
+  assert.equal(monthSelects.length, 1);
+  assert.equal(monthSelects[0].cols, 'ip,event_type,detail,created_at');
+  const mSt = calCtx.trafficCalState();
+  assert.equal(mSt.dayCounts['2026-12-26'], 1);
+  assert.deepEqual(Array.from(mSt.dayIps['2026-12-26']), ['203.0.113.50']);
+  assert.equal(mSt.dayBlockedIps['2026-12-26'], undefined);
+
+  // 6) trafficCalLoadAllVisitors: preview_only/합성 롤아웃 제외
+  const calRows = [
+    { ip: '203.0.113.50', country: 'KR', city: 'Asan', user_agent: 'Mozilla/5.0', ad: 'homepage', session_id: 's_real', event_type: 'page_view', detail: { path: '/' }, stay_sec: 30, created_at: '2026-12-26T01:00:00Z' },
+    { ip: '203.0.113.210', country: 'KR', city: 'Asan', user_agent: 'KakaoTalk/1.0', ad: 'relay', session_id: 's_prev', event_type: 'channel_preview', detail: { preview_only: true }, stay_sec: 0, created_at: '2026-12-26T01:02:00Z' },
+    { ip: '203.0.113.211', country: 'KR', city: 'Asan', user_agent: 'Mozilla/5.0', ad: 'relay', session_id: 'synth_rollout_s1', event_type: 'channel_visit', detail: { rollout_id: 'synth_rollout_1' }, stay_sec: 0, created_at: '2026-12-26T01:03:00Z' },
+  ];
+  const allCtx = makeSandbox({
+    ME: { role: 'owner' },
+    window: {},
+    trafficCalRerender: () => {},
+    trafficNormalizeClarityId: x => String(x || ''),
+    sb: {
+      from: () => ({
+        select: () => ({
+          gte: () => ({ lt: () => ({ order: () => ({ range: async () => ({ data: calRows, error: null }) }) }) }),
+        }),
+      }),
+    },
+  });
+  await allCtx.trafficCalLoadAllVisitors('2026-12-26', '2026-12-26');
+  assert.deepEqual(Array.from(allCtx.trafficCalState().allRows.map(r => r.ip)), ['203.0.113.50']);
+
+  // 7) renderTraffic 슬라이스에서도 preview_only / synthetic_test 행 제외 확인
+  const escLine = html.match(/const esc=s=>[^\n]+/)[0];
+  const rtStart = html.indexOf("let TRAFFIC_DAYS=7,TRAFFIC_SITE='all'");
+  const rtEnd = html.indexOf('/* aicost-platform:test-start */');
+  assert.ok(rtStart > 0 && rtEnd > rtStart);
+  const rtEls = new Map();
+  const mkRtEl = id => ({ id, value: '', textContent: '', innerHTML: '', style: {}, dataset: {}, setAttribute() {}, querySelectorAll() { return []; } });
+  ['trafficTablesWrap', 'trafficSearch', 'trafficSearchClear', 'trafficSearchMeta', 'trafficKpiRow', 'trafficHideClinicBtn', 'trafficSubTabs'].forEach(id => rtEls.set(id, mkRtEl(id)));
+  const rtCtx = {
+    ME: { role: 'owner' },
+    SETTINGS: {},
+    document: { getElementById: id => rtEls.get(id) || null },
+    fetch: async () => ({ ok: false }),
+    sb: {
+      from: tbl => {
+        if (tbl === 'landing_events') {
+          return {
+            select: () => ({
+              gte: () => ({
+                order: () => ({
+                  limit: async () => ({
+                    data: [
+                      { id: 1, ip: '203.0.113.50', country: 'KR', city: 'Asan', user_agent: 'Mozilla/5.0', ad: 'homepage', session_id: 's_real', visit_count: 1, event_type: 'page_view', detail: { site: 'homepage' }, stay_sec: 20, human_active: true, created_at: '2026-12-26T10:00:00Z' },
+                      { id: 2, ip: '203.0.113.210', country: 'KR', city: 'Asan', user_agent: 'KakaoTalk/1.0', ad: 'relay', session_id: 's_prev', visit_count: 1, event_type: 'channel_preview', detail: { site: 'relay', kind: 'preview_only', preview_only: true }, stay_sec: 0, human_active: false, created_at: '2026-12-26T10:01:00Z' },
+                      { id: 3, ip: '203.0.113.211', country: 'KR', city: 'Asan', user_agent: 'Mozilla/5.0', ad: 'relay', session_id: 'v6test_rt_1', visit_count: 1, event_type: 'channel_visit', detail: { site: 'relay', synthetic_test: true, rollout_id: 'synth_rollout_rt' }, stay_sec: 0, human_active: false, created_at: '2026-12-26T10:02:00Z' },
+                    ],
+                    error: null,
+                  }),
+                }),
+              }),
+            }),
+          };
+        }
+        return { select: () => ({ order: () => ({ range: async () => ({ data: [], error: null }) }) }) };
+      },
+      rpc: async () => ({ data: [], error: null }),
+    },
+  };
+  vm.createContext(rtCtx);
+  vm.runInContext(`${escLine}\n${html.slice(rtStart, rtEnd)}`, rtCtx);
+  const hostEl = { innerHTML: '' };
+  await rtCtx.renderTraffic(hostEl);
+  const tablesHtml = rtEls.get('trafficTablesWrap').innerHTML;
+  assert.match(tablesHtml, /203\.0\.113\.50/);
+  assert.doesNotMatch(tablesHtml, /203\.0\.113\.210|203\.0\.113\.211/);
+});

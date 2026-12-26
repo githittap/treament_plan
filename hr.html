@@ -6383,6 +6383,17 @@ function copyTrafficClarityId(cid,btn){
 }
 /* traffic-clarity:test-start */
 const TRAFFIC_CLARITY_PROJECTS={homepage:'ztdrdbe1m8',landing:'ztdr9m0tp8'};
+const TRAFFIC_SYNTH_ROLLOUT_RE=/^(?:synth_rollout|v6test|test_rollout)_/i;
+function trafficIsExcludedLandingEvent(ev){
+  if(!ev||typeof ev!=='object')return true;
+  const et=String(ev.event_type||'').trim().toLowerCase();
+  if(et==='channel_preview')return true;
+  const d=(ev.detail&&typeof ev.detail==='object')?ev.detail:{};
+  if(d.preview_only===true||String(d.kind||'').trim().toLowerCase()==='preview_only')return true;
+  if(d.synthetic_test===true||d.is_synthetic_rollout===true)return true;
+  const ids=[ev.session_id,d.visit_id,d.event_id,d.rollout_id,d.fp4_run_id];
+  return ids.some(v=>typeof v==='string'&&TRAFFIC_SYNTH_ROLLOUT_RE.test(v.trim()));
+}
 function normalizeTrafficQuery(q){return String(q||'').trim().toLowerCase();}
 /* IP 정규화(RFC 4291·5952, DB의 inet 표기와 같은 모양): IPv4 4덩어리·IPv6(축약·풀어쓰기·IPv4 포함형)을 하나의 글자로 맞춘다. IP가 아니면 빈 글자. */
 /* IPv6 문자열(소문자·공백 제거·':' 포함)을 8개의 16비트 숫자로 푼다. 잘못된 표기면 null */
@@ -7503,7 +7514,7 @@ async function renderTraffic(m){
     auto_ban_exempt:{text:'↩️ 환자 복구(자동차단 제외)',color:'var(--ok)'}
   };
 
-  const allRows=(evRes.data||[]).filter(r=>r.event_type!=='cors_check').map(r=>Object.assign({},r,{ip:trafficCanonIp(r.ip)}));
+  const allRows=(evRes.data||[]).filter(r=>r&&r.event_type!=='cors_check'&&!trafficIsExcludedLandingEvent(r)).map(r=>Object.assign({},r,{ip:trafficCanonIp(r.ip)}));
   const ipLocMap=trafficBuildIpLocMap(allRows);
   const ipDaysMap=new Map();
   allRows.forEach(r=>{const ip=r.ip&&r.ip!=='-'&&r.ip!=='unknown'?String(r.ip).trim():'';const d=String(r.created_at||'').slice(0,10);if(ip&&d){if(!ipDaysMap.has(ip))ipDaysMap.set(ip,new Set());ipDaysMap.get(ip).add(d);}});
@@ -8322,6 +8333,16 @@ async function saveAicostSettings(){
 /* aicost-platform:test-end */
 /* jev-visitor-watch:test-start */
 /* A308 전채널 통합 배지 · 매칭 점수 · 통합 타임라인 · 이동 꼬리표 · 신규 추적기 3항목 자동 점검 */
+const jwIsExcludedLandingEvent=typeof trafficIsExcludedLandingEvent==='function'?trafficIsExcludedLandingEvent:function(ev){
+  if(!ev||typeof ev!=='object')return true;
+  const et=String(ev.event_type||'').trim().toLowerCase();
+  if(et==='channel_preview')return true;
+  const d=(ev.detail&&typeof ev.detail==='object')?ev.detail:{};
+  if(d.preview_only===true||String(d.kind||'').trim().toLowerCase()==='preview_only')return true;
+  if(d.synthetic_test===true||d.is_synthetic_rollout===true)return true;
+  const ids=[ev.session_id,d.visit_id,d.event_id,d.rollout_id,d.fp4_run_id];
+  return ids.some(v=>typeof v==='string'&&/^(?:synth_rollout|v6test|test_rollout)_/i.test(v.trim()));
+};
 const TRAFFIC_REGISTERED_CHANNELS=['homepage','homepage_ru','tistory','implant','ortho','bio','relay'];
 const TRAFFIC_SITE_META=Object.assign(Object.create(null),{
   homepage:{badge:'🌐 홈',label:'공식 홈',cls:'b ok'},
@@ -8377,7 +8398,10 @@ function trafficStepKo(ev){
 function trafficScoreLinkPair(a,b){
   if(!a||!b)return {score:0,grade:'separate',autoBanAllowed:false,reasons:[]};
   let score=0;const reasons=[];
-  if(a.jp_x_verified===true&&b.jp_x_verified===true&&a.jp_x&&b.jp_x&&a.jp_x===b.jp_x){score+=65;reasons.push('jp_x 일치(+65)');}
+  const hasVisitIdMatch=Boolean(a.visit_id&&b.visit_id&&a.visit_id===b.visit_id);
+  const hasJpXMatch=Boolean(a.jp_x_verified===true&&b.jp_x_verified===true&&a.jp_x&&b.jp_x&&a.jp_x===b.jp_x);
+  if(hasVisitIdMatch){score+=65;reasons.push('visit_id 일치(+65·review_only)');}
+  else if(hasJpXMatch){score+=65;reasons.push('jp_x 일치(+65)');}
   if(a.vid&&b.vid&&a.vid===b.vid){score+=40;reasons.push('vid 일치(+40)');}
   if(a.fp3&&b.fp3&&a.fp3===b.fp3&&!a.sharedFp3&&!b.sharedFp3){score+=25;reasons.push('fp3 일치(+25)');}
   if(a.fp2&&b.fp2&&a.fp2===b.fp2&&!a.sharedFp2&&!b.sharedFp2){score+=15;reasons.push('fp2 일치(+15)');}
@@ -8389,8 +8413,78 @@ function trafficScoreLinkPair(a,b){
   if(a.tz&&b.tz&&a.tz!==b.tz){score-=30;reasons.push('시간대/환경 불일치(-30)');}
   score=Math.max(0,Math.min(100,score));
   const grade=score>=85?'confirmed':score>=60?'likely':score>=35?'candidate':'separate';
-  // D-19/D-20: fp2/fp3/jp_x 단독 일치로는 절대 자동 차단하지 않음
+  // D-19/D-20: fp2/fp3/jp_x/visit_id 단독 일치로는 절대 자동 차단하지 않음
   return {score,grade,autoBanAllowed:false,reasons};
+}
+function trafficCollectReviewEvidence(ev,target){
+  const out=target||{visit_ids:[],channel_srcs:[],revisit_statuses:[],fp4_stricts:[],fp_hw_crosses:[],v4_lie_flags:[],v6_consistency_checks:[],v6_synthetic_markers:[],review_only:true};
+  const d=(ev&&ev.detail&&typeof ev.detail==='object')?ev.detail:{};
+  const addUniq=(arr,val)=>{if(val&&!arr.includes(val))arr.push(val);};
+  const rawV6=typeof d.visit_id==='string'?d.visit_id.trim().toLowerCase():(d.revisit&&typeof d.revisit.visit_id==='string'?d.revisit.visit_id.trim().toLowerCase():'');
+  if(/^v6visit_[0-9a-f]{16}$/.test(rawV6))addUniq(out.visit_ids,rawV6);
+  const jx=typeof d.jp_x==='string'?d.jp_x.split('.')[0].trim().toLowerCase():'';
+  if(d.jp_x_verified===true&&/^x_[0-9a-f]{16}$/.test(jx))addUniq(out.visit_ids,'v6visit_'+jx.slice(2));
+  const rawSrc=typeof d.src==='string'?d.src.trim().toLowerCase():'';
+  if(rawSrc&&rawSrc!=='direct'&&rawSrc!=='unknown')addUniq(out.channel_srcs,rawSrc);
+  const fp4s=typeof d.fp4_strict==='string'?d.fp4_strict.trim().toLowerCase():'';
+  if(/^fp4s_[0-9a-f]{32}$/.test(fp4s))addUniq(out.fp4_stricts,fp4s);
+  const fp4x=typeof d.fp_hw_cross==='string'?d.fp_hw_cross.trim().toLowerCase():'';
+  if(/^fp4x_[0-9a-f]{32}$/.test(fp4x))addUniq(out.fp_hw_crosses,fp4x);
+  if(Array.isArray(d.lie_flags))d.lie_flags.forEach(f=>{if(typeof f==='string'&&f.trim())addUniq(out.v4_lie_flags,f.trim());});
+  [d.revisit,d.v6_revisit,d.v6_vid_store].forEach(rv=>{
+    if(!rv||typeof rv!=='object')return;
+    const st=String(rv.status||'').trim().toLowerCase();
+    if(!st||st==='missing'||st==='unavailable'||st==='insufficient')return;
+    const rec=String(rv.recovered_from||rv.restored_from||'').trim();
+    const vid6=String(rv.visit_id||'').trim().toLowerCase();
+    if(!out.revisit_statuses.some(x=>x.status===st&&x.recovered_from===rec&&x.visit_id===vid6)){
+      out.revisit_statuses.push({status:st,recovered_from:rec==='none'?'':rec,visit_id:/^v6visit_[0-9a-f]{16}$/.test(vid6)?vid6:''});
+    }
+  });
+  if(d.v6_consistency&&typeof d.v6_consistency==='object'&&Array.isArray(d.v6_consistency.checks)){
+    d.v6_consistency.checks.forEach(chk=>{
+      if(!chk||typeof chk!=='object')return;
+      const cid=String(chk.id||'').trim();
+      const cst=String(chk.status||'').trim().toLowerCase();
+      if(cid&&(cst==='match'||cst==='mismatch')&&!out.v6_consistency_checks.some(x=>x.id===cid&&x.status===cst)){
+        out.v6_consistency_checks.push({id:cid,status:cst});
+      }
+    });
+  }
+  if(d.v6_markers){
+    const arr=Array.isArray(d.v6_markers)?d.v6_markers:[d.v6_markers];
+    arr.forEach(m=>{
+      const mid=typeof m==='string'?m.trim():(m&&typeof m==='object'&&typeof m.marker_id==='string'?m.marker_id.trim():'');
+      if(mid)addUniq(out.v6_synthetic_markers,mid);
+    });
+  }
+  out.review_only=true;
+  return out;
+}
+function jevWatchReviewOnlyBadgesHtml(obj){
+  if(!obj||typeof obj!=='object')return '';
+  const visitIds=Array.isArray(obj.visit_ids)?obj.visit_ids.filter(Boolean):[];
+  const chSrcs=Array.isArray(obj.channel_srcs)?obj.channel_srcs.filter(Boolean):[];
+  const revList=Array.isArray(obj.revisit_statuses)?obj.revisit_statuses.filter(x=>x&&x.status&&x.status!=='missing'&&x.status!=='unavailable'):[];
+  const fp4s=Array.isArray(obj.fp4_stricts)?obj.fp4_stricts.filter(Boolean):[];
+  const fp4x=Array.isArray(obj.fp_hw_crosses)?obj.fp_hw_crosses.filter(Boolean):[];
+  const lies=Array.isArray(obj.v4_lie_flags)?obj.v4_lie_flags.filter(Boolean):[];
+  const cons=Array.isArray(obj.v6_consistency_checks)?obj.v6_consistency_checks.filter(x=>x&&x.id&&(x.status==='match'||x.status==='mismatch')):[];
+  const marks=Array.isArray(obj.v6_synthetic_markers)?obj.v6_synthetic_markers.filter(Boolean):[];
+  const chips=[];
+  if(visitIds.length)chips.push(`<span class="b mid" title="방문 연결 ID(참고전용): ${esc(visitIds.join(', '))}">🔗 visit ${esc(visitIds[0].slice(0,14))}${visitIds.length>1?` +${visitIds.length-1}`:''}</span>`);
+  if(chSrcs.length)chips.push(`<span class="b mid" title="중계 유입 채널(참고전용): ${esc(chSrcs.join(', '))}">↪️ ${esc(chSrcs.join('·'))}</span>`);
+  if(revList.length){
+    const r0=revList[0];
+    chips.push(`<span class="b ok" title="ETag·다중저장소 재방문 상태(참고전용 · 자동판정 제외)">🏷️ ETag:${esc(r0.status)}${r0.recovered_from?`(${esc(r0.recovered_from)})`:''}</span>`);
+  }
+  if(fp4s.length||fp4x.length)chips.push(`<span class="b mid" title="v4 정밀/하드웨어 교차 해시(참고전용 · 0점)">🧬 v4정밀${fp4x.length?'·HW':''}</span>`);
+  if(lies.length)chips.push(`<span class="b wait" title="v4 위조/노이즈 신호(참고전용 · 자동판정 제외): ${esc(lies.join(', '))}">🧪 v4신호 ${lies.length}</span>`);
+  const mismatchCnt=cons.filter(x=>x.status==='mismatch').length;
+  if(cons.length)chips.push(`<span class="${mismatchCnt?'b wait':'b mid'}" title="v6 일관성 검증(참고전용)">⚙️ v6검증 ${mismatchCnt?`불일치 ${mismatchCnt}`:`일치 ${cons.length}`}</span>`);
+  if(marks.length)chips.push(`<span class="b wait" title="v6 합성 마커(참고전용): ${esc(marks.join(', '))}">🎯 마커 ${marks.length}</span>`);
+  if(!chips.length)return '';
+  return `<div class="chips" style="margin-top:3px;gap:3px">${chips.join('')} <span class="sub" style="font-size:10.5px">(참고전용·review_only)</span></div>`;
 }
 function trafficBuildUnifiedPersonas(events){
   const seenEid=new Set();
@@ -8399,7 +8493,7 @@ function trafficBuildUnifiedPersonas(events){
   (Array.isArray(events)?events:[]).forEach(ev=>{
     if(!ev||typeof ev!=='object')return;
     const et=String(ev.event_type||'');
-    if(et==='channel_preview'||et==='banned_blocked'||et==='cors_check')return;
+    if(et==='channel_preview'||et==='banned_blocked'||et==='cors_check'||jwIsExcludedLandingEvent(ev))return;
     const d=(ev.detail&&typeof ev.detail==='object')?ev.detail:{};
     const eid=typeof d.event_id==='string'?d.event_id.trim():'';
     if(eid){if(seenEid.has(eid)){dedupedCount++;return;}seenEid.add(eid);}
@@ -8410,12 +8504,17 @@ function trafficBuildUnifiedPersonas(events){
   const toSig=ev=>{
     const d=ev.detail||{};
     const jx=typeof d.jp_x==='string'?d.jp_x.split('.')[0].trim().toLowerCase():'';
+    const jxClean=/^x_[0-9a-f]{16}$/.test(jx)?jx:'';
+    const jxVerified=d.jp_x_verified===true;
+    const rawV6=typeof d.visit_id==='string'?d.visit_id.trim().toLowerCase():(d.revisit&&typeof d.revisit.visit_id==='string'?d.revisit.visit_id.trim().toLowerCase():'');
+    const visit_id=/^v6visit_[0-9a-f]{16}$/.test(rawV6)?rawV6:((jxVerified&&jxClean)?('v6visit_'+jxClean.slice(2)):'');
     const ua=String(ev.user_agent||'');
     const isMob=/Mobi|Android|iPhone/i.test(ua);
     return {
       ip:String(ev.ip||'').trim(),
-      jp_x:/^x_[0-9a-f]{16}$/.test(jx)?jx:'',
-      jp_x_verified:d.jp_x_verified===true,
+      visit_id,
+      jp_x:jxClean,
+      jp_x_verified:jxVerified,
       vid:typeof d.vid==='string'?d.vid.trim().toLowerCase():'',
       fp2:typeof d.device_fp_v2==='string'&&/^fp2_/i.test(d.device_fp_v2)?d.device_fp_v2.trim().toLowerCase():'',
       fp3:typeof d.device_fp_v3==='string'&&/^fp3_/i.test(d.device_fp_v3)?d.device_fp_v3.trim().toLowerCase():'',
@@ -8443,6 +8542,7 @@ function trafficBuildUnifiedPersonas(events){
       p.sites.add(site);
       if(src&&src!=='direct')p.srcs.add(src);
       if(sig.ip)p.ips.add(sig.ip);
+      if(!p.anchor.visit_id&&sig.visit_id)p.anchor.visit_id=sig.visit_id;
       if(sig.jp_x_verified===true&&sig.jp_x&&!(p.anchor.jp_x_verified===true&&p.anchor.jp_x)){p.anchor.jp_x=sig.jp_x;p.anchor.jp_x_verified=true;}
       if(!p.anchor.vid&&sig.vid)p.anchor.vid=sig.vid;
       if(!p.anchor.fp2&&sig.fp2)p.anchor.fp2=sig.fp2;
@@ -8451,7 +8551,9 @@ function trafficBuildUnifiedPersonas(events){
       p.anchor.ts=sig.ts;
       p.maxScore=Math.max(p.maxScore,bestScore);
       p.lastAt=ev.created_at||p.lastAt;
+      trafficCollectReviewEvidence(ev,p.reviewEvidence);
     }else{
+      const reviewEvidence=trafficCollectReviewEvidence(ev);
       personas.push({
         id:'P-'+(personas.length+1),
         anchor:sig,
@@ -8461,11 +8563,16 @@ function trafficBuildUnifiedPersonas(events){
         srcs:src&&src!=='direct'?new Set([src]):new Set(),
         ips:sig.ip?new Set([sig.ip]):new Set(),
         maxScore:0,
-        lastAt:ev.created_at||''
+        lastAt:ev.created_at||'',
+        reviewEvidence,
+        review_only:true
       });
     }
   });
-  personas.forEach(p=>{p.trail=trafficFormatTrail(p.steps);});
+  personas.forEach(p=>{
+    p.trail=trafficFormatTrail(p.steps);
+    p.visit_ids=(p.reviewEvidence&&Array.isArray(p.reviewEvidence.visit_ids))?p.reviewEvidence.visit_ids.slice():[];
+  });
   return {personas:personas.sort((a,b)=>String(b.lastAt||'').localeCompare(String(a.lastAt||''))),dedupedCount};
 }
 function trafficPersonaCardHtml(allRows){
@@ -8475,9 +8582,10 @@ function trafficPersonaCardHtml(allRows){
     const badges=Array.from(p.sites).map(s=>trafficChannelBadgeHtml(s,'')).join(' ');
     const ipTxt=Array.from(p.ips).slice(0,2).map(esc).join(', ')+(p.ips.size>2?` +${p.ips.size-2}`:'');
     const scoreTxt=p.maxScore>=85?`확정 ${p.maxScore}점`:p.maxScore>=60?`유력 ${p.maxScore}점`:'단일/기본';
-    return `<tr><td style="white-space:nowrap"><b>${esc(p.id)}</b><br><span class="sub">${esc(scoreTxt)}</span></td><td>${badges}<div style="margin-top:3px;font-size:12px;color:#5eead4">${esc(p.trail||'-')}</div></td><td style="font-family:monospace;font-size:12px">${ipTxt||'-'}</td><td>${p.events.length}건</td><td class="sub">${esc(String(p.lastAt||'').slice(5,16).replace('T',' '))}</td></tr>`;
+    const revHtml=jevWatchReviewOnlyBadgesHtml(p.reviewEvidence);
+    return `<tr><td style="white-space:nowrap"><b>${esc(p.id)}</b><br><span class="sub">${esc(scoreTxt)}</span></td><td>${badges}<div style="margin-top:3px;font-size:12px;color:#5eead4">${esc(p.trail||'-')}</div>${revHtml}</td><td style="font-family:monospace;font-size:12px">${ipTxt||'-'}</td><td>${p.events.length}건</td><td class="sub">${esc(String(p.lastAt||'').slice(5,16).replace('T',' '))}</td></tr>`;
   }).join('');
-  return `<div class="card" data-tr-sec="cal"><h2 style="margin:0 0 6px">🧭 다채널 동일인 통합 타임라인 <span class="sub">(중복 event_id 제거 ${built.dedupedCount}건 · 자동 차단 없음/D-19)</span></h2><div class="hint" style="margin-bottom:8px">jp_x(+65)·vid(+40)·비공유 fp3(+25)·fp2(+15)·edge_sig(+15)·동일 IP 24h(+15) 점수(85 확정 / 60 유력)로 홈·티스토리·랜딩·바이오·중계 이동 동선을 한 줄 꼬리표로 묶습니다.</div>${rowsHtml?`<div class="tblwrap"><table><thead><tr><th>인물</th><th>채널 배지 · 이동 꼬리표</th><th>관측 IP</th><th>이벤트</th><th>최근 시각</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`:'<div class="empty">아직 2개 이상 채널·단계를 거친 통합 동선이 없습니다.</div>'}</div>`;
+  return `<div class="card" data-tr-sec="cal"><h2 style="margin:0 0 6px">🧭 다채널 동일인 통합 타임라인 <span class="sub">(중복 event_id 제거 ${built.dedupedCount}건 · 자동 차단 없음/D-19)</span></h2><div class="hint" style="margin-bottom:8px">visit_id·jp_x(+65)·vid(+40)·비공유 fp3(+25)·fp2(+15)·edge_sig(+15)·동일 IP 24h(+15) 점수(85 확정 / 60 유력)로 홈·티스토리·랜딩·바이오·중계 이동 동선을 한 줄 꼬리표로 묶습니다.</div>${rowsHtml?`<div class="tblwrap"><table><thead><tr><th>인물</th><th>채널 배지 · 이동 꼬리표</th><th>관측 IP</th><th>이벤트</th><th>최근 시각</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>`:'<div class="empty">아직 2개 이상 채널·단계를 거친 통합 동선이 없습니다.</div>'}</div>`;
 }
 function trafficAuditChannelMappings(settings){
   const missingBadges=TRAFFIC_REGISTERED_CHANNELS.filter(k=>!Object.prototype.hasOwnProperty.call(TRAFFIC_SITE_META,k));
@@ -8594,7 +8702,7 @@ function banFindSnapshotForIp(cleanIp,settings){
 }
 function banGroupLandingRowsToVisits(rows){
   if(!Array.isArray(rows)||!rows.length)return [];
-  const valid=rows.filter(r=>r&&typeof r==='object').map(r=>{
+  const valid=rows.filter(r=>r&&typeof r==='object'&&!jwIsExcludedLandingEvent(r)).map(r=>{
     const ts=r.created_at?Date.parse(String(r.created_at)):NaN;
     return {r,ts:Number.isFinite(ts)?ts:0};
   }).sort((a,b)=>a.ts-b.ts);
@@ -9236,6 +9344,7 @@ function jevWatchDetailHtml({item,mkFeed,isOwner,labelMap,rowKey}={}){
     <div class="chips" style="flex-shrink:0">${headBtns.join('')}</div>
   </div>`;
   const secLine=jevWatchRenderSectionsHtml(item);
+  const reviewOnlyLine=jevWatchReviewOnlyBadgesHtml(item);
   const fp2Txt=(typeof item.fp2==='string'&&/^fp2_[0-9a-f]{8,16}$/i.test(item.fp2))?` · 지문v2 ${esc(item.fp2.slice(0,12))}`:'';
   const mk=item.mkstat&&typeof item.mkstat==='object'?item.mkstat:null;
   const mkSum=[];
@@ -9268,7 +9377,7 @@ function jevWatchDetailHtml({item,mkFeed,isOwner,labelMap,rowKey}={}){
       <div><span class="${chCls}">${esc(jevKoChannel(ch))}</span> ${srcHtml}</div>
       ${entryPath?`<div class="sub" style="margin-top:3px">진입: ${esc(jevWatchPathLabel(entryPath))} <span style="opacity:.7">(${esc(entryPath.slice(0,50))})</span></div>`:''}
       <div class="sub" style="margin-top:3px">${lvid?`<span class="b ok" title="기존 방문자 ID: ${esc(lvid)}">🔗 기존ID</span> `:''}${Number(active.consented||0)?'<span class="b ok">🔔 알림동의</span> ':''}<span style="font-family:monospace;opacity:.75" title="전체 세션: ${esc(activeId)}${afp?' / 지문: '+esc(afp):''}">세션 ${esc(activeId.slice(0,8))}${afp?` · 지문 ${esc(afp.slice(0,8))}`:''}</span>${fp2Txt}</div>
-      ${secLine}${mkSumLine}
+      ${secLine}${reviewOnlyLine}${mkSumLine}
     </div></div>`;
     const evFilter=(st.evFilter==='all'||st.evFilter==='sec'||st.evFilter==='key')?st.evFilter:'key';
     const evData=st.evById?st.evById[activeId]:undefined;
@@ -9329,7 +9438,7 @@ function jevWatchDetailHtml({item,mkFeed,isOwner,labelMap,rowKey}={}){
   const fallbackMeta=`<div class="jw-detail-meta"><div class="jw-detail-box">
     <div><b>IP:</b> ${esc(allIps.join(', ')||'-')}</div>
     ${fp2Txt?`<div class="sub">${fp2Txt.replace(/^ · /,'')}</div>`:''}
-    ${secLine}${mkSumLine}
+    ${secLine}${reviewOnlyLine}${mkSumLine}
   </div></div>`;
   let statusHtml='';
   if(isLoading){
@@ -9665,9 +9774,10 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
     }
     const lblMemoSub=lblMemo?`<div class="sub" style="color:#ffd666;margin-top:2px">📝 ${esc(lblMemo)}</div>`:'';
     const rowClicksSub=jevWatchDirectClicksBadgeHtml(jevWatchCollectDirectClicks(it,matchedSess));
+    const rowReviewOnlySub=jevWatchReviewOnlyBadgesHtml(it);
     return `<tr class="jw-row${isActive?' jw-active':''}" data-jw-rowkey="${esc(rk)}" onclick="jevWatchSelectRow('${jevJsArg(rk)}',event)">
       <td>${actBadge} ${typeBadge}${seenBadge}<div>${v5Badges} ${lblBadge}</div></td>
-      <td><b>${esc(ip||it.cluster_id||'-')}</b>${extraIps}${lblMemoSub}${rowClicksSub}${reentrySub}<div class="sub">${esc(jevKoLoc(it.cities,it.country))} · ${esc(jevKoDevice(it.device_type))}${jevKoIsp(it.isp_type)?` · ${esc(jevKoIsp(it.isp_type))}`:''}${it.traffic_source?` · <span class="jw-ch-tag ${jevKoChannelCls(it.traffic_source)}" title="${esc(jevKoChannelTip(it.traffic_source))}">${esc(jevKoChannel(it.traffic_source))}</span>`:''}${fp2Tag?`<span title="${esc(fp2Tag.replace(/^ · /,''))}"> · 🧬</span>`:''}</div>${feedPreview}</td>
+      <td><b>${esc(ip||it.cluster_id||'-')}</b>${extraIps}${lblMemoSub}${rowClicksSub}${rowReviewOnlySub}${reentrySub}<div class="sub">${esc(jevKoLoc(it.cities,it.country))} · ${esc(jevKoDevice(it.device_type))}${jevKoIsp(it.isp_type)?` · ${esc(jevKoIsp(it.isp_type))}`:''}${it.traffic_source?` · <span class="jw-ch-tag ${jevKoChannelCls(it.traffic_source)}" title="${esc(jevKoChannelTip(it.traffic_source))}">${esc(jevKoChannel(it.traffic_source))}</span>`:''}${fp2Tag?`<span title="${esc(fp2Tag.replace(/^ · /,''))}"> · 🧬</span>`:''}</div>${feedPreview}</td>
       <td title="최근 30일 방문 횟수(30분 이상 간격 기준) / 최근 90일 탐색 구역·체류·행동 누적"><b>30일 ${Number(it.visits_30d||0)}회</b> / ${Number(it.section_count||0)}구역<div class="sub">${esc(jevWatchFmtDwell(it.total_dwell_sec||0))} · ${esc(jevKoArea(it.service_area_match))}${densitySub}</div></td>
       <td class="jw-score-cell"><div class="jw-score-line">의심 <b>${esc(fitsTxt)}</b></div><div class="jw-score-line">심각 <b>${esc(intTxt)}</b></div><div class="sub jw-type-txt">${esc(jevWatchSuspectLabel(it.suspect_type))}</div></td>
       <td style="white-space:nowrap"><div class="chips">${btns.join('')||'<span class="sub">-</span>'}</div></td>
@@ -10172,9 +10282,10 @@ async function trafficCalEnsureMonthCounts(ym){
     const perDayBlocked=Object.create(null);
     const pageSize=1000;
     for(let page=0;page<12;page++){
-      const {data,error}=await sb.from('landing_events').select('ip,event_type,created_at').gte('created_at',startUtc).lt('created_at',endUtc).order('created_at',{ascending:false}).range(page*pageSize,(page+1)*pageSize-1);
+      const {data,error}=await sb.from('landing_events').select('ip,event_type,detail,created_at').gte('created_at',startUtc).lt('created_at',endUtc).order('created_at',{ascending:false}).range(page*pageSize,(page+1)*pageSize-1);
       if(error||!Array.isArray(data))break;
       data.forEach(r=>{
+        if(jwIsExcludedLandingEvent(r))return;
         const d=trafficCalKstDate(r&&r.created_at);
         const rawIp=String((r&&r.ip)||'').trim();
         const ip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(rawIp):rawIp;
@@ -10259,6 +10370,7 @@ async function trafficCalLoadAllVisitors(startDs,endDs){
     }
     const byIp=Object.create(null);
     rows.forEach(r=>{
+      if(jwIsExcludedLandingEvent(r))return;
       const ip=String((r&&r.ip)||'').trim();
       if(!ip)return;
       if(!byIp[ip])byIp[ip]={ip,country:r.country||'',city:r.city||'',ua:r.user_agent||'',events:0,blockedCount:0,dwell:0,paths:new Set(),sections:new Set(),popupSlides:new Set(),hasPopupInteract:false,hasDoctor:false,clicks:[],cids:new Set(),timeline:[],firstAt:r.created_at,lastAt:r.created_at};
