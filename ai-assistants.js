@@ -90,6 +90,15 @@ function aiDisplayContent(content){
   const badge=imgCount>0?('📎 사진 '+imgCount+'장'):'';
   return [text,badge].filter(Boolean).join('\n');
 }
+function aiTranscriptPreview(msg){
+  if(!msg)return '';
+  const text=String(msg.content||'').trim();
+  const imgCount=Number(msg.image_count)||0;
+  const badge=imgCount>0?('📎 사진 '+imgCount+'장'):'';
+  if(!text)return badge;
+  const clipped=text.slice(0,40);
+  return badge?(clipped+' · '+badge):clipped;
+}
 
 // ── 원장이 고치는 안내 문구(표 ai_ui_texts) ──
 // 코드에 있는 문구는 「기본값」이고, 표에 같은 키의 행이 있으면 그 글이 기본값을 덮어쓴다(탭을 열 때 한 번 읽음).
@@ -1613,9 +1622,9 @@ async function renderTranscriptsSection(root){
    let q=SB.from('ai_assistant_conversations').select('id,user_id,assistant_name,started_at,last_at').order('last_at',{ascending:false}).range(AI_TRANSCRIPT_OFFSET,AI_TRANSCRIPT_OFFSET+49);
    if(user)q=q.eq('user_id',user);if(assistant)q=q.eq('assistant_name',assistant);if(from)q=q.gte('last_at',new Date(from+'T00:00:00').toISOString());if(to)q=q.lte('last_at',new Date(to+'T23:59:59.999').toISOString());
    const c=await q;if(root.isConnected===false)return;if(c.error)throw c.error;const rows=c.data||[],ids=rows.map(x=>x.id);let grouped={};
-   if(ids.length){const mr=await SB.from('ai_assistant_messages').select('conversation_id,role,content').in('conversation_id',ids).order('created_at',{ascending:true});if(mr.error)throw mr.error;(mr.data||[]).forEach(m=>(grouped[m.conversation_id]||(grouped[m.conversation_id]=[])).push(m));}
+   if(ids.length){const mr=await SB.from('ai_assistant_messages').select('conversation_id,role,content,image_count').in('conversation_id',ids).order('created_at',{ascending:true});if(mr.error)throw mr.error;(mr.data||[]).forEach(m=>(grouped[m.conversation_id]||(grouped[m.conversation_id]=[])).push(m));}
    if(root.isConnected===false)return;
-   root.querySelector('#aiTranscriptRows').innerHTML=rows.map(x=>{const ms=grouped[x.id]||[],first=ms.find(m=>m.role==='user')?.content||'';return '<div class="rowflex"><span>'+escAi(typeof hubFmtWhen==='function'?hubFmtWhen(x.last_at):new Date(x.last_at).toLocaleString('ko-KR'))+'</span><span>'+escAi(names[x.user_id]||x.user_id)+'</span><span>'+escAi(x.assistant_name)+'</span><span>'+escAi(String(first).slice(0,40))+'</span><span>'+ms.filter(m=>m.role==='user').length+'회 대화</span><button class="mini" data-ai-transcript="'+escAi(x.id)+'">열기</button></div>';}).join('')||'<p class="empty">대화가 없습니다.</p>';
+   root.querySelector('#aiTranscriptRows').innerHTML=rows.map(x=>{const ms=grouped[x.id]||[],first=ms.find(m=>m.role==='user');return '<div class="rowflex"><span>'+escAi(typeof hubFmtWhen==='function'?hubFmtWhen(x.last_at):new Date(x.last_at).toLocaleString('ko-KR'))+'</span><span>'+escAi(names[x.user_id]||x.user_id)+'</span><span>'+escAi(x.assistant_name)+'</span><span>'+escAi(aiTranscriptPreview(first))+'</span><span>'+ms.filter(m=>m.role==='user').length+'회 대화</span><button class="mini" data-ai-transcript="'+escAi(x.id)+'">열기</button></div>';}).join('')||'<p class="empty">대화가 없습니다.</p>';
    root.querySelector('#aiTranscriptPage').textContent=''+(Math.floor(AI_TRANSCRIPT_OFFSET/50)+1)+'쪽';root.querySelector('#aiTranscriptPrev').disabled=AI_TRANSCRIPT_OFFSET===0;root.querySelector('#aiTranscriptNext').disabled=rows.length<50;
    root.querySelectorAll('[data-ai-transcript]').forEach(btn=>btn.addEventListener('click',async()=>{const d=await SB.from('ai_assistant_messages').select('*').eq('conversation_id',btn.getAttribute('data-ai-transcript')).order('created_at',{ascending:true}),box=root.querySelector('#aiTranscriptDetail');if(root.isConnected===false)return;if(d.error){box.textContent='대화 내용을 불러오지 못했습니다.';return;}box.innerHTML=(d.data||[]).map(m=>'<div class="ai-msg ai-msg-'+m.role+'"><div class="ai-msg-who">'+(m.role==='user'?'직원':'AI')+'</div><div class="ai-msg-body">'+escAi(m.content)+'</div>'+(m.image_count?'<div class="sub">사진 '+m.image_count+'장</div>':'')+'</div>').join('')||'<p class="empty">내용이 없습니다.</p>'; }));
   };

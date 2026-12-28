@@ -147,6 +147,7 @@ test('월말 입력 알림: 매달 마지막 월요일~말일에만, 1건 이상
   assert.match(fn, /const day=holidayGbpSeoulToday\(\);/, '서울 날짜(Astra B5)');
   assert.match(hr, /id="hgbpRemindBanner" role="region" aria-label="월말 휴진·단축 진료 입력 안내"/);
   assert.match(hr, /#hgbpRemindBanner:empty\{display:none\}/);
+  assert.match(hr, /#hgbpRemindBanner:not\(:empty\)\{[^}]*margin:10px auto 10px;/);
   assert.match(hr, /holidayGbpClearBannerForDate\(r\.row\);/);
   assert.match(hr, /function holidayGbpPropBlocked\(\)\{return HGBP_NOTICE_PENDING\|\|HGBP_REMIND_PENDING\|\|HGBP_URL_PENDING\|\|holidayGbpMaskOpen\('hgbpNoticeMask'\)\|\|holidayGbpMaskOpen\('hgbpRemindMask'\)\|\|holidayGbpMaskOpen\('hgbpEditMask'\);\}/);
   assert.match(hr, /function holidayGbpRemindGo\(\)\{if\(document\.getElementById\('hgbpRemindMask'\)\)hide\('hgbpRemindMask'\);openHolidayGbpEditor\(\);\}/, '창 안에서 바로 입력(배너 모드에서는 팝업 DOM 없을 수 있음)');

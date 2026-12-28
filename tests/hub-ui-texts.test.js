@@ -288,7 +288,7 @@ test('⚙️ 허브 설정 탭: 원장 전용 묶음에 계정·권한 다음으
   assert.equal(st.ctx.visibleTabKeys().has('owner'),false);
   assert.match(hr,/else if\(TAB==='hubset'\)\{if\(window\.HubUi\)await window\.HubUi\.renderSettings\(m,\{sb,me:ME\}\)/);
   assert.match(hr,/<script src="hub-texts\.js\?v=\d+"><\/script>\s*<script src="hub-activity\.js\?v=\d+"><\/script>\s*<script src="security-pledge\.js\?v=[0-9a-z]+"><\/script>\s*<script src="wage-hourly\.js\?v=\d+"><\/script>\s*<script src="spend-cycle\.js\?v=\d+"><\/script>\s*<script src="spend-cycle-ui\.js\?v=\d+"><\/script>\s*<script>\s*\/\* ═+ 설정 ═+/,'hub-texts.js와 시급제는 main 스크립트보다 먼저 불러옴');
-  assert.match(hr,/<script src="ai-assistants\.js\?v=2026122901"><\/script>/,'AI 도우미 스크립트 번호');
+  assert.match(hr,/<script src="ai-assistants\.js\?v=2026122902"><\/script>/,'AI 도우미 스크립트 번호');
 });
 
 test('가입 안내 글: 기본은 지금과 같은 글, 원장이 고치면 그 글(복사되는 글)',()=>{

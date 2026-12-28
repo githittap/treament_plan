@@ -6,7 +6,7 @@ function helpers(){
   assert.ok(block,'ai-assistants.js에 순수 helper 블록이 없습니다.');
   const c={};
   vm.createContext(c);
-  vm.runInContext(block+';this.h={escAi,aiHasUsageGuide,aiParseUsageGuide,aiUsageGuideHtml,aiInsertGuideTemplate,AI_GUIDE_SPLIT_DEFAULT,AI_GUIDE_SPLIT_MIN,AI_GUIDE_SPLIT_MAX,aiClampGuideSplitPct,aiRoleLabel,aiProviderLabel,aiWon,aiWonLabel,aiModelPriceLabel,aiGroupModelsByProvider,aiAssistantFormErrors,aiChatInputError,aiDisplayContent,aiErrorMessage,aiAdminAssistantReady,aiUsageSummarize,aiNormalizeInvokeError,aiUnwrapInvoke,aiWriteErrorMessage,aiIsStaleResponse,aiUserChanged,aiHistoryForRequest,aiConversationTooLong,aiCostSummaryLabel,aiHelpSectionsFor,aiHelpErrorRows,AI_HELP_SECTIONS,AI_HELP_EXAMPLES,AI_ERROR_MESSAGES,aiCsvFileName,aiCsvBlocks,aiPhotoNotice,aiProviderKeyBadge,AI_MAX_IMAGES,aiIsImageFile,aiExtractClipboardImages,aiDataTransferHasFiles,aiExtractDroppedImages};',c);
+  vm.runInContext(block+';this.h={escAi,aiHasUsageGuide,aiParseUsageGuide,aiUsageGuideHtml,aiInsertGuideTemplate,AI_GUIDE_SPLIT_DEFAULT,AI_GUIDE_SPLIT_MIN,AI_GUIDE_SPLIT_MAX,aiClampGuideSplitPct,aiRoleLabel,aiProviderLabel,aiWon,aiWonLabel,aiModelPriceLabel,aiGroupModelsByProvider,aiAssistantFormErrors,aiChatInputError,aiDisplayContent,aiTranscriptPreview,aiErrorMessage,aiAdminAssistantReady,aiUsageSummarize,aiNormalizeInvokeError,aiUnwrapInvoke,aiWriteErrorMessage,aiIsStaleResponse,aiUserChanged,aiHistoryForRequest,aiConversationTooLong,aiCostSummaryLabel,aiHelpSectionsFor,aiHelpErrorRows,AI_HELP_SECTIONS,AI_HELP_EXAMPLES,AI_ERROR_MESSAGES,aiCsvFileName,aiCsvBlocks,aiPhotoNotice,aiProviderKeyBadge,AI_MAX_IMAGES,aiIsImageFile,aiExtractClipboardImages,aiDataTransferHasFiles,aiExtractDroppedImages};',c);
   return c.h;
 }
 
@@ -454,7 +454,7 @@ test('v2 화면 글: 영어 안내가 없고 한국어 라벨이며, 파일 맨 
   assert.match(js,/🔎 웹검색/);
   assert.match(js,/💬 대화 시작 문장/);
   assert.notEqual(fs.readFileSync(path.join(root,'ai-assistants.js'))[0],0xEF,'맨 앞 BOM 없음');
-  assert.match(read('hr.html'),/<script src="ai-assistants\.js\?v=2026122901"><\/script>/);
+  assert.match(read('hr.html'),/<script src="ai-assistants\.js\?v=2026122902"><\/script>/);
   assert.doesNotMatch(read('hr.html'),/ai-assistants\.js\?v=20260929/);
   assert.match(js,/\.ai-card\{[^}]*color:var\(--ink\)/,'카드 기본 글자색은 --ink');
   assert.match(js,/\.ai-card-icon\{[^}]*color:var\(--ink\)/,'카드 아이콘 색은 --ink');
@@ -602,6 +602,19 @@ test('사진만 전송 허용: 빈 text 블록 제외, 1인자 오류 계약 유
   assert.match(t.section.innerHTML,/여기 봐주세요[\s\S]*📎 사진 1장/);
   t.invokes[1].resolve({data:{ok:true,text:'네'},error:null});
   await p2;await tick();
+});
+
+test('원장 대화록 미리보기: 사진 전용 건과 텍스트+사진 건에 📎 사진 N장 표기',()=>{
+  const h=helpers();
+  assert.equal(h.aiTranscriptPreview({content:'',image_count:2}),'📎 사진 2장');
+  assert.equal(h.aiTranscriptPreview({content:'   ',image_count:1}),'📎 사진 1장');
+  assert.equal(h.aiTranscriptPreview({content:'확인 부탁드립니다',image_count:3}),'확인 부탁드립니다 · 📎 사진 3장');
+  assert.equal(h.aiTranscriptPreview({content:'텍스트만 질문',image_count:0}),'텍스트만 질문');
+  assert.equal(h.aiTranscriptPreview({content:'가'.repeat(50),image_count:0}),'가'.repeat(40));
+  assert.equal(h.aiTranscriptPreview({content:'가'.repeat(50),image_count:1}),'가'.repeat(40)+' · 📎 사진 1장');
+  assert.equal(h.aiTranscriptPreview(null),'');
+  assert.match(js,/select\('conversation_id,role,content,image_count'\)/);
+  assert.match(js,/escAi\(aiTranscriptPreview\(first\)\)/);
 });
 
 test('드래그앤드롭 helper: 파일 드래그 판별과 이미지 추출(확장자 폴백·대문자 MIME·폴더 제외 포함)',()=>{
