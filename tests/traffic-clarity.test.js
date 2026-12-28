@@ -1509,9 +1509,12 @@ test('신규: 원장 화면에 📖 용어·사용설명서 버튼 노출 및 �
   assert.match(m.innerHTML, /id="trafficGuideBtn"/);
   assert.match(m.innerHTML, /📖 용어·사용설명서/);
   assert.match(m.innerHTML, /openTrafficGuideModal\(\)/);
+  assert.match(m.innerHTML, /id="trafficUsageGuideBtn"/);
+  assert.match(m.innerHTML, /📖 방문자관제 사용법/);
+  assert.match(m.innerHTML, /openTrafficUsageGuideModal\(\)/);
 
   const mgr = loadFullTrafficModule({ role: 'manager' });
   const mm = { innerHTML: '' };
   await mgr.api.renderTraffic(mm);
-  assert.doesNotMatch(mm.innerHTML, /trafficGuideBtn|openTrafficGuideModal/);
+  assert.doesNotMatch(mm.innerHTML, /trafficGuideBtn|openTrafficGuideModal|trafficUsageGuideBtn|openTrafficUsageGuideModal/);
 });

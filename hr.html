@@ -9434,6 +9434,7 @@ async function renderTraffic(m){
     <div class="rowflex" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:10px">
       <h2 style="margin:0">📡 방문자·광고 관제 <span class="sub">(원장 전용)</span></h2>
       <span class="tr-btn-group">
+        ${ME.role==='owner'?`<button type="button" id="trafficUsageGuideBtn" class="mini stamp" onclick="openTrafficUsageGuideModal()">📖 방문자관제 사용법</button>`:''}
         <button type="button" id="trafficGuideBtn" class="mini stamp" onclick="openTrafficGuideModal()">📖 용어·사용설명서</button>
         <button id="trafficHideClinicBtn" class="mini ${TRAFFIC_HIDE_CLINIC?'stamp':''}" onclick="toggleTrafficClinic()">${hideBtnText(K0)}</button>
         <button class="mini" onclick="render()">🔄 새로고침</button>
@@ -9898,10 +9899,11 @@ function jevKoSrcWord(raw){
   if(!k)return '-';
   const m={
     nplace:'네이버 지도',place:'네이버 지도',naver_map:'네이버 지도',
-    nblog:'네이버 블로그',naver_blog:'네이버 블로그',naver_blog_cafe:'네이버 블로그·카페',
+    nblog:'네이버 블로그',naver_blog:'네이버 블로그',
+    ncafe:'네이버 카페',naver_cafe:'네이버 카페',naver_blog_cafe:'네이버 블로그·카페',
     naver_search:'네이버 검색',google_search:'구글 검색',daum_search:'다음 검색',bing_search:'빙 검색',
     ai_search:'AI 추천',paid_google:'구글 유료광고',paid_naver:'네이버 유료광고',
-    direct:'직접 접속',tistory_relay:'티스토리·중계',sns:'SNS',
+    direct:'직접 접속',tistory:'티스토리',tistory_relay:'티스토리·중계',sns:'SNS',
     ig:'인스타',instagram:'인스타',fb:'페북',facebook:'페북',yt:'유튜브',youtube:'유튜브',
     x:'X',twitter:'X',kakao:'카카오',daangn:'당근마켓',gbp:'구글 지도',nbook:'네이버 예약'
   };
@@ -9919,9 +9921,16 @@ function jevWatchExemptionBadgesHtml(item){
   const reasons=Array.isArray(item&&item.exemption_reasons)?item.exemption_reasons.filter(Boolean):[];
   const labelsKo=Array.isArray(item&&item.exemption_labels_ko)?item.exemption_labels_ko.filter(Boolean):[];
   const mapKo={
-    landing_ad:{label:'면제부 적용 · 광고랜딩',tip:'임플란트·교정 광고 랜딩으로 처음 들어온 방문자라 자동 차단에서 제외하고 경고 딱지만 표시합니다.'},
+    landing_implant_ad:{label:'면제부 적용 · 임플란트 랜딩',tip:'임플란트 광고 랜딩으로 처음 들어온 방문자라 자동 차단에서 제외하고 경고 딱지만 표시합니다.'},
+    landing_ortho_ad:{label:'면제부 적용 · 교정 랜딩',tip:'교정 광고 랜딩으로 처음 들어온 방문자라 자동 차단에서 제외하고 경고 딱지만 표시합니다.'},
+    ai_search:{label:'면제부 적용 · AI추천',tip:'ChatGPT·Perplexity 등 AI 추천 링크로 들어온 방문자라 자동 차단에서 제외합니다.'},
+    daangn:{label:'면제부 적용 · 당근마켓',tip:'당근마켓 앱·링크로 들어온 동네 실환자 유입이라 자동 차단에서 제외합니다.'},
+    naver_cafe:{label:'면제부 적용 · 네이버 카페',tip:'네이버 카페 링크로 들어온 방문자라 자동 차단에서 제외합니다. (네이버 블로그 제외)'},
+    tistory:{label:'면제부 적용 · 티스토리',tip:'티스토리 건강 칼럼을 거쳐 들어온 방문자라 자동 차단에서 제외합니다.'},
     foreign_lang_device:{label:'면제부 적용 · 외국어기기',tip:'휴대폰·기기 자체 설정 언어가 비한국어이고 외국어 랜딩으로 들어온 방문자라 자동 차단에서 제외합니다.'},
-    search_direct_info:{label:'면제부 적용 · 검색유입',tip:'구글·네이버 등 검색엔진에서 게시판·Q&A·칼럼·용어사전으로 바로 들어온 방문자라 자동 차단에서 제외합니다. (네이버 지도 제외)'}
+    sns:{label:'면제부 적용 · SNS',tip:'인스타·유튜브·텔레그램·페이스북·카카오 등 SNS 링크로 들어온 방문자라 자동 차단에서 제외합니다.'},
+    landing_ad:{label:'면제부 적용 · 광고랜딩',tip:'이전 기준 광고 랜딩 면제부 기록입니다.'},
+    search_direct_info:{label:'면제부 적용 · 검색유입',tip:'이전 기준 검색유입 면제부 기록입니다. (현재 검색 3종은 면제부 제외)'}
   };
   const chips=[];
   const seen=new Set();
@@ -10102,16 +10111,16 @@ function trafficTrackerHealthCardHtml(opts){
 }
 const JEV_KO_CHANNEL={
   paid_search:'유료광고',organic:'자연검색',direct:'직접방문',referral:'외부경유',
-  naver_search:'네이버 검색',naver_map:'네이버 지도',naver_blog_cafe:'네이버 블로그·카페',
+  naver_search:'네이버 검색',naver_map:'네이버 지도',naver_cafe:'네이버 카페',naver_blog:'네이버 블로그',naver_blog_cafe:'네이버 블로그·카페',
   google_search:'구글 검색',daum_search:'다음 검색',bing_search:'빙 검색',
   ai_search:'AI 추천',paid_google:'구글 유료광고',paid_naver:'네이버 유료광고',
-  daangn:'당근마켓',sns:'SNS',tistory_relay:'티스토리·중계'
+  daangn:'당근마켓',sns:'SNS',tistory:'티스토리',tistory_relay:'티스토리·중계'
 };
 const JEV_KO_INFLOW_CHANNEL={
-  naver_search:'네이버 검색',naver_map:'네이버 지도',naver_blog_cafe:'네이버 블로그·카페',
+  naver_search:'네이버 검색',naver_map:'네이버 지도',naver_cafe:'네이버 카페',naver_blog:'네이버 블로그',naver_blog_cafe:'네이버 블로그·카페',
   google_search:'구글 검색',daum_search:'다음 검색',bing_search:'빙 검색',
   ai_search:'AI 추천',paid_google:'구글 유료광고',paid_naver:'네이버 유료광고',
-  daangn:'당근마켓',sns:'SNS',tistory_relay:'티스토리·중계',direct:'직접 접속'
+  daangn:'당근마켓',sns:'SNS',tistory:'티스토리',tistory_relay:'티스토리·중계',direct:'직접 접속'
 };
 function jevKoInflowChannel(ch){const k=String(ch||'').trim().toLowerCase();return Object.prototype.hasOwnProperty.call(JEV_KO_INFLOW_CHANNEL,k)?JEV_KO_INFLOW_CHANNEL[k]:(k?jevKoSrcWord(k):'직접 접속');}
 const JEV_KO_DEVICE={mobile:'모바일',desktop:'PC',tablet:'태블릿'};
@@ -12377,7 +12386,7 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap,mkFeed}={}){
       <label class="sub">30일 <input type="number" min="2" max="50" id="jevWatchAb30" value="${esc((cfg.auto_ban&&cfg.auto_ban.visits_30d_min)||5)}" style="width:52px"> 회+ &amp; <input type="number" min="1" max="20" id="jevWatchAbSec" value="${esc((cfg.auto_ban&&cfg.auto_ban.sections_30d_min)||3)}" style="width:52px"> 구역+</label>
       <label class="sub">또는 7일 하루 <input type="number" min="1" max="10" id="jevWatchAbVpd7" value="${esc((cfg.auto_ban&&cfg.auto_ban.days_7d_min_visits_per_day)||2)}" style="width:44px"> 회+ × <input type="number" min="2" max="7" id="jevWatchAbDays7" value="${esc((cfg.auto_ban&&cfg.auto_ban.days_7d_min)||3)}" style="width:44px"> 일+</label>
       <label class="sub" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="jevWatchAbReqSens" ${!(cfg.auto_ban&&cfg.auto_ban.days_7d_require_sensitive===false)?'checked':''}> 민감구역 필수</label>
-      <span class="sub">(병원·복구면제·문의·면제부 3종[광고랜딩·외국어기기·검색유입] 자동 제외, 네이버 지도 제외)</span>
+      <span class="sub">(병원·복구면제·문의·면제부 8종[임플란트·교정 랜딩·AI추천·당근마켓·네이버 카페·티스토리·외국어기기·SNS] 자동 제외 · 검색 3종·유료광고 일반·네이버 지도·네이버 블로그·직접 접속은 제외)</span>
     </div>
     <div class="rowflex" style="gap:10px;align-items:center;margin:8px 0;padding:8px 10px;background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:8px;flex-wrap:wrap">
       <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="jevWatchReentry2TrackOn" ${!(cfg.auto_ban&&cfg.auto_ban.reentry_2track_enabled===false)?'checked':''}> <b>🛡️ 차단 후 재접속 2트랙 자동 차단</b></label>
@@ -13608,6 +13617,163 @@ function openTrafficGuideModal(){
   if(inp)inp.value='';
   const body=document.getElementById('trafficGuideBody');
   if(body)body.innerHTML=trafficGuideBodyHtml('');
+  mask.style.display='flex';
+  if(inp&&typeof inp.focus==='function')setTimeout(()=>{try{inp.focus();}catch(_){}},30);
+}
+
+/* ===== 📖 방문자관제 사용법 모달 (원장 전용 · 구조화 데이터로 누적 갱신) ===== */
+const TRAFFIC_USAGE_GUIDE_DATA={
+  updated_at:'2026-12-29',
+  principles:[
+    {title:'차단 2단계 원칙',desc:'숫자 규칙 혼자 즉시 영구 차단하지 않습니다. 입구 조건을 통과한 방문자만 AI 심사관(Jev)이 행동을 보고 심사합니다.'},
+    {title:'면제부(+1) 동작',desc:'면제부 O 8종에 해당하면 자동 차단 기준에 걸려도 즉시 차단하지 않고 면제부(+1)를 주며, 쉬운 한글 경고 딱지만 붙입니다.'},
+    {title:'면제부 제외(X · 8종)',desc:'검색 3종(네이버·구글·다음·빙), 유료광고 일반(랜딩 외), 네이버 지도, 네이버 블로그, 직접 접속은 면제부 X(기존 방식 유지)입니다.'},
+    {title:'네이버 앱 vs 당근마켓',desc:'당근마켓(inapp=daangn)은 동네 실환자라 면제부 O이지만, 네이버 앱(inapp=naver)은 경쟁·신고자도 똑같이 쓰므로 정상 단서 가점을 주지 않습니다.'},
+    {title:'원장 전용 열람',desc:'「📖 방문자관제 사용법」 버튼과 모달은 원장 권한일 때만 표시되며 매니저·일반 직원에게는 완전히 숨겨집니다.'}
+  ],
+  inflow_channels:[
+    {group:'유료광고',name:'임플란트 광고 랜딩',code:'ad=implant · landing · relay',exempt:true,note:'최초 진입 시 면제부 O'},
+    {group:'유료광고',name:'교정 광고 랜딩',code:'ad=ortho',exempt:true,note:'최초 진입 시 면제부 O'},
+    {group:'추천·커뮤니티',name:'AI 추천 (챗GPT 등)',code:'ai_search (chatgpt.com · perplexity.ai)',exempt:true,note:'실제 환자 질문 추천 유입'},
+    {group:'지도·로컬',name:'당근마켓',code:'daangn (inapp=daangn)',exempt:true,note:'동네 실환자 유입'},
+    {group:'콘텐츠',name:'네이버 카페',code:'naver_cafe (cafe.naver.com)',exempt:true,note:'네이버 블로그와 분리됨'},
+    {group:'콘텐츠',name:'티스토리',code:'tistory (ad=tistory · *.tistory.com)',exempt:true,note:'정보 글 경유 유입'},
+    {group:'외국어 기기',name:'외국어 기기 랜딩',code:'browser_lang!=ko* + _rs · _vt · _cn',exempt:true,note:'휴대폰 자체 언어가 외국어일 때만'},
+    {group:'SNS',name:'SNS (인스타·유튜브·텔레그램·페이스북·카카오)',code:'sns (ig · yt · fb · tg · kakao)',exempt:true,note:'SNS 링크 타고 진입'},
+    {group:'유료광고',name:'구글 유료광고(랜딩 외 일반)',code:'paid_google · gclid · gbraid · wbraid',exempt:false,note:'면제부 아님(기존 유지)'},
+    {group:'유료광고',name:'네이버 유료광고(랜딩 외 일반)',code:'paid_naver · n_media · n_keyword · n_ad',exempt:false,note:'면제부 아님(기존 유지)'},
+    {group:'자연 검색',name:'네이버 검색',code:'naver_search (search.naver.com)',exempt:false,note:'추후 경로별 재검토 예정'},
+    {group:'자연 검색',name:'구글 검색',code:'google_search (google.*)',exempt:false,note:'기존 유지'},
+    {group:'자연 검색',name:'다음·빙 검색',code:'daum_search · bing_search',exempt:false,note:'기존 유지'},
+    {group:'지도·로컬',name:'네이버 지도(플레이스)',code:'naver_map (nplace · place · map.naver.com)',exempt:false,note:'경쟁·신고자 유입 가능'},
+    {group:'콘텐츠',name:'네이버 블로그',code:'naver_blog (blog.naver.com)',exempt:false,note:'카페와 분리해 제외'},
+    {group:'기타',name:'직접 접속 / 즐겨찾기',code:'direct',exempt:false,note:'기본 경로'}
+  ],
+  principles_3min:[
+    {title:'① IP가 바뀌어도 "같은 브라우저"인지 어떻게 아나?',items:['쿠키·로컬저장소(vid): 출입증 번호표를 4군데(쿠키·localStorage·IndexedDB·Cache API)에 복제 저장합니다. 모바일 데이터가 바뀌어도 알아봅니다.','브라우저 캐시 꼬리표(ETag): HMAC 무상태 서명 ETag로 서버 재시작·노드 이동에도 재방문을 검증하고, present 응답 시 vid를 재확인합니다.','한계: 시크릿 창·캐시 완전 삭제·타 앱 전환 시 번호표가 사라져 아래 기기 지문으로 보조 연결합니다.']},
+    {title:'② 그래픽 지문(Canvas·WebGL·Audio) 원리와 충돌률',items:['원리: 보이지 않는 0.01초짜리 2D 그림·3D 도형·무음 파형 계산 결과 차이를 짧은 코드로 압축합니다.','충돌률: 동일 폰 기종 때문에 fp2 17.0%, fp3 10.3%, fp_hw_cross 26.2%가 겹칩니다. 반면 fp4_strict는 타인 충돌 0.0%입니다.','BAN 원칙: 그래픽 지문 단독 자동 영구 차단은 금지합니다. 기존 차단 기기의 IP 변경 재접속 추적 고리 + Jev 증거 단서로만 씁니다.']},
+    {title:'③ 공식홈 정밀 행동 감시(mkstat) 9종',items:['복사(copy)·인쇄(print)·우클릭(rightclick)·탭전환(tab_switch)·타이핑(typing)·마우스 요약·자체 유입출처(referrer)·한국 시간대 불일치(tz_mismatch)·VPN/DC IP 여부']},
+    {title:'④ 함정 2종 수리(v4_lie_flags · tz)',items:['v4_lie_flags: 안드로이드 Linux armv8l/aarch64 오탐과 Windows Win32 미인식을 수리하고, 삼성 인터넷(SamsungBrowser) 노이즈 4종을 화이트리스트 제외합니다.','tz(시간대 불일치): browser_lang이 한국어(ko)이고 클라우드 서버가 아닐 때만 적용해 국내 거주 외국인 오탐을 막습니다.']}
+  ],
+  fingerprint_catalog:[
+    {no:1,grp:'방문자 ID·쿠키·저장소',ko:'방문자 기본 ID',code:'vid (jp_hp_vid·jp_vid·jp_ts_vid)',role:'같은 브라우저 재방문 구분',state:'tracker.js 1차 쿠키 보강 완료'},
+    {no:2,grp:'방문자 ID·쿠키·저장소',ko:'다중 저장소 복구',code:'v6_vid_store',role:'쿠키 삭제 시 IDB·캐시에서 복구',state:'선복구→신규발급·레이스 수리 완료'},
+    {no:3,grp:'방문자 ID·쿠키·저장소',ko:'브라우저 캐시 꼬리표',code:'revisit_marker (ETag)',role:'캐시 기반 재방문 증명',state:'HMAC 무상태 서명 전환 완료'},
+    {no:4,grp:'방문자 ID·쿠키·저장소',ko:'유입·광고·AI 꼬리표',code:'jp_ad_attr·jp_ai_ref·jp_x',role:'첫 유입 출처 보관',state:'면제부 8종 판정 연동'},
+    {no:5,grp:'방문자 ID·쿠키·저장소',ko:'클래리티 녹화 ID',code:'_clck · clarity_id',role:'영상 녹화와 기록 연결',state:'수집 중(정상)'},
+    {no:6,grp:'기기 지문',ko:'1세대 기본 지문',code:'device_fp',role:'초기 화면·브라우저 해시',state:'보조용(단독 차단 금지)'},
+    {no:7,grp:'기기 지문',ko:'2세대 화면·그래픽 지문',code:'fp2',role:'기기 특성 해시',state:'비공유(≤2명) 필터 후 사용'},
+    {no:8,grp:'기기 지문',ko:'3세대 보강 지문',code:'fp3',role:'2세대 보강 해시',state:'by_ip_fp3 묶음 수리 완료'},
+    {no:9,grp:'기기 지문',ko:'4세대 초정밀 기기지문',code:'fp4_strict',role:'타인 충돌 0.0% 정밀 지문',state:'storage 비율 분리 수리 완료'},
+    {no:10,grp:'기기 지문',ko:'4세대 하드웨어 교차지문',code:'fp_hw_cross',role:'타 브라우저 동일 기기 추정',state:'유선 PC 보조 단서만'},
+    {no:11,grp:'네트워크·서버 지문',ko:'암호화 통신 지문',code:'ja4',role:'TLS 통신 방식 식별',state:'교차 단서 검토 중'},
+    {no:12,grp:'네트워크·서버 지문',ko:'서버 엣지 서명',code:'edge_sig · edge.h_edge',role:'Cloudflare 서버 단 지문',state:'RTT·colo 제거 안정화 완료'},
+    {no:13,grp:'네트워크·서버 지문',ko:'브라우저 힌트 해시',code:'edge.h_client_ch',role:'OS·브라우저 헤더 조합',state:'OS 위조 모순 탐지 전용'},
+    {no:14,grp:'네트워크·서버 지문',ko:'인앱 브라우저 판별',code:'inapp',role:'네이버·당근·인스타 앱 구분',state:'당근만 O · 네이버앱 가점 제외'},
+    {no:15,grp:'기기 환경·언어·시간대',ko:'기기 설정 언어',code:'browser_lang · is_ru_browser',role:'휴대폰 자체 언어 판별',state:'외국어 기기 랜딩 면제부 O'},
+    {no:16,grp:'기기 환경·언어·시간대',ko:'기기 시간대',code:'tz',role:'한국 시간대 불일치 확인',state:'한국어+비클라우드 가드 수리 완료'},
+    {no:17,grp:'행동·위조 감지',ko:'v4 위조·노이즈 플래그',code:'v4_lie_flags',role:'자동화·위조 흔적 감지',state:'안드·Win32·삼성 인터넷 수리 완료'},
+    {no:18,grp:'행동·위조 감지',ko:'v6 행동 리듬·일관성',code:'v6_rhythm·consistency·timing',role:'클릭·렌더링 리듬 이상 탐지',state:'삼성 인터넷 노이즈 제외'},
+    {no:19,grp:'행동·위조 감지',ko:'공식홈 정밀 행동 감시',code:'mkstat',role:'복사·인쇄·우클릭·탭전환·VPN',state:'핵심 채증 증거 유지'}
+  ],
+  buttons:[
+    {term:'복구',cls:'b ok',desc:'지금 차단 해제 + 앞으로 자동 차단 영구 제외(실제 환자용).'},
+    {term:'차단 해제',cls:'b mid',desc:'지금만 풀기(다시 기준에 걸리면 재차단 가능).'},
+    {term:'차단 유지',cls:'b no',desc:'차단 유지 + 오차단 경고 딱지만 끄기.'},
+    {term:'강력차단',cls:'b no',desc:'IP + 고유 브라우저(vid) + 비공유 정밀지문(fp2/fp3) 동시 3중 차단.'}
+  ],
+  changelog:[
+    {date:'2026-12-29',note:'T4 2차 완료: naver_cafe/naver_blog 분리 · 면제부 8종 O / 8종 X 정정 · 지문/함정 버그 7건 수리 · 원장 전용 방문자관제 사용법 모달 연동',owner:'T4'},
+    {date:'2026-12-29',note:'1차 T4 완료: track.js ref_host/inflow_channel 반영(9743c3f) · 7일3일 지혈 · 버그 4건 수리 · 직원허브 한글화',owner:'T4'},
+    {date:'2026-12-29',note:'방문자관제 사용법 정본 신설 (유입 경로 사전 · 지문/신호 전수 19종 도감 · 한글 표기 원칙)',owner:'T0'}
+  ]
+};
+function trafficUsageGuideBodyHtml(section,query){
+  const sec=String(section||'all');
+  const q=String(query||'').trim().toLowerCase();
+  const hit=txt=>!q||String(txt||'').toLowerCase().includes(q);
+  const parts=[];
+  if(sec==='all'||sec==='overview'){
+    const rows=TRAFFIC_USAGE_GUIDE_DATA.principles.filter(x=>hit(x.title+' '+x.desc));
+    if(rows.length)parts.push(`<div class="tr-guide-sec"><h4>1. 한눈에 보는 운영 원칙</h4>${rows.map(x=>`<div class="tr-guide-item"><div class="tr-guide-term"><span class="b ok">${esc(x.title)}</span></div><div class="tr-guide-desc">${esc(x.desc)}</div></div>`).join('')}</div>`);
+  }
+  if(sec==='all'||sec==='inflow'||sec==='inflow_o'||sec==='inflow_x'){
+    const rows=TRAFFIC_USAGE_GUIDE_DATA.inflow_channels.filter(x=>{
+      if(sec==='inflow_o'&&!x.exempt)return false;
+      if(sec==='inflow_x'&&x.exempt)return false;
+      return hit(x.group+' '+x.name+' '+x.code+' '+x.note);
+    });
+    if(rows.length)parts.push(`<div class="tr-guide-sec"><h4>2. 유입 경로 전체 사전 (면제부 O 8종 / X 8종)</h4><div class="tblwrap"><table><thead><tr><th>분류</th><th>한글 표시명</th><th>원 코드/단서</th><th>면제부(+1)</th><th>비고</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${esc(x.group)}</td><td><b>${esc(x.name)}</b></td><td><code>${esc(x.code)}</code></td><td>${x.exempt?'<span class="b ok">O</span>':'<span class="b mid">X</span>'}</td><td class="sub">${esc(x.note)}</td></tr>`).join('')}</tbody></table></div></div>`);
+  }
+  if(sec==='all'||sec==='principles'){
+    const rows=TRAFFIC_USAGE_GUIDE_DATA.principles_3min.filter(x=>hit(x.title+' '+x.items.join(' ')));
+    if(rows.length)parts.push(`<div class="tr-guide-sec"><h4>3. 원리 3분 이해 (중급 실전판)</h4>${rows.map(x=>`<div class="tr-guide-item" style="flex-direction:column;gap:4px"><b>${esc(x.title)}</b><ul style="margin:0;padding-left:18px;font-size:12.5px;line-height:1.55">${x.items.map(it=>`<li>${esc(it)}</li>`).join('')}</ul></div>`).join('')}</div>`);
+  }
+  if(sec==='all'||sec==='fp'){
+    const rows=TRAFFIC_USAGE_GUIDE_DATA.fingerprint_catalog.filter(x=>hit(x.grp+' '+x.ko+' '+x.code+' '+x.role+' '+x.state));
+    if(rows.length)parts.push(`<div class="tr-guide-sec"><h4>4. 지문·쿠키·행동신호 전수 도감 (19종)</h4><div class="tblwrap"><table><thead><tr><th>#</th><th>그룹</th><th>쉬운 한글명</th><th>원 코드명</th><th>역할</th><th>상태·수리</th></tr></thead><tbody>${rows.map(x=>`<tr><td>${x.no}</td><td class="sub">${esc(x.grp)}</td><td><b>${esc(x.ko)}</b></td><td><code>${esc(x.code)}</code></td><td>${esc(x.role)}</td><td class="sub">${esc(x.state)}</td></tr>`).join('')}</tbody></table></div></div>`);
+  }
+  if(sec==='all'||sec==='buttons'){
+    const rows=TRAFFIC_USAGE_GUIDE_DATA.buttons.filter(x=>hit(x.term+' '+x.desc));
+    if(rows.length)parts.push(`<div class="tr-guide-sec"><h4>5. 화면 버튼 안내</h4>${rows.map(x=>`<div class="tr-guide-item"><div class="tr-guide-term"><span class="${x.cls}">${esc(x.term)}</span></div><div class="tr-guide-desc">${esc(x.desc)}</div></div>`).join('')}</div>`);
+  }
+  if(sec==='all'||sec==='changelog'){
+    const rows=TRAFFIC_USAGE_GUIDE_DATA.changelog.filter(x=>hit(x.date+' '+x.note+' '+x.owner));
+    if(rows.length)parts.push(`<div class="tr-guide-sec"><h4>6. 업데이트 누적 이력 (최신 ${esc(TRAFFIC_USAGE_GUIDE_DATA.updated_at)})</h4><div class="tblwrap"><table><thead><tr><th>날짜</th><th>반영 내용</th><th>담당</th></tr></thead><tbody>${rows.map(x=>`<tr><td style="white-space:nowrap">${esc(x.date)}</td><td>${esc(x.note)}</td><td>${esc(x.owner)}</td></tr>`).join('')}</tbody></table></div></div>`);
+  }
+  if(!parts.length)return `<div class="empty" style="padding:28px 12px">"${esc(query)}"에 해당하는 설명 항목이 없습니다.</div>`;
+  return `<div class="tr-guide-grid" style="display:flex;flex-direction:column;gap:14px">${parts.join('')}</div>`;
+}
+function setTrafficUsageGuideSection(sec){
+  if(typeof window!=='undefined')window._trafficUsageGuideSec=sec||'all';
+  const body=document.getElementById('trafficUsageGuideBody');
+  const inp=document.getElementById('trafficUsageGuideSearch');
+  if(body)body.innerHTML=trafficUsageGuideBodyHtml(sec||'all',inp?inp.value:'');
+  if(typeof document!=='undefined'&&document.querySelectorAll){
+    document.querySelectorAll('#trafficUsageGuideMask [data-ug-sec]').forEach(btn=>{
+      btn.classList.toggle('stamp',btn.getAttribute('data-ug-sec')===(sec||'all'));
+    });
+  }
+}
+function filterTrafficUsageGuideModal(val){
+  const sec=(typeof window!=='undefined'&&window._trafficUsageGuideSec)||'all';
+  const body=document.getElementById('trafficUsageGuideBody');
+  if(body)body.innerHTML=trafficUsageGuideBodyHtml(sec,val);
+}
+function closeTrafficUsageGuideModal(){
+  const mask=document.getElementById('trafficUsageGuideMask');
+  if(mask)mask.style.display='none';
+}
+function openTrafficUsageGuideModal(){
+  if(!trafficCanView()||ME.role!=='owner')return;
+  if(typeof document==='undefined')return;
+  let mask=document.getElementById('trafficUsageGuideMask');
+  if(!mask){
+    mask=document.createElement('div');
+    mask.className='mask';
+    mask.id='trafficUsageGuideMask';
+    mask.style.cssText='display:flex;align-items:center;justify-content:center;z-index:9510';
+    mask.onclick=e=>{if(e&&e.target===mask)closeTrafficUsageGuideModal();};
+    const tabs=[['all','전체'],['overview','원칙'],['inflow_o','면제부 O(8)'],['inflow_x','면제부 X(8)'],['principles','원리 3분'],['fp','지문 19종'],['buttons','버튼'],['changelog','이력']];
+    mask.innerHTML=`<div class="modal wide" style="max-width:1040px;max-height:88vh;display:flex;flex-direction:column;gap:10px" role="dialog" aria-modal="true" aria-label="방문자관제 사용법">
+      <h3 style="margin:0"><span>📖 방문자관제 사용법 <span class="sub">(원장 전용 · 누적 정본)</span></span><button type="button" class="x" onclick="closeTrafficUsageGuideModal()" aria-label="닫기">✕</button></h3>
+      <div class="rowflex" style="gap:6px;align-items:center;flex-wrap:wrap">
+        <span class="tr-btn-group">${tabs.map(([k,lbl])=>`<button type="button" class="mini${k==='all'?' stamp':''}" data-ug-sec="${k}" onclick="setTrafficUsageGuideSection('${k}')">${lbl}</button>`).join('')}</span>
+        <input id="trafficUsageGuideSearch" type="search" placeholder="검색 (예: 네이버 카페, 당근, fp4_strict, 삼성, ETag)" style="flex:1;min-width:200px;padding:6px 10px;font-size:13px" oninput="filterTrafficUsageGuideModal(this.value)">
+      </div>
+      <div id="trafficUsageGuideBody" style="overflow-y:auto;padding-right:4px"></div>
+    </div>`;
+    document.body.appendChild(mask);
+    if(typeof document.addEventListener==='function'){
+      document.addEventListener('keydown',ev=>{
+        if(ev&&ev.key==='Escape'&&mask.style.display!=='none')closeTrafficUsageGuideModal();
+      });
+    }
+  }
+  if(typeof window!=='undefined')window._trafficUsageGuideSec='all';
+  const inp=document.getElementById('trafficUsageGuideSearch');
+  if(inp)inp.value='';
+  setTrafficUsageGuideSection('all');
   mask.style.display='flex';
   if(inp&&typeof inp.focus==='function')setTimeout(()=>{try{inp.focus();}catch(_){}},30);
 }

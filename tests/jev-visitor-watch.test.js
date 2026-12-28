@@ -4484,7 +4484,10 @@ test('신규 P0: 면제부(+1) 3종 한글 경고 딱지·유입 13종 쉬운 �
   assert.equal(ctx.jevKoSrcWord('direct'), '직접 접속');
   assert.equal(ctx.jevKoInflowChannel('naver_search'), '네이버 검색');
   assert.equal(ctx.jevKoInflowChannel('naver_map'), '네이버 지도');
+  assert.equal(ctx.jevKoInflowChannel('naver_cafe'), '네이버 카페');
+  assert.equal(ctx.jevKoInflowChannel('naver_blog'), '네이버 블로그');
   assert.equal(ctx.jevKoInflowChannel('naver_blog_cafe'), '네이버 블로그·카페');
+  assert.equal(ctx.jevKoInflowChannel('tistory'), '티스토리');
   assert.equal(ctx.jevKoInflowChannel('google_search'), '구글 검색');
   assert.equal(ctx.jevKoInflowChannel('daum_search'), '다음 검색');
   assert.equal(ctx.jevKoInflowChannel('bing_search'), '빙 검색');
@@ -4495,6 +4498,27 @@ test('신규 P0: 면제부(+1) 3종 한글 경고 딱지·유입 13종 쉬운 �
   assert.equal(ctx.jevKoInflowChannel('sns'), 'SNS');
   assert.equal(ctx.jevKoInflowChannel('tistory_relay'), '티스토리·중계');
   assert.equal(ctx.jevKoInflowChannel('direct'), '직접 접속');
+
+  const ex8Html = ctx.jevWatchExemptionBadgesHtml({
+    exemption_reasons: ['landing_implant_ad', 'landing_ortho_ad', 'ai_search', 'daangn', 'naver_cafe', 'tistory', 'foreign_lang_device', 'sns'],
+  });
+  for (const label of ['임플란트 랜딩', '교정 랜딩', 'AI추천', '당근마켓', '네이버 카페', '티스토리', '외국어기기', 'SNS']) {
+    assert.ok(ex8Html.includes(label), `missing exemption badge label: ${label}`);
+  }
+
+  // 원장 전용 방문자관제 사용법 데이터·렌더·권한 가드 검증
+  const ug = vm.runInContext('TRAFFIC_USAGE_GUIDE_DATA', ctx);
+  assert.equal(ug.inflow_channels.filter(x => x.exempt).length, 8);
+  assert.equal(ug.inflow_channels.filter(x => !x.exempt).length, 8);
+  assert.equal(ug.fingerprint_catalog.length, 19);
+  assert.match(ctx.trafficUsageGuideBodyHtml('inflow_o', ''), /네이버 카페/);
+  assert.doesNotMatch(ctx.trafficUsageGuideBodyHtml('inflow_o', ''), /네이버 블로그<\/b>/);
+  assert.match(ctx.trafficUsageGuideBodyHtml('inflow_x', ''), /네이버 블로그/);
+  assert.match(ctx.trafficUsageGuideBodyHtml('fp', 'fp4_strict'), /초정밀 기기지문/);
+  const staffCtx = makeSandbox({ ME: { role: 'staff' }, trafficCanView: () => false, document: { getElementById: () => { throw new Error('must not touch DOM for staff'); } } });
+  staffCtx.openTrafficUsageGuideModal();
+  const mgrCtx = makeSandbox({ ME: { role: 'manager' }, trafficCanView: () => false, document: { getElementById: () => { throw new Error('must not touch DOM for manager'); } } });
+  mgrCtx.openTrafficUsageGuideModal();
 
   assert.match(ctx.trafficChannelBadgeHtml('homepage', 'place'), /네이버 지도/);
   assert.match(ctx.trafficChannelBadgeHtml('homepage', 'nplace'), /네이버 지도/);
