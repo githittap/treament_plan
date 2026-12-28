@@ -564,7 +564,7 @@ tr.ban-warn-row td:first-child{box-shadow:inset 3px 0 0 #faad14}
   <span class="me">
     <span id="saveTag">✓ 자동 저장</span>
     <span id="meName"></span><span class="rolechip" id="meRole"></span>
-    <button type="button" class="hbtn hub-search-btn" id="hubSearchBtn" aria-label="통합 검색 열기 (Ctrl+K)" aria-haspopup="dialog" aria-controls="hubSearchMask" onclick="openHubSearch()"><span aria-hidden="true">🔍</span><span class="hub-search-label">검색</span><kbd class="hub-search-kbd" id="hubSearchKbd">Ctrl+K</kbd></button>
+    <button type="button" class="hbtn hub-search-btn" id="hubSearchBtn" aria-label="통합 검색 열기 (Ctrl+K)" aria-haspopup="dialog" aria-controls="hubSearchMask" onclick="openHubSearch()"><span aria-hidden="true">🔍</span><span class="hub-search-label" data-hubk="hubsearch.btn_label">검색</span><kbd class="hub-search-kbd" id="hubSearchKbd">Ctrl+K</kbd></button>
     <a class="hbtn" href="ortho.html">🦷 교정보드</a>
     <button type="button" class="hbtn" id="treatBtn" data-hubk="tools.header_treat" onclick="openToolFromHeader('treatment_plan')" hidden>🦷 치료계획</button>
     <button class="hbtn" id="introBtn" title="첫 화면 다시 보기">🌌</button>
@@ -584,15 +584,15 @@ tr.ban-warn-row td:first-child{box-shadow:inset 3px 0 0 #faad14}
   <div class="hub-search-dialog">
     <div class="hub-search-top">
       <span class="hub-search-icon" aria-hidden="true">🔍</span>
-      <input type="search" id="hubSearchInput" class="hub-search-input" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="hubSearchList" aria-activedescendant="" placeholder="메뉴·도구·업무자료·매뉴얼 검색" autocomplete="off" spellcheck="false" enterkeyhint="go">
-      <button type="button" class="hub-search-clear" id="hubSearchClear" aria-label="검색어 지우기" hidden>지우기</button>
+      <input type="search" id="hubSearchInput" class="hub-search-input" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="hubSearchList" aria-activedescendant="" placeholder="메뉴·도구·업무자료·매뉴얼 검색" data-hubph="hubsearch.placeholder" autocomplete="off" spellcheck="false" enterkeyhint="go">
+      <button type="button" class="hub-search-clear" id="hubSearchClear" aria-label="검색어 지우기" data-hubk="hubsearch.clear" hidden>지우기</button>
       <button type="button" class="hub-search-close" id="hubSearchClose" aria-label="검색창 닫기" onclick="closeHubSearch(true)">✕</button>
     </div>
     <div class="hub-search-status" id="hubSearchStatus" role="status" aria-live="polite"></div>
     <div class="hub-search-list" id="hubSearchList" role="listbox" aria-label="검색 결과"></div>
     <div class="hub-search-foot" aria-hidden="true">
-      <span>↑↓ 이동 · Enter 열기 · Esc 닫기</span>
-      <span>메뉴 · 도구 · 업무자료 · 매뉴얼</span>
+      <span data-hubk="hubsearch.foot_keys">↑↓ 이동 · Enter 열기 · Esc 닫기</span>
+      <span data-hubk="hubsearch.foot_scope">메뉴 · 도구 · 업무자료 · 매뉴얼</span>
     </div>
   </div>
 </div>
@@ -715,7 +715,7 @@ tr.ban-warn-row td:first-child{box-shadow:inset 3px 0 0 #faad14}
 <script src="hub-updates.js?v=2026120701"></script>
 <script src="hub-help.js?v=2026122803"></script>
 <script src="hub-shell.js?v=2026120801"></script>
-<script src="hub-texts.js?v=2026122901"></script>
+<script src="hub-texts.js?v=2026122902"></script>
 <script src="hub-activity.js?v=2026101110"></script>
 <script src="security-pledge.js?v=20261003p9d"></script>
 <script src="wage-hourly.js?v=2026101110"></script>
@@ -3879,7 +3879,53 @@ function renderMdeckTool(m){
    권한 없는 항목 노출 0건 + 점프 실행 시 재검증(fail-closed). staff-ai-drawer.js Escape 무충돌(capture phase). */
 const HUB_SEARCH_UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const HUB_SEARCH_KIND_ORDER=['tab','tool','workdoc','manual_deck'];
+const HUB_SEARCH_RECENT_MAX=3;
+const HUB_SEARCH_RECENT_PREFIX='jp_hub_search_recent_v1:';
 const HUB_SEARCH={open:false,query:'',active:0,results:[],decks:null,decksLoading:false,decksFetched:false,decksError:'',loadedUserId:'',loadSeq:0,returnFocusEl:null,bound:false};
+function hubSearchRecentStorageKey(me){
+  return me&&me.id?HUB_SEARCH_RECENT_PREFIX+String(me.id):'';
+}
+function hubSearchLoadRecent(me){
+  const key=hubSearchRecentStorageKey(me);
+  if(!key||typeof localStorage==='undefined'||typeof localStorage.getItem!=='function')return [];
+  try{
+    const raw=localStorage.getItem(key);
+    if(!raw)return [];
+    const arr=JSON.parse(raw);
+    if(!Array.isArray(arr))return [];
+    const seen=new Set(),out=[];
+    for(const v of arr){
+      if(typeof v!=='string')continue;
+      const s=v.trim();
+      if(!s||seen.has(s))continue;
+      seen.add(s);out.push(s);
+      if(out.length>=HUB_SEARCH_RECENT_MAX)break;
+    }
+    return out;
+  }catch(_){return [];}
+}
+function hubSearchSaveRecent(me,keys){
+  const key=hubSearchRecentStorageKey(me);
+  if(!key||typeof localStorage==='undefined'||typeof localStorage.setItem!=='function')return;
+  try{
+    const seen=new Set(),out=[];
+    for(const v of Array.isArray(keys)?keys:[]){
+      if(typeof v!=='string')continue;
+      const s=v.trim();
+      if(!s||seen.has(s))continue;
+      seen.add(s);out.push(s);
+      if(out.length>=HUB_SEARCH_RECENT_MAX)break;
+    }
+    localStorage.setItem(key,JSON.stringify(out));
+  }catch(_){}
+}
+function hubSearchRecordRecent(item,me){
+  const k=hubSearchItemKey(item);
+  if(!k)return;
+  const user=me!==undefined?me:(typeof ME!=='undefined'?ME:null);
+  if(!user||!user.id)return;
+  hubSearchSaveRecent(user,[k].concat(hubSearchLoadRecent(user)));
+}
 function hubSearchNorm(v){return String(v??'').trim().toLocaleLowerCase();}
 function hubSearchSafeUrl(raw){
   const s=String(raw??'').trim();
@@ -3989,7 +4035,7 @@ function hubSearchScoreItem(item,qNorm,tokens){
   if(titleNorm.includes(qNorm))return 60;
   return tokens.every(tok=>titleNorm.includes(tok))?50:40;
 }
-function hubSearchFilterItems(items,query){
+function hubSearchFilterItems(items,query,recentKeys){
   const qNorm=hubSearchNorm(query);
   const tokens=qNorm?qNorm.split(/\s+/).filter(Boolean):[];
   const scored=[];
@@ -3998,9 +4044,25 @@ function hubSearchFilterItems(items,query){
     if(score>0)scored.push({item,score,idx,rank:HUB_SEARCH_KIND_ORDER.indexOf(item.kind)});
   });
   scored.sort((a,b)=>(a.rank-b.rank)||(b.score-a.score)||(a.idx-b.idx));
-  return scored.map(x=>x.item);
+  const sorted=scored.map(x=>x.item);
+  if(tokens.length)return sorted;
+  const rKeys=Array.isArray(recentKeys)?recentKeys:hubSearchLoadRecent(typeof ME!=='undefined'?ME:null);
+  if(!rKeys.length)return sorted;
+  const byKey=new Map();
+  sorted.forEach(item=>{const k=hubSearchItemKey(item);if(k&&!byKey.has(k))byKey.set(k,item);});
+  const pinned=[],pinnedKeys=new Set();
+  for(const k of rKeys){
+    if(pinned.length>=HUB_SEARCH_RECENT_MAX)break;
+    const found=byKey.get(k);
+    if(!found||pinnedKeys.has(k))continue;
+    pinnedKeys.add(k);
+    pinned.push(Object.assign({},found,{_recent:true}));
+  }
+  if(!pinned.length)return sorted;
+  return pinned.concat(sorted.filter(item=>!pinnedKeys.has(hubSearchItemKey(item))));
 }
 function hubSearchGroupTitle(kind){
+  if(kind==='recent')return hubT('hubsearch.group_recent','최근 연 항목');
   if(kind==='tab')return hubT('hubsearch.group_tab','메뉴 · 탭');
   if(kind==='tool')return hubT('hubsearch.group_tool','도구');
   if(kind==='workdoc')return hubT('hubsearch.group_workdoc','업무자료');
@@ -4013,13 +4075,14 @@ function hubSearchRenderHtml(results,activeIdx,query){
     return `<div class="hub-search-empty">${q?esc(hubT('hubsearch.empty_query','"{q}"에 맞는 결과가 없습니다.',{q})):esc(hubT('hubsearch.empty','표시할 항목이 없습니다.'))}</div>`;
   }
   const counts={};
-  results.forEach(r=>{counts[r.kind]=(counts[r.kind]||0)+1;});
-  let lastKind='',out='';
+  results.forEach(r=>{const sec=r._recent?'recent':r.kind;counts[sec]=(counts[sec]||0)+1;});
+  let lastSec='',out='';
   results.forEach((item,i)=>{
-    if(item.kind!==lastKind){
-      if(lastKind)out+='</div>';
-      lastKind=item.kind;
-      out+=`<div role="group" aria-label="${esc(hubSearchGroupTitle(item.kind))}"><div class="hub-search-group">${esc(hubSearchGroupTitle(item.kind))} (${counts[item.kind]})</div>`;
+    const sec=item._recent?'recent':item.kind;
+    if(sec!==lastSec){
+      if(lastSec)out+='</div>';
+      lastSec=sec;
+      out+=`<div role="group" aria-label="${esc(hubSearchGroupTitle(sec))}"><div class="hub-search-group">${esc(hubSearchGroupTitle(sec))} (${counts[sec]})</div>`;
     }
     const isAct=i===activeIdx;
     out+=`<button type="button" class="hub-search-item${isAct?' active':''}" id="hubSearchOpt-${i}" role="option" aria-selected="${isAct?'true':'false'}" data-hs-idx="${i}">`
@@ -4028,7 +4091,7 @@ function hubSearchRenderHtml(results,activeIdx,query){
       +(item.subtitle?`<span class="hub-search-item-sub">${esc(item.subtitle)}</span>`:'')
       +`</span><span class="hub-search-item-tag">${esc(item.badge||'')}</span></button>`;
   });
-  if(lastKind)out+='</div>';
+  if(lastSec)out+='</div>';
   return out;
 }
 function hubSearchCanLeaveCurrentTab(){
@@ -4043,6 +4106,7 @@ function hubSearchExecute(item){
   if(item.kind==='tab'){
     if(!vis.has(item.key))return false;
     if(typeof go==='function')go(item.key);
+    hubSearchRecordRecent(item,ME);
     return true;
   }
   if(item.kind==='tool'){
@@ -4050,8 +4114,9 @@ function hubSearchExecute(item){
     const card=(typeof TOOL_CARDS!=='undefined'?TOOL_CARDS:[]).find(c=>c&&c.code===item.code);
     if(!card||typeof toolCanSee!=='function'||!toolCanSee(card,ME.role))return false;
     if(!hubSearchCanLeaveCurrentTab())return false;
-    if(typeof openToolFromHeader==='function')return !!openToolFromHeader(card.code);
-    return false;
+    const opened=typeof openToolFromHeader==='function'?!!openToolFromHeader(card.code):false;
+    if(opened)hubSearchRecordRecent(item,ME);
+    return opened;
   }
   if(item.kind==='workdoc'){
     if(!vis.has('workdocs'))return false;
@@ -4068,12 +4133,13 @@ function hubSearchExecute(item){
     if(docRawUrl&&!safeUrl)return false;
     if(safeUrl&&typeof window!=='undefined'&&typeof window.open==='function'){
       const w=window.open(safeUrl,'_blank','noopener,noreferrer');
-      if(w){try{w.opener=null;}catch(_){}return true;}
+      if(w){try{w.opener=null;}catch(_){}hubSearchRecordRecent(item,ME);return true;}
     }
     if(!hubSearchCanLeaveCurrentTab())return false;
     if(typeof WORK_DOC_QUERY!=='undefined')WORK_DOC_QUERY=String(doc.title||item.title||'');
     if(typeof WORK_DOC_GUIDE_OPEN!=='undefined')WORK_DOC_GUIDE_OPEN=false;
     if(typeof go==='function')go('workdocs');
+    hubSearchRecordRecent(item,ME);
     return true;
   }
   if(item.kind==='manual_deck'){
@@ -4092,6 +4158,7 @@ function hubSearchExecute(item){
     if(typeof MDECK!=='undefined')MDECK.active=true;
     if(typeof mdeckOpen==='function')mdeckOpen('view',id);
     if(typeof renderNav==='function')renderNav();
+    hubSearchRecordRecent(item,ME);
     return true;
   }
   return false;
@@ -4188,6 +4255,7 @@ function openHubSearch(){
   const inp=document.getElementById('hubSearchInput');
   if(!mask||!inp)return false;
   if(!HUB_SEARCH.open){
+    if(typeof hubStaticFill==='function')hubStaticFill();
     HUB_SEARCH.returnFocusEl=document.activeElement||document.getElementById('hubSearchBtn');
     HUB_SEARCH.open=true;
     HUB_SEARCH.active=0;

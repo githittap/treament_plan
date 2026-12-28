@@ -174,6 +174,31 @@ function hubTextDefsMdeck(add){
   add('mdeck.back',S,'매뉴얼을 연 화면 위쪽 「매뉴얼 목록으로 돌아가기」 단추 글','← 매뉴얼 목록');
   add('mdeck.popup_blocked',S,'「편집」·「새 매뉴얼」을 눌렀는데 브라우저가 새 창을 막았을 때 뜨는 안내 글(원장·실장에게만 보임)','새 창이 열리지 않았어요. 이 사이트의 팝업을 허용한 뒤 다시 눌러 주세요.');
 }
+// ── 🔍 상단 통합 검색(2026-12-29): 검색창 단추·안내·묶음·배지·빈 상태 문구. hr.html의 기본 글과 글자까지 같아야 한다(시험이 대조) ──
+function hubTextDefsHubSearch(add){
+  const S='🔍 통합 검색';
+  add('hubsearch.btn_label',S,'머리줄 검색 단추 글(PC)','검색');
+  add('hubsearch.placeholder',S,'검색 입력칸 흐린 안내 글','메뉴·도구·업무자료·매뉴얼 검색');
+  add('hubsearch.clear',S,'검색어 지우기 단추 글','지우기');
+  add('hubsearch.foot_keys',S,'검색창 아래 왼쪽 단축키 안내(PC)','↑↓ 이동 · Enter 열기 · Esc 닫기');
+  add('hubsearch.foot_scope',S,'검색창 아래 오른쪽 검색 범위 안내(PC)','메뉴 · 도구 · 업무자료 · 매뉴얼');
+  add('hubsearch.group_recent',S,'빈 검색어일 때 맨 위 최근 연 항목 묶음 제목','최근 연 항목');
+  add('hubsearch.group_tab',S,'메뉴·탭 묶음 제목','메뉴 · 탭');
+  add('hubsearch.group_tool',S,'도구 묶음 제목','도구');
+  add('hubsearch.group_workdoc',S,'업무자료 묶음 제목','업무자료');
+  add('hubsearch.group_mdeck',S,'업무매뉴얼 묶음 제목','업무매뉴얼');
+  add('hubsearch.kind_tab',S,'묶음이 없는 메뉴 항목 보조 글','메뉴');
+  add('hubsearch.badge_tab',S,'메뉴 항목 오른쪽 표시','메뉴');
+  add('hubsearch.kind_tool',S,'묶음이 없는 도구 항목 보조 글','도구');
+  add('hubsearch.badge_tool',S,'도구 항목 오른쪽 표시','도구');
+  add('hubsearch.badge_workdoc',S,'업무자료 항목 오른쪽 표시','업무자료');
+  add('hubsearch.kind_mdeck',S,'분류가 없는 업무매뉴얼 항목 보조 글','업무매뉴얼');
+  add('hubsearch.badge_mdeck',S,'업무매뉴얼 항목 오른쪽 표시','매뉴얼');
+  add('hubsearch.empty',S,'보여 줄 항목이 없을 때 안내 글','표시할 항목이 없습니다.');
+  add('hubsearch.empty_query',S,'검색 결과가 없을 때 안내 글 — {q}는 입력한 검색어','"{q}"에 맞는 결과가 없습니다.',['q']);
+  add('hubsearch.mdeck_loading',S,'업무매뉴얼 제목을 불러오는 동안 안내 글','업무매뉴얼 목록 불러오는 중…');
+  add('hubsearch.mdeck_error',S,'업무매뉴얼 제목을 불러오지 못했을 때 안내 글','업무매뉴얼 제목을 불러오지 못했습니다.');
+}
 // 모든 메뉴와 화면 안 탭의 안내 목록. 탭 추가 시 tests/tab-help.test.js도 목록을 대조합니다.
 const HUB_HELP_TABS=[
   {
@@ -3129,6 +3154,7 @@ function hubTextDefs(){
   hubTextDefsSpend(add);
   hubTextDefsTools(add);
   hubTextDefsMdeck(add);
+  hubTextDefsHubSearch(add);
   HUB_HELP_TABS.forEach(t=>add("help."+t.key,"❓ 탭 사용법",t.label+" — "+t.roles+(t.key==='ai'?' · AI 탭은 자체 사용법을 써서 이 글은 화면에 나오지 않습니다':''),t.def));
 
   add("help_ui.guide","❓ 탭 사용법","👉 짚어 보기","👉 짚어 보기");

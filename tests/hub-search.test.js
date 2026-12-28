@@ -112,6 +112,12 @@ function makeHarness({
       return popupOk ? { opener: 'win' } : null;
     }
   };
+  const storageMap = new Map();
+  const localStorage = {
+    getItem: k => (storageMap.has(k) ? storageMap.get(k) : null),
+    setItem: (k, v) => { storageMap.set(k, String(v)); },
+    removeItem: k => { storageMap.delete(k); }
+  };
   const sb = {
     from(table) {
       calls.dbQueries++;
@@ -132,6 +138,7 @@ function makeHarness({
     esc,
     document: doc,
     window: win,
+    localStorage,
     navigator: { platform: 'Win32' },
     sb,
     ME: { id, role, approved, department: dept, dept, job_group: jobGroup, confidAccess },
@@ -173,12 +180,13 @@ function makeHarness({
        visibleTabKeys, toolsVisibleCards, toolCanSee,
        hubSearchSafeUrl, hubSearchBuildItems, hubSearchFilterItems,
        hubSearchRenderHtml, hubSearchExecute, hubSearchEnsureDecks,
+       hubSearchRecentStorageKey, hubSearchLoadRecent, hubSearchSaveRecent, hubSearchRecordRecent,
        hubSearchGlobalKeydown, openHubSearch, closeHubSearch, hubSearchActivate,
        getState: () => ({ TAB, TOOLS_OPEN, WORK_DOC_QUERY, WORK_DOC_GUIDE_OPEN, mdeckActive: MDECK.active, mdeckMode: MDECK.mode, mdeckId: MDECK.id })
      };`,
     Object.assign(ctx, { __calls: calls, __customWorkDocs: customWorkDocs })
   );
-  return { ctx, api: ctx.api, els, calls, docListeners };
+  return { ctx, api: ctx.api, els, calls, docListeners, storageMap };
 }
 
 test('hr.html 파일 무결성·CRLF·BOM 0·staff-ai-drawer.js 버전·z-index 계층', () => {
@@ -437,4 +445,90 @@ test('Ctrl+K / Cmd+K / IME 무시 / Escape stopImmediatePropagation(정플비서
   h.api.hubSearchGlobalKeydown(mkEvent('Enter'));
   assert.equal(h.api.HUB_SEARCH.open, false);
   assert.ok(h.calls.go.length === 1);
+});
+
+test('최근 연 항목 3개 상단 고정·중복 제거·사용자 격리·비권한 키 차단', () => {
+  const h = makeHarness({ role: 'owner', id: 'u-owner', mdeckDecks: [{ id: UUID_1, title: '접수 응대', category: '데스크', published: true }] });
+  // 4건 점프 → 최근 3건만 MRU 순서로 저장됨
+  assert.equal(h.api.hubSearchExecute({ kind: 'tab', key: 'traffic' }), true);
+  assert.equal(h.api.hubSearchExecute({ kind: 'tool', code: 'progress_board' }), true);
+  assert.equal(h.api.hubSearchExecute({ kind: 'tab', key: 'sched' }), true);
+  assert.equal(h.api.hubSearchExecute({ kind: 'manual_deck', id: UUID_1 }), true);
+  assert.deepEqual(plain(h.api.hubSearchLoadRecent(h.ctx.ME)), [
+    `mdeck:${UUID_1}`,
+    'tab:sched',
+    'tool:progress_board'
+  ]);
+
+  // 빈 검색어: 최근 연 항목 (3)이 맨 위에 고정되고 아래 그룹에 중복 노출되지 않음
+  const items = h.api.hubSearchBuildItems();
+  const filteredEmpty = plain(h.api.hubSearchFilterItems(items, ''));
+  assert.equal(filteredEmpty.length, items.length, '전체 항목 수 유지(중복 없음)');
+  assert.deepEqual(filteredEmpty.slice(0, 3).map(x => [x.kind, x.key || x.code || x.id, x._recent]), [
+    ['manual_deck', UUID_1, true],
+    ['tab', 'sched', true],
+    ['tool', 'progress_board', true]
+  ]);
+  assert.equal(filteredEmpty.slice(3).some(x => x._recent), false);
+  const emptyHtml = h.api.hubSearchRenderHtml(filteredEmpty, 0, '');
+  assert.match(emptyHtml, /최근 연 항목 \(3\)/);
+  assert.equal((emptyHtml.match(/id="hubSearchOpt-/g) || []).length, filteredEmpty.length, 'option id 중복 없음');
+
+  // 검색어 입력 시에는 최근 연 항목 묶음 대신 일반 검색 정렬 사용
+  const filteredQuery = plain(h.api.hubSearchFilterItems(items, '근무표'));
+  assert.equal(filteredQuery.some(x => x._recent), false);
+
+  // 사용자 격리 + 권한 없는 키가 localStorage에 주입돼도 0건 누출
+  const staff = makeHarness({ role: 'staff', id: 'u-staff', dept: '데스크', mdeckDecks: [{ id: UUID_1, title: '접수 응대', category: '데스크', published: true }] });
+  assert.deepEqual(plain(staff.api.hubSearchLoadRecent(staff.ctx.ME)), []);
+  staff.storageMap.set('jp_hub_search_recent_v1:u-staff', JSON.stringify(['tab:traffic', 'tool:progress_board', 'tab:sched']));
+  const sFiltered = plain(staff.api.hubSearchFilterItems(staff.api.hubSearchBuildItems(), ''));
+  assert.deepEqual(sFiltered.filter(x => x._recent).map(x => x.key), ['sched'], '비권한 최근 키 자동 제외');
+  assert.equal(sFiltered.some(x => x.key === 'traffic' || x.code === 'progress_board'), false);
+});
+
+test('hub-texts.js 캐시 버전 갱신 및 hubsearch.* 21개 문구 정식 등록·기본값 일치', () => {
+  assert.match(hr, /<script src="hub-texts\.js\?v=2026122902"><\/script>/);
+  const textsSrc = fs.readFileSync(path.join(ROOT, 'hub-texts.js'), 'utf8');
+  const textsBlock = between(textsSrc, '/* hub-texts:test-start */', '/* hub-texts:test-end */');
+  const c = {};
+  vm.createContext(c);
+  vm.runInContext(`${textsBlock};this.api={hubTextDefs,hubTextSetOverrides,hubText};`, c);
+  const defs = c.api.hubTextDefs().filter(d => d.key.startsWith('hubsearch.'));
+  assert.equal(defs.length, 21, 'hubsearch.* 키 수 = 21');
+  const byKey = new Map(defs.map(d => [d.key, d]));
+  assert.equal(byKey.size, 21, '중복 키 없음');
+  for (const d of defs) {
+    assert.equal(d.screen, '🔍 통합 검색');
+    assert.ok(d.where && d.def.length > 0, `${d.key} 설명·기본값 필수`);
+  }
+
+  // hr.html의 hubT('hubsearch.*') 기본값과 100% 일치
+  const hubTRe = /hubT\('(hubsearch\.[a-z_]+)','([^']*)'/g;
+  let m, matchedHubT = 0;
+  while ((m = hubTRe.exec(hr))) {
+    matchedHubT++;
+    assert.ok(byKey.has(m[1]), `미등록 키: ${m[1]}`);
+    assert.equal(byKey.get(m[1]).def, m[2], `${m[1]} 기본값 불일치`);
+  }
+  assert.ok(matchedHubT >= 15);
+
+  // hr.html의 정적 data-hubk / data-hubph 기본값과 100% 일치
+  const staticChecks = [
+    ['hubsearch.btn_label', hr.match(/data-hubk="hubsearch\.btn_label">([^<]+)</)?.[1]],
+    ['hubsearch.placeholder', hr.match(/placeholder="([^"]+)" data-hubph="hubsearch\.placeholder"/)?.[1]],
+    ['hubsearch.clear', hr.match(/data-hubk="hubsearch\.clear"[^>]*>([^<]+)</)?.[1]],
+    ['hubsearch.foot_keys', hr.match(/data-hubk="hubsearch\.foot_keys">([^<]+)</)?.[1]],
+    ['hubsearch.foot_scope', hr.match(/data-hubk="hubsearch\.foot_scope">([^<]+)</)?.[1]]
+  ];
+  for (const [k, val] of staticChecks) {
+    assert.ok(byKey.has(k), `정적 키 누락: ${k}`);
+    assert.equal(byKey.get(k).def, val, `정적 기본값 불일치: ${k}`);
+  }
+
+  // override 값이 실제 검색 HTML 렌더링에 반영됨
+  const h = makeHarness({ role: 'staff' });
+  h.ctx.hubText = (k, d, v) => (k === 'hubsearch.group_tab' ? '빠른 메뉴' : (v ? String(d).replace(/\{([a-z_]+)\}/g, (_, n) => String(v[n] ?? '')) : d));
+  const out = h.api.hubSearchRenderHtml(h.api.hubSearchFilterItems(h.api.hubSearchBuildItems(), ''), 0, '');
+  assert.match(out, /빠른 메뉴 \(/);
 });
