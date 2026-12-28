@@ -470,6 +470,26 @@ function aiProviderKeyBadge(status,id){
   if(!status||typeof status[id]!=='boolean')return '';
   return status[id]?'<span class="b ok">열쇠 등록됨</span>':'<span class="b no">열쇠 등록 필요</span>';
 }
+// 첨부 사진 상한 및 클립보드 이미지 추출(윈도우 캡처 png/bmp/jpeg/webp 등 image/* 모두 허용)
+const AI_MAX_IMAGES=4;
+function aiIsImageFile(file){
+  return !!(file&&typeof file.type==='string'&&file.type.startsWith('image/'));
+}
+function aiExtractClipboardImages(clipboardData){
+  if(!clipboardData)return [];
+  const out=[];
+  const items=clipboardData.items?Array.from(clipboardData.items):[];
+  items.forEach(function(item){
+    if(item&&item.kind==='file'&&typeof item.type==='string'&&item.type.startsWith('image/')){
+      const f=typeof item.getAsFile==='function'?item.getAsFile():null;
+      if(f)out.push(f);
+    }
+  });
+  if(!out.length&&clipboardData.files){
+    Array.from(clipboardData.files).forEach(function(f){if(aiIsImageFile(f))out.push(f);});
+  }
+  return out;
+}
 /* ai-assistants:test-end */
 
 /* ── 아래부터 DOM·네트워크 코드(시험 블록 밖) ── */
@@ -522,6 +542,13 @@ function ensureStyle(){
     '.ai-msg-assistant{align-self:flex-start;background:var(--panel);border:1px solid var(--line)}'+
     '.ai-msg-who{font-size:10.5px;color:var(--gray);margin-bottom:2px}'+
     '#aiInput{width:100%;min-height:70px;box-sizing:border-box}'+
+    '.ai-photo-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:6px}'+
+    '.ai-photo-previews{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0}'+
+    '.ai-photo-previews[hidden]{display:none}'+
+    '.ai-photo-thumb{position:relative;width:56px;height:56px;border-radius:8px;overflow:hidden;border:1px solid var(--line);background:var(--panel);flex:0 0 auto}'+
+    '.ai-photo-thumb img{width:100%;height:100%;object-fit:cover;display:block}'+
+    '.ai-photo-del{position:absolute;top:2px;right:2px;width:18px;height:18px;border:none;border-radius:50%;background:rgba(0,0,0,.72);color:#fff;font-size:11px;line-height:1;padding:0;cursor:pointer;display:flex;align-items:center;justify-content:center}'+
+    '.ai-photo-del:hover{background:var(--red,#d93832)}'+
     '.ai-txt-group{border:1px solid var(--line);border-radius:10px;margin:8px 0;padding:8px 10px}'+
     '.ai-txt-group>summary{font-weight:700;cursor:pointer;font-size:14px}'+
     '.ai-txt-row{border-top:1px solid var(--line);margin-top:10px;padding-top:10px}'+
@@ -705,7 +732,58 @@ async function closeAiChat(){
 
 function aiDisplayContent(content){return typeof content==='string'?content:Array.isArray(content)?content.filter(p=>p.type==='text').map(p=>p.text||'').join(' '):String(content||'');}
 function aiCsvBlocks(text){const out=[];const re=/```csv\s*\r?\n([\s\S]*?)```/gi;let m;while((m=re.exec(String(text||'')))!==null)out.push(m[1]);return out;}
-async function aiCompressImage(file){const bitmap=await createImageBitmap(file);const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);bitmap.close();return canvas.toDataURL('image/jpeg',0.82);}
+async function aiCompressImage(file){const bitmap=await createImageBitmap(file);try{const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);return canvas.toDataURL('image/jpeg',0.82);}finally{if(bitmap&&typeof bitmap.close==='function')bitmap.close();}}
+function renderAiPhotoPreviews(root){
+  if(!root)return;
+  const statusEl=root.querySelector('#aiPhotoStatus');
+  if(statusEl)statusEl.textContent=AI_IMAGES.length?(AI_IMAGES.length+'/'+AI_MAX_IMAGES+'장 첨부됨'):'';
+  const wrap=root.querySelector('#aiPhotoPreviews');
+  if(!wrap)return;
+  if(!AI_IMAGES.length){wrap.innerHTML='';wrap.hidden=true;return;}
+  wrap.hidden=false;
+  wrap.innerHTML=AI_IMAGES.map(function(url,idx){
+    const safe=/^data:image\/(?:jpeg|png|webp);base64,/i.test(String(url||''))?escAi(url):'';
+    return '<div class="ai-photo-thumb"><img src="'+safe+'" alt="첨부 사진 '+(idx+1)+'"><button type="button" class="ai-photo-del" data-ai-photo-del="'+idx+'" aria-label="첨부 사진 '+(idx+1)+' 삭제">✕</button></div>';
+  }).join('');
+  Array.prototype.forEach.call(wrap.querySelectorAll('[data-ai-photo-del]'),function(btn){
+    btn.addEventListener('click',function(){
+      const idx=Number(btn.getAttribute('data-ai-photo-del'));
+      if(!Number.isInteger(idx)||idx<0||idx>=AI_IMAGES.length)return;
+      AI_IMAGES.splice(idx,1);
+      const errEl=root.querySelector('#aiChatErr');
+      if(errEl&&/^사진/.test(errEl.textContent||''))errEl.textContent='';
+      renderAiPhotoPreviews(root);
+    });
+  });
+}
+async function aiAppendImageFiles(files,root){
+  const imgs=Array.from(files||[]).filter(aiIsImageFile);
+  if(!imgs.length)return 0;
+  const conv=AI_CONV;
+  const errEl=root&&root.querySelector('#aiChatErr');
+  let added=0,skipped=0,failed=0;
+  for(const file of imgs){
+    if(AI_IMAGES.length>=AI_MAX_IMAGES){skipped++;continue;}
+    try{
+      const url=await aiCompressImage(file);
+      if(conv!==AI_CONV)return added;
+      if(AI_IMAGES.length>=AI_MAX_IMAGES){skipped++;continue;}
+      AI_IMAGES.push(url);
+      added++;
+    }catch(_){
+      if(conv!==AI_CONV)return added;
+      failed++;
+    }
+  }
+  if(conv!==AI_CONV)return added;
+  renderAiPhotoPreviews(root);
+  if(errEl){
+    if(skipped>0)errEl.textContent='사진은 최대 '+AI_MAX_IMAGES+'장까지 첨부할 수 있어요. 초과한 '+skipped+'장은 제외했어요.';
+    else if(failed>0)errEl.textContent='사진 '+failed+'장을 불러오지 못했어요. 다른 이미지로 다시 시도해 주세요.';
+    else if(/^사진/.test(errEl.textContent||''))errEl.textContent='';
+  }
+  return added;
+}
 function aiMessageHtml(msg,idx){
  const who=msg.role==='user'?'\uB098':'AI',text=aiDisplayContent(msg.content);
  const meta=msg.role==='assistant'&&!msg.isError?'<div class="sub">'+escAi(msg.modelLabel||'')+(msg.fallbackUsed?' · \uC608\uBE44 \uBAA8\uB378\uB85C \uB2F5\uD568':'')+(msg.webSearchUsed?' · 🔎 \uC6F9 \uAC80\uC0C9\uD568':msg.webSearchUnsupported?' · \uC774 AI\uB294 \uC6F9\uAC80\uC0C9\uC744 \uBABB \uD574\uC11C \uAC80\uC0C9 \uC5C6\uC774 \uB2F5\uD588\uC5B4\uC694':'')+' <button class="mini" data-ai-copy="'+idx+'">\uBCF5\uC0AC</button></div>':'';
@@ -720,12 +798,14 @@ function renderChatPanel(root){
  (tooLong?'<div class="hint" role="alert">'+escAi(aiUiText('too_long'))+'</div>':'')+
  '<div class="ai-msgs" id="aiMsgs">'+(AI_MESSAGES.length?AI_MESSAGES.map(aiMessageHtml).join(''):'<div class="empty">'+escAi(aiUiText('chat_empty'))+'</div>')+'</div>'+
  (!AI_MESSAGES.length&&Array.isArray(a.starters)&&a.starters.length?'<div class="rowflex">'+a.starters.slice(0,4).map((v,i)=>'<button class="mini" data-ai-starter="'+i+'">'+escAi(v)+'</button>').join('')+'</div>':'')+
- '<label class="mini" for="aiPhotos">📎 \uC0AC\uC9C4 (\uCD5C\uB300 4\uC7A5)</label><input id="aiPhotos" type="file" accept="image/jpeg,image/png,image/webp" multiple>'+(aiPhotoNotice(a)?'<div class="sub" id="aiPhotoNotice" role="note">'+escAi(aiPhotoNotice(a))+'</div>':'')+'<div class="sub" id="aiPhotoStatus"></div>'+
- (AI_SENDING?'<div class="sub">'+escAi(aiUiText('thinking'))+'</div>':'')+'<textarea id="aiInput" placeholder="\uBA54\uC2DC\uC9C0\uB97C \uC785\uB825\uD558\uC138\uC694(Ctrl+Enter\uB85C \uBCF4\uB0B4\uAE30)"></textarea><div class="rowflex" style="justify-content:flex-end"><button class="mini stamp" id="aiSendBtn"'+((AI_SENDING||tooLong)?' disabled':'')+'>\uBCF4\uB0B4\uAE30</button></div><div class="hint" id="aiChatErr"></div></div>';
+ '<div class="ai-photo-bar"><label class="mini" for="aiPhotos">📎 \uC0AC\uC9C4 (\uCD5C\uB300 4\uC7A5 · Ctrl+V \uBD99\uC5EC\uB123\uAE30 \uAC00\uB2A5)</label><input id="aiPhotos" type="file" accept="image/*" multiple></div>'+(aiPhotoNotice(a)?'<div class="sub" id="aiPhotoNotice" role="note">'+escAi(aiPhotoNotice(a))+'</div>':'')+'<div class="sub" id="aiPhotoStatus"></div><div class="ai-photo-previews" id="aiPhotoPreviews" hidden></div>'+
+ (AI_SENDING?'<div class="sub">'+escAi(aiUiText('thinking'))+'</div>':'')+'<textarea id="aiInput" placeholder="\uBA54\uC2DC\uC9C0\uB97C \uC785\uB825\uD558\uC138\uC694(Ctrl+Enter\uB85C \uBCF4\uB0B4\uAE30 · \uC0AC\uC9C4 Ctrl+V \uBD99\uC5EC\uB123\uAE30 \uAC00\uB2A5)"></textarea><div class="rowflex" style="justify-content:flex-end"><button class="mini stamp" id="aiSendBtn"'+((AI_SENDING||tooLong)?' disabled':'')+'>\uBCF4\uB0B4\uAE30</button></div><div class="hint" id="aiChatErr"></div></div>';
  root.querySelector('[data-ai-back]').addEventListener('click',closeAiChat);root.querySelector('[data-ai-new]').addEventListener('click',function(){startFreshConversation();renderActiveSection();});
  const quickEdit=root.querySelector('[data-ai-quick-edit]');if(quickEdit)quickEdit.addEventListener('click',function(){AI_PENDING_EDIT_ID=a.id;AI_ACTIVE_ASSISTANT=null;AI_SUBTAB='manage';renderShell();});
  const input=root.querySelector('#aiInput');input.addEventListener('keydown',function(e){if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();sendAiMessage();}});
- root.querySelector('#aiPhotos').addEventListener('change',async function(e){AI_IMAGES=[];for(const file of Array.from(e.target.files||[]).slice(0,4)){if(['image/jpeg','image/png','image/webp'].includes(file.type)){try{AI_IMAGES.push(await aiCompressImage(file));}catch(_){}}}root.querySelector('#aiPhotoStatus').textContent=AI_IMAGES.length?AI_IMAGES.length+' \uC120\uD0DD \uC644\uB8CC':'';});
+ const photoInput=root.querySelector('#aiPhotos');photoInput.addEventListener('change',async function(e){const files=e.target&&e.target.files;await aiAppendImageFiles(files,root);if(photoInput)photoInput.value='';});
+ const chatCard=root.querySelector('.ai-chat-card');if(chatCard)chatCard.addEventListener('paste',async function(e){const imgs=aiExtractClipboardImages(e&&e.clipboardData);if(!imgs.length)return;if(e&&typeof e.preventDefault==='function')e.preventDefault();await aiAppendImageFiles(imgs,root);});
+ renderAiPhotoPreviews(root);
  root.querySelectorAll('[data-ai-starter]').forEach(b=>b.addEventListener('click',()=>{input.value=(a.starters||[])[Number(b.getAttribute('data-ai-starter'))]||'';input.focus();}));root.querySelector('#aiSendBtn').addEventListener('click',sendAiMessage);
  const msgs=root.querySelector('#aiMsgs');if(msgs)msgs.scrollTop=msgs.scrollHeight;
  root.querySelectorAll('[data-ai-copy]').forEach(b=>b.addEventListener('click',()=>{const m=AI_MESSAGES[Number(b.getAttribute('data-ai-copy'))];if(m&&navigator.clipboard)navigator.clipboard.writeText(aiDisplayContent(m.content)).catch(()=>{});}));
@@ -753,6 +833,7 @@ async function sendAiMessage(){
   }
   const sent={conv:AI_CONV,req:++AI_REQ};
   const userContent=AI_IMAGES.length?[{type:'text',text:text.trim()},...AI_IMAGES.map(url=>({type:'image_url',image_url:{url}}))]:text.trim();
+  AI_IMAGES=[];
   AI_MESSAGES.push({role:'user',content:userContent});
   AI_SENDING=true;
   renderActiveSection();

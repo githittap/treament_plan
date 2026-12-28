@@ -6,7 +6,7 @@ function helpers(){
   assert.ok(block,'ai-assistants.js에 순수 helper 블록이 없습니다.');
   const c={};
   vm.createContext(c);
-  vm.runInContext(block+';this.h={aiRoleLabel,aiProviderLabel,aiWon,aiWonLabel,aiModelPriceLabel,aiGroupModelsByProvider,aiAssistantFormErrors,aiChatInputError,aiErrorMessage,aiAdminAssistantReady,aiUsageSummarize,aiNormalizeInvokeError,aiUnwrapInvoke,aiWriteErrorMessage,aiIsStaleResponse,aiUserChanged,aiHistoryForRequest,aiConversationTooLong,aiCostSummaryLabel,aiHelpSectionsFor,aiHelpErrorRows,AI_HELP_SECTIONS,AI_HELP_EXAMPLES,AI_ERROR_MESSAGES,aiCsvFileName,aiCsvBlocks,aiPhotoNotice,aiProviderKeyBadge};',c);
+  vm.runInContext(block+';this.h={aiRoleLabel,aiProviderLabel,aiWon,aiWonLabel,aiModelPriceLabel,aiGroupModelsByProvider,aiAssistantFormErrors,aiChatInputError,aiErrorMessage,aiAdminAssistantReady,aiUsageSummarize,aiNormalizeInvokeError,aiUnwrapInvoke,aiWriteErrorMessage,aiIsStaleResponse,aiUserChanged,aiHistoryForRequest,aiConversationTooLong,aiCostSummaryLabel,aiHelpSectionsFor,aiHelpErrorRows,AI_HELP_SECTIONS,AI_HELP_EXAMPLES,AI_ERROR_MESSAGES,aiCsvFileName,aiCsvBlocks,aiPhotoNotice,aiProviderKeyBadge,AI_MAX_IMAGES,aiIsImageFile,aiExtractClipboardImages};',c);
   return c.h;
 }
 
@@ -274,11 +274,12 @@ function harness(opts){
     rpc:async function(name){rpcCalls.push(name);return {data:assistants,error:null};},
     functions:{invoke:function(name,args){return new Promise(function(resolve){invokes.push({args:args,resolve:resolve});});}},
   };
-  const ctx={window:{},document:{head:{appendChild(){}},createElement(){return {};}},confirm(){return true;},navigator:{},console};
+  const ctx={window:{},document:{head:{appendChild(){}},createElement(){return {width:0,height:0,getContext(){return {drawImage(){}};},toDataURL(){return 'data:image/jpeg;base64,AA==';}};}},createImageBitmap:async()=>({width:100,height:100,close(){}}),confirm(){return true;},navigator:{},console};
   vm.createContext(ctx);
   vm.runInContext(js,ctx);
-  return {ctx,root,section,sb,rpcCalls,invokes,input:getEl('#aiInput'),
+  return {ctx,root,section,sb,rpcCalls,invokes,input:getEl('#aiInput'),handlers,getEl,
     async click(key){return handlers[key+'|click']();},
+    async trigger(key,type,ev){return handlers[key+'|'+type](ev);},
     async render(me){await ctx.window.AIAssistants.render(root,{sb:sb,me:me});}};
 }
 const tick=()=>new Promise(r=>setImmediate(r));
@@ -445,7 +446,7 @@ test('v2 화면 글: 영어 안내가 없고 한국어 라벨이며, 파일 맨 
   assert.match(js,/🔎 웹검색/);
   assert.match(js,/💬 대화 시작 문장/);
   assert.notEqual(fs.readFileSync(path.join(root,'ai-assistants.js'))[0],0xEF,'맨 앞 BOM 없음');
-  assert.match(read('hr.html'),/<script src="ai-assistants\.js\?v=2026122201"><\/script>/);
+  assert.match(read('hr.html'),/<script src="ai-assistants\.js\?v=2026122801"><\/script>/);
   assert.doesNotMatch(read('hr.html'),/ai-assistants\.js\?v=20260929/);
   assert.match(js,/\.ai-card\{[^}]*color:var\(--ink\)/,'카드 기본 글자색은 --ink');
   assert.match(js,/\.ai-card-icon\{[^}]*color:var\(--ink\)/,'카드 아이콘 색은 --ink');
@@ -487,4 +488,71 @@ test('원장 화면에만 새 도우미 추가 카드와 채팅창 프롬프트 
   await owner.click('[ai-open]=A');
   assert.match(owner.section.innerHTML,/data-ai-quick-edit/);
   assert.match(owner.section.innerHTML,/프롬프트 수정/);
+});
+
+test('클립보드 이미지 추출: items(png/bmp 등 image/*) 우선, 없을 때 files 폴백, 글만 있으면 빈 배열',()=>{
+  const h=helpers();
+  const fPng={name:'a.png',type:'image/png'},fBmp={name:'b.bmp',type:'image/bmp'},fTxt={name:'c.txt',type:'text/plain'};
+  const got1=Array.from(h.aiExtractClipboardImages({
+    items:[{kind:'string',type:'text/plain',getAsFile:()=>null},{kind:'file',type:'image/png',getAsFile:()=>fPng},{kind:'file',type:'image/bmp',getAsFile:()=>fBmp}],
+    files:[fPng,fBmp]
+  }));
+  assert.equal(got1.length,2,'items에 이미지가 있으면 files 중복 추출 안 함');
+  assert.equal(got1[0],fPng);assert.equal(got1[1],fBmp);
+  const got2=Array.from(h.aiExtractClipboardImages({items:[],files:[fBmp,fTxt]}));
+  assert.equal(got2.length,1);assert.equal(got2[0],fBmp);
+  assert.equal(h.aiExtractClipboardImages({items:[{kind:'string',type:'text/plain',getAsFile:()=>null}],files:[fTxt]}).length,0);
+  assert.equal(h.aiExtractClipboardImages(null).length,0);
+});
+
+test('화면 시험: Ctrl+V 붙여넣기·파일 선택 누적 첨부 최대 4장, 개별 삭제, 일반 텍스트 붙여넣기 유지, 전송/새 대화 시 초기화',async()=>{
+  const t=harness({});
+  await t.render({id:'u1',role:'staff'});
+  await t.click('[ai-open]=A');
+  assert.match(t.section.innerHTML,/Ctrl\+V 붙여넣기 가능/);
+  assert.match(t.section.innerHTML,/accept="image\/\*"/);
+
+  // 일반 텍스트 붙여넣기 → preventDefault 안 불림
+  let textPrevented=false;
+  await t.trigger('.ai-chat-card','paste',{clipboardData:{items:[{kind:'string',type:'text/plain',getAsFile:()=>null}],files:[]},preventDefault(){textPrevented=true;}});
+  assert.equal(textPrevented,false);
+  assert.equal(t.getEl('#aiPhotoStatus').textContent,'');
+
+  // bmp·png 붙여넣기 2장 누적
+  let imgPrevented=false;
+  await t.trigger('.ai-chat-card','paste',{clipboardData:{items:[{kind:'file',type:'image/bmp',getAsFile:()=>({type:'image/bmp'})},{kind:'file',type:'image/png',getAsFile:()=>({type:'image/png'})}]},preventDefault(){imgPrevented=true;}});
+  assert.equal(imgPrevented,true);
+  assert.equal(t.getEl('#aiPhotoStatus').textContent,'2/4장 첨부됨');
+  assert.equal((t.getEl('#aiPhotoPreviews').innerHTML.match(/data-ai-photo-del=/g)||[]).length,2);
+
+  // 파일 선택으로 3장 추가 시도 → 2장만 추가(총 4장) + 초과 안내 + input.value 초기화
+  const photoInput=t.getEl('#aiPhotos');photoInput.value='C:\\fakepath\\a.png';
+  await t.trigger('#aiPhotos','change',{target:{files:[{type:'image/jpeg'},{type:'image/webp'},{type:'image/png'}]}});
+  assert.equal(photoInput.value,'');
+  assert.equal(t.getEl('#aiPhotoStatus').textContent,'4/4장 첨부됨');
+  assert.match(t.getEl('#aiChatErr').textContent,/초과한 1장/);
+
+  // 개별 삭제(✕)로 1장 제거 → 3/4장
+  await t.click('[ai-photo-del]=0');
+  assert.equal(t.getEl('#aiPhotoStatus').textContent,'3/4장 첨부됨');
+  assert.equal(t.getEl('#aiChatErr').textContent,'');
+
+  // 전송 시 image_url 3장 포함 & 첨부 상태 초기화
+  t.input.value='사이즈 확인';
+  const p=t.click('#aiSendBtn');
+  assert.equal(t.invokes.length,1);
+  const sentContent=t.invokes[0].args.body.messages[0].content;
+  assert.equal(sentContent.length,4);
+  assert.equal(sentContent[0].type,'text');
+  assert.equal(sentContent[1].image_url.url,'data:image/jpeg;base64,AA==');
+  t.invokes[0].resolve({data:{ok:true,text:'확인함'},error:null});
+  await p;await tick();
+  assert.equal(t.getEl('#aiPhotoStatus').textContent,'');
+  assert.equal(t.getEl('#aiPhotoPreviews').innerHTML,'');
+
+  // 다시 1장 붙여넣은 뒤 새 대화 → 초기화
+  await t.trigger('.ai-chat-card','paste',{clipboardData:{items:[{kind:'file',type:'image/png',getAsFile:()=>({type:'image/png'})}]},preventDefault(){}});
+  assert.equal(t.getEl('#aiPhotoStatus').textContent,'1/4장 첨부됨');
+  await t.click('[ai-new]');
+  assert.equal(t.getEl('#aiPhotoStatus').textContent,'');
 });

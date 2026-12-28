@@ -634,7 +634,7 @@ tr.ban-warn-row td:first-child{box-shadow:inset 3px 0 0 #faad14}
 <script src="hub-updates.js?v=2026120701"></script>
 <script src="hub-help.js?v=2026112701"></script>
 <script src="hub-shell.js?v=2026120801"></script>
-<script src="hub-texts.js?v=2026122301"></script>
+<script src="hub-texts.js?v=2026122801"></script>
 <script src="hub-activity.js?v=2026101110"></script>
 <script src="security-pledge.js?v=20261003p9d"></script>
 <script src="wage-hourly.js?v=2026101110"></script>
@@ -4426,8 +4426,9 @@ async function maybeShowHolidayGbpNotice(){
   }catch(e){console.warn('hgbp notice',e);}finally{HGBP_NOTICE_PENDING=false;}
 }
 
-/* 월말 휴진·단축 입력 알림 — 원장 11-25 「매니저가 올리고(팝업, 월의 마지막 주 월요일에) → 구글 반영」 + 11-28 「계속 주의를 주어라. (팝업창을 꺼야만 볼수있게)」.
-   매달 마지막 월요일부터 말일까지, 입력할 수 있는 사람(원장·실장·매니저·데스크)이 허브를 열 때마다 화면을 가린 창으로 뜸(옛 「다 넣었음(이번 달 그만 보기)」 없앰).
+/* 월말 휴진·단축 입력 알림 — 매달 마지막 월요일부터 말일까지, 입력할 수 있는 사람(원장·실장·매니저·데스크)에게 뜸.
+   다음 달 일정(평소 진료 공휴일 제외)이 1건 이상 들어가 있으면 자동으로 숨김(설정 hgbp.remind_skip_entered, 기본 켬).
+   0건인 달은 「이번 달 일정 없음(그만 보기)」으로 해당 월(hgbp_remind_skip_YYYY-MM) 알림만 끌 수 있음.
    휴진 안내 창이 떠 있으면 그 창을 닫은 뒤에 뜸. 설정 hgbp.remind_on(기본 켬)으로 원장이 끌 수 있음. */
 function holidayGbpRemindDue(day){
   const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day||''));if(!m)return false;
@@ -4445,25 +4446,30 @@ async function maybeShowHolidayGbpReminder(){
     if(HGBP_REMIND_SHOWN||!canEditClinicHours())return;
     if(typeof hubSettingBoolean!=='function'||!hubSettingBoolean('hgbp.remind_on',true))return;
     const day=holidayGbpSeoulToday();if(!holidayGbpRemindDue(day))return;
+    const r=holidayGbpNextMonthRange(day),ym=r.from.slice(0,7),skipKey='hgbp_remind_skip_'+ym;
+    try{if(localStorage.getItem(skipKey)==='1')return;}catch(e){}
     HGBP_REMIND_PENDING=true;
     if(!(await holidayGbpWaitIntro()))return; /* 첫 화면(3D)이 닫힌 뒤에 띄움 */
     const remBusy=()=>HGBP_NOTICE_PENDING||holidayGbpMaskOpen('hgbpNoticeMask')||holidayGbpMaskOpen('hgbpEditMask'); /* 휴진 안내 창·입력 창(안내 창의 「고치기」로 바로 열림)이 열려 있으면 닫은 뒤(Sol 3차 B17) */
     for(let i=0;i<43200&&remBusy();i++)await new Promise(r=>setTimeout(r,1000)); /* 휴진 안내 창을 먼저 — 닫은 뒤에 띄움 */
     if(remBusy())return; /* 12시간 넘게 안내 창이 열려 있으면 두 창을 겹쳐 띄우지 않음(Astra 12-01 B7) */
     if(HGBP_REMIND_SHOWN)return;HGBP_REMIND_SHOWN=true;
-    const r=holidayGbpNextMonthRange(day);let count='?';
+    let count='?';
     try{const res=await sb.from('holidays').select('date',{count:'exact',head:true}).gte('date',r.from).lt('date',r.to).or('kind.neq.공휴일,sync_gbp.eq.true');if(!res.error&&typeof res.count==='number')count=res.count;}catch(e){}
+    if(typeof count==='number'&&count>=1&&hubSettingBoolean('hgbp.remind_skip_entered',true))return; /* 다음 달 일정이 1건 이상 들어가 있으면 자동 숨김(원장 12-28) */
     for(let i=0;i<43200&&remBusy();i++)await new Promise(r=>setTimeout(r,1000)); /* 건수를 받는 사이 안내 창의 「고치기」로 입력 창이 열렸으면 닫은 뒤에 */
     if(remBusy())return;
     let mask=document.getElementById('hgbpRemindMask');
     if(!mask){mask=document.createElement('div');mask.className='mask hgbp-alert';mask.id='hgbpRemindMask';document.body.appendChild(mask);}
+    const dismissBtn=(typeof count!=='number'||count===0)?`<button class="mini" onclick="holidayGbpRemindDismiss('${esc(ym)}')">${esc(hubT('hgbp.remind_dismiss','이번 달 일정 없음(그만 보기)'))}</button>`:'';
     mask.innerHTML=`<div class="modal" role="alertdialog" aria-modal="true"><h3><span>${esc(hubT('hgbp.remind_title','📅 {month}월 휴진·단축 진료 입력',{month:r.month}))}</span><button class="x" onclick="hide('hgbpRemindMask')">✕</button></h3>
       <p style="margin:10px 0;line-height:1.6">${esc(holidayGbpSyncLive()?hubT('hgbp.remind_body','다음 달({month}월) 병원 휴진·단축 진료 일정을 넣어 주세요. 지금 {count}건 들어가 있습니다. 「구글에 보내기」를 켠 일정은 원장·실장·매니저가 반영 제안을 승인하면 구글 특별 영업시간에 반영됩니다.',{month:r.month,count}):hubT('hgbp.remind_body_off','다음 달({month}월) 병원 휴진·단축 진료 일정을 넣어 주세요. 지금 {count}건 들어가 있습니다. 구글 자동 반영은 아직 연결 전이라 허브에 기록만 됩니다.',{month:r.month,count}))}</p>
       ${canEditPublicHolidays()?`<p class="hint" style="margin:0 0 10px">${esc(hubT('hgbp.remind_public','다음 달 공휴일(예: 어린이날)이 빠져 있으면 「공휴일」로 넣어 주세요 — 원장·실장·매니저 몫입니다.'))}</p>`:''}
-      <div class="rowflex"><button class="mini stamp" onclick="holidayGbpRemindGo()">${esc(hubT('hgbp.remind_go','지금 입력하기'))}</button><button class="mini" onclick="hide('hgbpRemindMask')">${esc(hubT('hgbp.remind_later','닫기(다음에 허브를 열면 다시 뜸)'))}</button></div></div>`;
+      <div class="rowflex"><button class="mini stamp" onclick="holidayGbpRemindGo()">${esc(hubT('hgbp.remind_go','지금 입력하기'))}</button>${dismissBtn}<button class="mini" onclick="hide('hgbpRemindMask')">${esc(hubT('hgbp.remind_later','닫기(다음에 허브를 열면 다시 뜸)'))}</button></div></div>`;
     show('hgbpRemindMask');
   }catch(e){console.warn('hgbp remind',e);}finally{HGBP_REMIND_PENDING=false;}
 }
+function holidayGbpRemindDismiss(ym){if(/^\d{4}-\d{2}$/.test(String(ym||''))){try{localStorage.setItem('hgbp_remind_skip_'+ym,'1');}catch(e){}}hide('hgbpRemindMask');}
 function holidayGbpRemindGo(){hide('hgbpRemindMask');openHolidayGbpEditor();} /* 창 안에서 바로 입력(캘린더 아래로 가지 않음) */
 
 /* 구글 특별 영업시간 반영 제안 — 원장 12-05 노션 1204-01 「(구글 자동 스위치) 끄는 게 좋겠다, 직원허브에서 이벤트가 등록되면 자동으로 트리거」
@@ -15024,7 +15030,7 @@ setInterval(loadSteps,1500);
 setInterval(pollInboxMissedUrgent,30000);
 setTimeout(pollInboxMissedUrgent,4000);
 </script>
-<script src="ai-assistants.js?v=2026122201"></script>
+<script src="ai-assistants.js?v=2026122801"></script>
 <script src="staff-ai-drawer.js?v=2026122801"></script>
 <script>/* 새 버전 알림(원장 12-16): 허브를 켜 둔 채 쓰는 직원 화면이 옛 판에 머물지 않게, 5분마다·화면으로 돌아올 때 hr.html 판 표시(ETag·Last-Modified)를 비교해 바뀌면 새로고침 띠를 띄움. 입력 중 글이 날아가지 않게 자동 새로고침은 하지 않음 */
 (function(){var base=null,shown=false;function sig(){return fetch(location.pathname,{method:'HEAD',cache:'no-store'}).then(function(r){return r.ok?(r.headers.get('etag')||r.headers.get('last-modified')||''):'';}).catch(function(){return '';});}

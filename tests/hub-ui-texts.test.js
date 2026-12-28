@@ -459,7 +459,7 @@ test('화면: 🔢 숫자·기준 — 근태 기준 7개, 잘못된 값은 DB �
   await t.render({id:'o1',role:'owner'});
   await t.click('[hub-subtab]=settings');
   const sec=t.section.innerHTML;
-  assert.equal((sec.match(/data-hub-set-save="\d+"/g)||[]).length,6+7+5+2+4+1+8+1+1+6+1+7+3+11+1+1+5+3+4+2+2); // +2 = 구글 반영 제안 창·승인하는 사람 2(2026-12-05) // +2 = 휴진·단축 진료 안내 창 켬/끔·띄우는 기간(2026-11-28) // +4 = 휴게시간 점심·저녁 시작·끝(2026-11-27 2차) // +3 = 근무조별 지각 기준 A·B·C(2026-11-27) // +5 = 연장 사유 필수 직무별 켬/끔(2026-11-26)
+  assert.equal((sec.match(/data-hub-set-save="\d+"/g)||[]).length,6+7+5+2+4+1+8+1+1+6+1+7+3+11+1+1+5+3+4+2+2+1); // +1 = 다음 달 일정 입력 시 월말 알림 숨김(2026-12-28) // +2 = 구글 반영 제안 창·승인하는 사람 2(2026-12-05) // +2 = 휴진·단축 진료 안내 창 켬/끔·띄우는 기간(2026-11-28) // +4 = 휴게시간 점심·저녁 시작·끝(2026-11-27 2차) // +3 = 근무조별 지각 기준 A·B·C(2026-11-27) // +5 = 연장 사유 필수 직무별 켬/끔(2026-11-26)
   assert.match(sec,/id="hubSetIn_0" type="time" value="09:50"/,'지금 값(표에서 읽음)');
   assert.match(sec,/처음 값 09:40/);
   assert.match(sec,/<span id="hubSetBadge_0"><span class="b ok">고침<\/span><\/span>/);

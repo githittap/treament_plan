@@ -3,7 +3,7 @@ const test = require('node:test'), assert = require('node:assert/strict'), fs = 
 const { execFileSync } = require('node:child_process');
 const root = path.join(__dirname, '..');
 const read = f => fs.readFileSync(path.join(root, f), 'utf8');
-const hr = read('hr.html'), texts = read('hub-texts.js'), payroll = read('payroll-reply.js');
+const hr = read('hr.html').replace(/\r\n/g, '\n'), texts = read('hub-texts.js'), payroll = read('payroll-reply.js');
 const pkg = process.env.PGLITE_PACKAGE_ROOT || 'Z:/09_claude-output/_tmp/pglite-0.5.8/node_modules/@electric-sql/pglite';
 
 const block = hr.match(/\/\* holiday-gbp:test-start \*\/[\s\S]*?\/\* holiday-gbp:test-end \*\//)?.[0];
@@ -58,7 +58,7 @@ test('화면에 쓰는 글은 전부 hub-texts.js에 같은 기본값으로 등�
   for (const m of hr.matchAll(/hubT\('(hgbp\.[a-z_]+)','((?:[^'\\]|\\.)*)'/g)) used.set(m[1], m[2]);
   const reg = new Map();
   for (const m of texts.matchAll(/add\('(hgbp\.[a-z_]+)',HG,'(?:[^'\\]|\\.)*','((?:[^'\\]|\\.)*)'/g)) reg.set(m[1], m[2]);
-  assert.equal(reg.size, 108); // +9 = 구글 반영 제안 v2·v3(Sol 1·2차 고침 · 2026-12-05): 검토하기·실패 안내·스위치 꺼짐·정리·바뀜·불러오기 실패·다시 불러오기·바꿀 것 없음·앞선 반영 중 10개 추가 − 「외 n일」 1개 삭제
+  assert.equal(reg.size, 109); // +1 = 0건 달 그만 보기 버튼 hgbp.remind_dismiss(2026-12-28)
   assert.ok(used.size >= 30);
   for (const [k, d] of used) { assert.ok(reg.has(k), '미등록 키: ' + k); assert.equal(reg.get(k), d, '기본값 불일치: ' + k); }
   // 동작·결과 이름 등 화면 코드에서 간접으로 쓰는 키도 등록돼 있음
@@ -107,7 +107,7 @@ test('입력 권한(원장 11-25): 원장·실장·매니저·데스크 — 카�
   assert.match(hr, /\$\{holidayGbpRowEditable\(h\)\?`<button class="mini" onclick="editHolidayGbp/);
 });
 
-test('월말 입력 알림: 매달 마지막 월요일~말일에만, 다음 달 범위, 설정으로 끔, 기간 안에는 들어올 때마다(원장 11-28 「계속」)', () => {
+test('월말 입력 알림: 매달 마지막 월요일~말일에만, 1건 이상 입력 시 자동 숨김, 0건 달 그만 보기(localStorage), 모달 순서 유지(원장 12-28)', async () => {
   const src = ['holidayGbpRemindDue', 'holidayGbpNextMonthRange'].map(n => hr.match(new RegExp('function ' + n + '\\(day\\)\\{[\\s\\S]*?\\n\\}'))[0]).join('\n');
   const c = {};
   vm.createContext(c);
@@ -123,20 +123,81 @@ test('월말 입력 알림: 매달 마지막 월요일~말일에만, 다음 달 
   const fn = hr.slice(hr.indexOf('async function maybeShowHolidayGbpReminder'), hr.indexOf('function holidayGbpRemindGo'));
   assert.match(fn, /if\(HGBP_REMIND_SHOWN\|\|!canEditClinicHours\(\)\)return;/);
   assert.match(fn, /hubSettingBoolean\('hgbp\.remind_on',true\)/);
-  assert.ok(!/localStorage/.test(fn), '「이번 달 그만 보기」 없음 — 들어올 때마다 뜸');
+  assert.match(fn, /ym=r\.from\.slice\(0,7\),skipKey='hgbp_remind_skip_'\+ym;/);
+  assert.match(fn, /localStorage\.getItem\(skipKey\)==='1'/);
+  assert.match(fn, /if\(typeof count==='number'&&count>=1&&hubSettingBoolean\('hgbp\.remind_skip_entered',true\)\)return;/);
+  assert.match(fn, /function holidayGbpRemindDismiss\(ym\)\{if\(\/\^\\d\{4\}-\\d\{2\}\$\/\.test\(String\(ym\|\|''\)\)\)\{try\{localStorage\.setItem\('hgbp_remind_skip_'\+ym,'1'\);\}catch\(e\)\{\}\}hide\('hgbpRemindMask'\);\}/);
+  assert.match(fn, /holidayGbpRemindDismiss\('\$\{esc\(ym\)\}'\)/);
+  assert.match(fn, /hgbp\.remind_dismiss/);
+  assert.match(fn, /hgbp\.remind_go/);
+  assert.match(fn, /hgbp\.remind_later/);
   assert.match(fn, /mask\.className='mask hgbp-alert'/, '화면을 가리는 창(닫아야 허브가 보임)');
   assert.match(fn, /HGBP_NOTICE_PENDING\|\|holidayGbpMaskOpen\('hgbpNoticeMask'\)/, '휴진 안내 창을 먼저 띄우고 닫은 뒤에');
-  assert.ok(!/holidayGbpRemindDone/.test(hr) && !/remind_done/.test(texts), '「다 넣었음(그만 보기)」 단추·글 없앰');
   assert.match(fn, /await holidayGbpWaitIntro\(\)/, '첫 화면(3D)이 닫힌 뒤에 띄움(오래 머물러도 빠뜨리지 않음 · Astra B6)');
   assert.match(fn, /\.or\('kind\.neq\.공휴일,sync_gbp\.eq\.true'\)/, '평소 진료 공휴일은 세지 않음');
   assert.match(fn, /holidayGbpSyncLive\(\)\?hubT\('hgbp\.remind_body'[^\n]*:hubT\('hgbp\.remind_body_off'/, '연동이 꺼져 있으면 구글 반영을 약속하지 않음');
   assert.match(fn, /const remBusy=\(\)=>HGBP_NOTICE_PENDING\|\|holidayGbpMaskOpen\('hgbpNoticeMask'\)\|\|holidayGbpMaskOpen\('hgbpEditMask'\);/, '안내 창·입력 창이 열려 있으면 기다림(Sol 3차 B17)');
   assert.equal((fn.match(/if\(remBusy\(\)\)return;/g) || []).length, 2, '안내 창이 아직 열려 있으면 겹쳐 띄우지 않음(Astra B7) · 건수를 받은 뒤에도 다시 확인(Sol 3차 B17)');
-  assert.ok(fn.indexOf('if(remBusy())return;\n    let mask=') > fn.indexOf("count=res.count"), '건수를 받은 뒤 창을 그리기 직전에 확인');
+  assert.ok(fn.indexOf('if(remBusy())return;\n    let mask=') > fn.indexOf('count=res.count'), '건수를 받은 뒤 창을 그리기 직전에 확인');
+  assert.match(fn, /finally\{HGBP_REMIND_PENDING=false;\}/, '자동 숨김/예외 후에도 대기 플래그 해제');
   assert.match(fn, /const day=holidayGbpSeoulToday\(\);/, '서울 날짜(Astra B5)');
+  assert.match(hr, /function holidayGbpPropBlocked\(\)\{return HGBP_NOTICE_PENDING\|\|HGBP_REMIND_PENDING\|\|HGBP_URL_PENDING\|\|holidayGbpMaskOpen\('hgbpNoticeMask'\)\|\|holidayGbpMaskOpen\('hgbpRemindMask'\)\|\|holidayGbpMaskOpen\('hgbpEditMask'\);\}/);
   assert.match(hr, /function holidayGbpRemindGo\(\)\{hide\('hgbpRemindMask'\);openHolidayGbpEditor\(\);\}/, '창 안에서 바로 입력');
-  assert.match(hr, /renderNav\(\);await render\(\);await refreshBadges\(\);\n      if\(typeof maybeShowHolidayGbpNotice==='function'\)maybeShowHolidayGbpNotice\(\);[^\n]*\n      if\(typeof maybeShowHolidayGbpReminder==='function'\)maybeShowHolidayGbpReminder\(\);/, '안내 창 먼저(대기 표시를 먼저 세움), 월말 알림은 그 뒤');
+  assert.match(hr, /renderNav\(\);await render\(\);await refreshBadges\(\);[\s\S]{0,200}if\(typeof maybeShowHolidayGbpNotice==='function'\)maybeShowHolidayGbpNotice\(\);[^\n]*\n      if\(typeof maybeShowHolidayGbpReminder==='function'\)maybeShowHolidayGbpReminder\(\);/, '안내 창 먼저(대기 표시를 먼저 세움), 월말 알림은 그 뒤');
   assert.match(texts, /\{key:'hgbp\.remind_on',[^\n]*def:'true',kind:'bool'\}/);
+  assert.match(texts, /\{key:'hgbp\.remind_skip_entered',[^\n]*def:'true',kind:'bool'\}/);
+  assert.match(texts, /add\('hgbp\.remind_dismiss',HG,/);
+  const cRem = { calls: { day: '2026-12-28', count: 1, settings: { 'hgbp.remind_on': true, 'hgbp.remind_skip_entered': true } }, store: {}, hidden: [], shown: [], opened: 0 };
+  vm.createContext(cRem);
+  const remRun = hr.slice(hr.indexOf('let HGBP_REMIND_SHOWN='), hr.indexOf('/* 구글 특별 영업시간 반영 제안'));
+  const remHelpers = hr.slice(hr.indexOf('function holidayGbpRemindDue('), hr.indexOf('let HGBP_REMIND_SHOWN='));
+  vm.runInContext(
+    `function hubT(k,d,v){return v?String(d).replace(/\\{([a-z_]+)\\}/g,(m,n)=>String(v[n])):String(d);}
+     function esc(s){return String(s);}
+     function canEditClinicHours(){return true;}
+     function canEditPublicHolidays(){return true;}
+     function holidayGbpSyncLive(){return true;}
+     function hubSettingBoolean(k,d){return calls.settings&&k in calls.settings?calls.settings[k]:d;}
+     function holidayGbpSeoulToday(){return calls.day;}
+     async function holidayGbpWaitIntro(){return true;}
+     function holidayGbpMaskOpen(){return false;}
+     function show(id){shown.push(id);}
+     function hide(id){hidden.push(id);}
+     function openHolidayGbpEditor(){opened++;}
+     var HGBP_NOTICE_PENDING=false;
+     var localStorage={getItem:k=>Object.prototype.hasOwnProperty.call(store,k)?store[k]:null,setItem:(k,v)=>{store[k]=String(v);}};
+     var sb={from:()=>({select:()=>({gte:()=>({lt:()=>({or:async()=>({count:calls.count,error:null})})})})})};
+     var els={};
+     var document={getElementById:id=>els[id]||null,createElement:()=>({className:'',id:'',innerHTML:''}),body:{appendChild:el=>{els[el.id]=el;}}};
+     ` + remHelpers + '\n' + remRun + ';this.run=maybeShowHolidayGbpReminder;this.dismiss=holidayGbpRemindDismiss;this.reset=()=>{HGBP_REMIND_SHOWN=false;HGBP_REMIND_PENDING=false;els={};shown.length=0;hidden.length=0;};this.pending=()=>HGBP_REMIND_PENDING;this.html=()=>els.hgbpRemindMask?els.hgbpRemindMask.innerHTML:"";',
+    cRem
+  );
+  // 1) 1건 이상 입력 + skip_entered=true → 미노출 & HGBP_REMIND_PENDING=false
+  await cRem.run();
+  assert.deepEqual(Array.from(cRem.shown), []);
+  assert.equal(cRem.pending(), false);
+  // 2) 1건 이상 입력 + skip_entered=false → 노출(단, '일정 없음' 그만 보기 버튼 미노출)
+  cRem.reset(); cRem.calls.settings['hgbp.remind_skip_entered'] = false;
+  await cRem.run();
+  assert.deepEqual(Array.from(cRem.shown), ['hgbpRemindMask']);
+  assert.doesNotMatch(cRem.html(), /holidayGbpRemindDismiss/);
+  // 3) 0건 → 노출 + 그만 보기 버튼 포함 → 클릭 시 hgbp_remind_skip_2027-01 저장 & 같은 달 재진입 차단
+  cRem.reset(); cRem.calls.count = 0; cRem.calls.settings['hgbp.remind_skip_entered'] = true;
+  await cRem.run();
+  assert.deepEqual(Array.from(cRem.shown), ['hgbpRemindMask']);
+  assert.match(cRem.html(), /holidayGbpRemindDismiss\('2027-01'\)/);
+  cRem.dismiss('2027-01');
+  assert.equal(cRem.store['hgbp_remind_skip_2027-01'], '1');
+  assert.deepEqual(Array.from(cRem.hidden), ['hgbpRemindMask']);
+  cRem.reset();
+  await cRem.run();
+  assert.deepEqual(Array.from(cRem.shown), []);
+  assert.equal(cRem.pending(), false);
+  // 4) 다음 달(2027-01-25, 대상 2027-02)로 넘어가면 월 키가 달라져 자동 재활성화
+  cRem.reset(); cRem.calls.day = '2027-01-25';
+  await cRem.run();
+  assert.deepEqual(Array.from(cRem.shown), ['hgbpRemindMask']);
+  assert.match(cRem.html(), /holidayGbpRemindDismiss\('2027-02'\)/);
 });
 
 test('수정·삭제가 0행이면 「저장됨」이 아니라 다시 불러오고 알림(Sol 사후 B5)', () => {
@@ -295,7 +356,7 @@ test('구글 반영 제안(원장 12-05 노션 1204-01 · Sol 1차 고침): DB �
   assert.match(hr, /\.hgbp-prop-list\{max-height:50vh;overflow:auto\}/);
   // 월말 알림은 차례가 오면 대기 표시를 세우고 끝나면 내림(제안 창이 겹치지 않음)
   const rem = hr.slice(hr.indexOf('async function maybeShowHolidayGbpReminder'), hr.indexOf('function holidayGbpRemindGo'));
-  assert.match(rem, /if\(!holidayGbpRemindDue\(day\)\)return;\n    HGBP_REMIND_PENDING=true;/);
+  assert.match(rem, /if\(!holidayGbpRemindDue\(day\)\)return;\n    const r=holidayGbpNextMonthRange\(day\),ym=r\.from\.slice\(0,7\),skipKey='hgbp_remind_skip_'\+ym;\n    try\{if\(localStorage\.getItem\(skipKey\)==='1'\)return;\}catch\(e\)\{\}\n    HGBP_REMIND_PENDING=true;/);
   assert.match(rem, /finally\{HGBP_REMIND_PENDING=false;\}/);
   // 승인: 창에 보인 uid·지문으로만 · 반영 안 함은 한 번 더 물음 · 바뀌면 새 내용으로 다시 그림 · 처리하면 단추 잠금 · 입력 창이 열려 있으면 다시 그림
   const dec = hr.slice(hr.indexOf('async function holidayGbpPropDecide'), hr.indexOf('/* ── 온보딩 ── */'));
