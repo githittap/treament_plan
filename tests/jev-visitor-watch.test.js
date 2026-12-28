@@ -2679,9 +2679,9 @@ test('v6+A308: visit_id 연결(+65/review_only)·v4/v6/ETag 증거 표시·previ
   assert.deepEqual(Array.from(built.personas[0].reviewEvidence.v6_synthetic_markers), ['synthetic_link']);
 
   const cardHtml = ctx.trafficPersonaCardHtml(realEvents);
-  assert.match(cardHtml, /ETag:present/);
-  assert.match(cardHtml, /v4정밀/);
-  assert.match(cardHtml, /review_only/);
+  assert.match(cardHtml, /캐시 꼬리표: 확인됨/);
+  assert.match(cardHtml, /초정밀 기기지문/);
+  assert.match(cardHtml, /참고 전용/);
   assert.doesNotMatch(cardHtml, /203\.0\.113\.200|203\.0\.113\.201|203\.0\.113\.202|203\.0\.113\.203|203\.0\.113\.204/);
 
   // 3) missing/unavailable 상태는 0점·빈 배지
@@ -2712,8 +2712,8 @@ test('v6+A308: visit_id 연결(+65/review_only)·v4/v6/ETag 증거 표시·previ
     config: ctx.jevWatchConfig({}),
     isOwner: true,
   });
-  assert.match(repHtml, /ETag:present/);
-  assert.match(repHtml, /review_only/);
+  assert.match(repHtml, /캐시 꼬리표: 확인됨/);
+  assert.match(repHtml, /참고 전용/);
 
   // 5) trafficCalEnsureMonthCounts: detail SELECT 포함 + preview_only/합성 롤아웃 제외
   const monthSelects = [];
@@ -4469,4 +4469,74 @@ test('Sol R4 [4차:B1][4차:B2][4차:B3][4차:B4]: 2000건 초과 제외 페이�
   assert.doesNotMatch(srvSec, /203\.0\.113\.74/);
   assert.match(srvSec, /일치하는 방문이 없습니다/);
   assert.doesNotMatch(ltAfterB4, /203\.0\.113\.74|fp_b4_mix/);
+});
+
+test('신규 P0: 면제부(+1) 3종 한글 경고 딱지·유입 13종 쉬운 한글·7일 고밀도 설정 왕복 검증', () => {
+  const ctx = makeSandbox({ window: {} });
+  const exHtml = ctx.jevWatchExemptionBadgesHtml({
+    exemption_reasons: ['landing_ad', 'foreign_lang_device', 'search_direct_info'],
+  });
+  assert.match(exHtml, /면제부 적용 · 광고랜딩/);
+  assert.match(exHtml, /면제부 적용 · 외국어기기/);
+  assert.match(exHtml, /면제부 적용 · 검색유입/);
+
+  assert.equal(ctx.jevKoSrcWord('nplace'), '네이버 지도');
+  assert.equal(ctx.jevKoSrcWord('direct'), '직접 접속');
+  assert.equal(ctx.jevKoInflowChannel('naver_search'), '네이버 검색');
+  assert.equal(ctx.jevKoInflowChannel('naver_map'), '네이버 지도');
+  assert.equal(ctx.jevKoInflowChannel('naver_blog_cafe'), '네이버 블로그·카페');
+  assert.equal(ctx.jevKoInflowChannel('google_search'), '구글 검색');
+  assert.equal(ctx.jevKoInflowChannel('daum_search'), '다음 검색');
+  assert.equal(ctx.jevKoInflowChannel('bing_search'), '빙 검색');
+  assert.equal(ctx.jevKoInflowChannel('ai_search'), 'AI 추천');
+  assert.equal(ctx.jevKoInflowChannel('paid_google'), '구글 유료광고');
+  assert.equal(ctx.jevKoInflowChannel('paid_naver'), '네이버 유료광고');
+  assert.equal(ctx.jevKoInflowChannel('daangn'), '당근마켓');
+  assert.equal(ctx.jevKoInflowChannel('sns'), 'SNS');
+  assert.equal(ctx.jevKoInflowChannel('tistory_relay'), '티스토리·중계');
+  assert.equal(ctx.jevKoInflowChannel('direct'), '직접 접속');
+
+  assert.match(ctx.trafficChannelBadgeHtml('homepage', 'place'), /네이버 지도/);
+  assert.match(ctx.trafficChannelBadgeHtml('homepage', 'nplace'), /네이버 지도/);
+  assert.equal(ctx.trafficNormalizeSrc('nplace'), 'place');
+  assert.deepEqual({ ...ctx.jevWatchSectionMeta('landing_relay') }, { label: '중계 링크 랜딩', sens: false });
+  assert.match(ctx.jevWatchRuleLabel('7d_3days_high_density'), /하루 2회/);
+
+  const roHtml = ctx.jevWatchReviewOnlyBadgesHtml({
+    channel_srcs: ['nplace', 'direct'],
+    revisit_statuses: [{ status: 'present', recovered_from: 'http_cache_etag' }],
+    fp4_stricts: ['fp4s_' + 'a'.repeat(32)],
+  });
+  assert.match(roHtml, /네이버 지도/);
+  assert.match(roHtml, /직접 접속/);
+  assert.match(roHtml, /초정밀 기기지문/);
+  assert.match(roHtml, /브라우저 캐시/);
+  assert.doesNotMatch(roHtml, /\bnplace\b|\bdirect\b|\bfp4_strict\b|ETag:|review_only/);
+
+  const cfg = ctx.jevWatchConfig({ 'visitor_watch.config': JSON.stringify({ auto_ban: { enabled: true, days_7d_min_visits_per_day: 3, days_7d_require_sensitive: true } }) });
+  assert.equal(cfg.auto_ban.days_7d_min_visits_per_day, 3);
+  assert.equal(cfg.auto_ban.days_7d_require_sensitive, true);
+  const val = ctx.jevWatchValidateConfig(cfg);
+  assert.equal(val.ok, true);
+  assert.equal(val.config.auto_ban.days_7d_min_visits_per_day, 3);
+  assert.equal(val.config.auto_ban.days_7d_require_sensitive, true);
+
+  const repHtml = ctx.jevWatchPanelHtml({
+    report: {
+      generated_at: '2026-12-29T01:00:00+09:00',
+      summary: { total_clusters: 1, candidates: 1, immediate_count: 0, digest_count: 1, dropped_count: 0 },
+      items: [{
+        cluster_id: 'ip:203.0.113.99', action: 'daily_digest', ip: '203.0.113.99', ips: ['203.0.113.99'],
+        cities: ['Asan'], country: 'KR', device_type: 'mobile', isp_type: 'kr_mobile_carrier',
+        first_inflow_channel: 'naver_search', first_ref_host: 'm.search.naver.com', browser_lang: 'ko-KR',
+        exemption_applied: true, exemption_reasons: ['search_direct_info'],
+        exemption_labels_ko: ['면제부 적용 · 검색유입'],
+        visits_30d: 3, section_count: 1, total_dwell_sec: 40,
+      }],
+    },
+    config: cfg,
+    isOwner: true,
+  });
+  assert.match(repHtml, /면제부 적용 · 검색유입/);
+  assert.match(repHtml, /네이버 검색/);
 });
