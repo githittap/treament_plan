@@ -14358,9 +14358,9 @@ const TRAFFIC_USAGE_GUIDE_DATA={
     {title:'러시아어 전환 우회 차단 & VPN 가드',desc:'휴대폰 자체 언어(browser_lang)가 비한국어일 때만 외국어 기기 면제를 허용합니다. 안동·VPN 판정은 현재 접속 IP·시각과 일치할 때만 적용하며, 모바일은 통신사 공용 IP 대신 기기 표식(vid:)만 분리 조치합니다.'},
     {title:'단축키 3진 아웃 & 채증 위험신호',desc:'Ctrl 횟수는 현재 방문 단위로 초기화되고 보조키(Shift/Alt/Control 등)는 제외합니다. 화면확대(Ctrl +/-)·입력창 편집은 기본 경고만 기록하며(설정 플래그 분리), 우클릭 2회+·복사·인쇄도 위험신호로 누적합니다.'},
     {title:'초정밀 지문 · 브라우저 표식 복구 확인',desc:'초정밀 지문(fp4_strict)은 차단 시각 이후 접속·공유 여부를 확인해 기본 검토 대상으로 분리합니다. 동일 방문 내 저장소 재발급과 캐시(ETag) 복구가 함께 확인되면 「브라우저 표식 복구 확인」으로 표시합니다.'},
-    {title:'Jev 정예 3유형 · 7문항 병렬 · LLM 2차 조언(Helium)',desc:'신고·퇴사자 채증형 / 경쟁·대행사 정탐형 / 주기적 반복 감시형 3유형(광고 부정클릭형 제외)과 Noul 5문항(Q4 evidence_vs_pre_purchase_check 구매직전 분리 포함)+Choice 1+Score 1 총 7문항을 1회 병렬 호출하고, 애매·위험 건은 gemini-4-helium(thinkingLevel: medium)으로 시간순 쉬운 한글 요약(원문 IP·단축키 미전송)을 생성합니다.'},
+    {title:'Jev 정예 3유형 · 7문항 병렬 · LLM 2차 조언(Helium)',desc:'신고·퇴사자 채증형 / 경쟁·대행사 정탐형 / 주기적 반복 감시형 3유형(광고 부정클릭형 제외)과 Noul 5문항(Q4 evidence_vs_pre_purchase_check 구매직전 분리 포함)+Choice 1+Score 1 총 7문항을 1회 병렬 호출하고, 애매·위험 건은 gemini-4-helium(thinkingLevel: medium, maxOutputTokens: 4096, finishReason 절단 방지 폴백)으로 시간순 쉬운 한글 요약(원문 IP·단축키 미전송)을 생성합니다.'},
     {title:'신규 의미 표식 5종 · 모바일 기지국 위치 오차 보호',desc:'원시 지문 해시 대신 코드가 검증한 의미 표식 5종(inflow_channel·geo_reliability·exemption_context·revisit_hmac_verified·samsung_noise_filtered)만 Jev에 전달합니다. geo_reliability=low_mobile_cgnat(통신사 모바일)이면 아산 환자가 천안·수원·서울로 잡혀도 지역 감점하지 않습니다.'},
-    {title:'구매 직전 환자 보호 문턱 (Q4 < 0.30)',desc:'의료진·수가 확인 자체는 의심 근거로 쓰지 않고, 채증의도(Q4) 30% 미만이면서 위험신호·규정 페이지·반복 감시 0건이면 「구매직전 보호」로 정상 무시합니다. state 1,500자 초과 시 짧은 체류 구역부터 줄이되 risk_signals·geo_reliability·contact_clicked는 끝까지 보호합니다.'},
+    {title:'구매 직전 환자 보호 문턱 (Q4 < 0.30)',desc:'의료진·수가를 실제 열람한 방문자에 한해 채증의도(Q4) 30% 미만이면서 즉시경보(fits≥0.75 & 심각≥1.8) 아님 + 위험신호·규정 페이지·반복 감시 0건이면 「구매직전 보호」로 정상 무시합니다. state 1,500자 초과 시 짧은 체류 구역부터 줄이되 risk_signals·geo_reliability·contact_clicked는 끝까지 보호합니다.'},
     {title:'면제부(+1) · 원장 전용 열람',desc:'면제부 O 8종(임플란트·교정 랜딩, AI추천, 당근마켓, 네이버 카페, 티스토리, 외국어기기, SNS)은 보호되며, 검색 3종·유료광고 일반·네이버 지도·네이버 블로그·직접 접속은 면제부 X입니다. 단, 안동 접속은 8종 면제부 예외 없음 — 유입 경로와 무관하게 와이파이/유선 IP + 전체 지문(vid·fp2·fp3) 초강력차단(기존 모바일 vid 차단 기기가 새 고정 와이파이로 접속해도 해당 IP 추가 차단 · 통신사 모바일망은 다중 지문 원자 RPC로 vid+비공유 fp2·fp3 차단하며 미배포 404 시 안전 중단[Fail-Closed · 구 RPC 폴백 없음] · 자동 호출 시 기존 감시/메모 비보호 라벨도 차단 승격). 이 사용법 모달은 원장 전용입니다.'},
     {title:'검색어 보이는 경로 vs 숨겨지는 경로',desc:'PC 네이버 지도(searchText)와 일부 네이버 광고(n_query·utm_term)만 실제 검색어가 주소에 남습니다. 네이버·구글·다음 일반 검색은 포털 정책상 검색어를 넘겨주지 않아 도메인만 보입니다. 일반 검색어(🟢)는 정상 환자 보호 단서, 병원명 직접 검색어(🔎)는 참고 단서로 구분 표시합니다.'}
   ],
@@ -14420,7 +14420,7 @@ const TRAFFIC_USAGE_GUIDE_DATA={
     {raw:'nplace',ko:'네이버 지도(플레이스) 유입',note:'면제부 제외(기존 방식)'},
     {raw:'naver_cafe / naver_blog',ko:'네이버 카페 / 네이버 블로그 유입',note:'카페만 면제부 O · 블로그 X'},
     {raw:'landing_implant / landing_ortho',ko:'임플란트·교정 광고 전용 첫 페이지',note:'최초 진입 면제부 O'},
-    {raw:'heroSection',ko:'홈페이지 맨 위 첫 화면(대표 배너 구역)',note:'일반 열람 구역'},
+    {raw:'heroSection',ko:'랜딩 페이지 내부 화면 블록 이름',note:'옛 기록에 구역으로 잘못 찍힌 것(수리 완료)'},
     {raw:'fp4_strict',ko:'정밀 기기 도장(저장공간 비율 변동 제거본)',note:'재접속 보조 확인(자동 재차단 OFF)'},
     {raw:'edge.h_edge',ko:'접속 서버 특성 도장(지연시간·노드 제외 안정본)',note:'보조 신호'},
     {raw:'v4_lie_flags',ko:'브라우저 정보 위조 의심 표식(삼성 브라우저 오탐 제외)',note:'보조 의심 신호'},
@@ -14433,7 +14433,7 @@ const TRAFFIC_USAGE_GUIDE_DATA={
     {raw:'inflow_channel',ko:'14종 표준 유입 채널(카페/블로그 분리)',note:'Jev 신규 의미 표식 ①'},
     {raw:'geo_reliability',ko:'IP 위치 신뢰도 등급(유선/모바일기지국/릴레이/VPN·DC)',note:'Jev 신규 의미 표식 ② · 모바일 비감점'},
     {raw:'exemption_context',ko:'면제부 8종 해당 여부 참고 맥락',note:'Jev 신규 의미 표식 ③'},
-    {raw:'revisit_hmac_verified',ko:'무상태 서명 ETag 재방문 검증 여부(+v6_vid_store 복구)',note:'Jev 신규 의미 표식 ④'},
+    {raw:'revisit_hmac_verified',ko:'무상태 서명 ETag 재방문 검증 여부(vid_store_restored 별도 분리)',note:'Jev 신규 의미 표식 ④'},
     {raw:'samsung_noise_filtered',ko:'삼성 인터넷 노이즈 오탐 필터링 여부',note:'Jev 신규 의미 표식 ⑤'}
   ],
   changelog:[
@@ -14516,7 +14516,7 @@ function openTrafficUsageGuideModal(){
     mask.id='trafficUsageGuideMask';
     mask.style.cssText='display:flex;align-items:center;justify-content:center;z-index:9510';
     mask.onclick=e=>{if(e&&e.target===mask)closeTrafficUsageGuideModal();};
-    const tabs=[['all','전체'],['overview','원칙'],['inflow_o','면제부 O(8)'],['inflow_x','면제부 X(8)'],['principles','원리 3분'],['fp','지문 19종'],['buttons','버튼'],['glossary','용어 매칭'],['changelog','이력']];
+    const tabs=[['all','전체'],['overview','원칙'],['inflow_o','면제부 O(8)'],['inflow_x','면제부 X(8)'],['principles','원리 3분'],['fp','지문 19종'],['buttons','버튼'],['changelog','이력'],['glossary','용어 매칭']];
     mask.innerHTML=`<div class="modal wide" style="max-width:1040px;max-height:88vh;display:flex;flex-direction:column;gap:10px" role="dialog" aria-modal="true" aria-label="방문자관제 사용법">
       <h3 style="margin:0"><span>📖 방문자관제 사용법 <span class="sub">(원장 전용 · 누적 정본)</span></span><button type="button" class="x" onclick="closeTrafficUsageGuideModal()" aria-label="닫기">✕</button></h3>
       <div class="rowflex" style="gap:6px;align-items:center;flex-wrap:wrap">

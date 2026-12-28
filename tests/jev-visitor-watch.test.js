@@ -5424,9 +5424,14 @@ test('Jev A안 개편 & Gemini 4 Helium(medium): 채증의도/구매직전보호
   assert.match(JSON.stringify(ug.principles), /7문항/);
   assert.match(JSON.stringify(ug.changelog), /gemini-4-helium/);
   assert.match(ctx.trafficUsageGuideBodyHtml('glossary', 'nplace'), /네이버 지도\(플레이스\) 유입/);
+  assert.match(ctx.trafficUsageGuideBodyHtml('glossary', 'heroSection'), /랜딩 페이지 내부 화면 블록 이름/);
+  assert.match(ctx.trafficUsageGuideBodyHtml('glossary', 'revisit_hmac_verified'), /별도 분리/);
   assert.match(ctx.trafficUsageGuideBodyHtml('glossary', 'geo_reliability'), /IP 위치 신뢰도 등급/);
   assert.match(ctx.trafficUsageGuideBodyHtml('glossary', 'evidence_vs_pre_purchase_check'), /Q4 구매 직전/);
   assert.match(ctx.trafficUsageGuideBodyHtml('glossary', 'samsung_noise_filtered'), /삼성 인터넷 노이즈/);
+  assert.match(JSON.stringify(ug.principles), /maxOutputTokens: 4096/);
+  assert.match(JSON.stringify(ug.principles), /실제 열람한 방문자에 한해/);
+  assert.ok(html.indexOf("['changelog','이력']") < html.indexOf("['glossary','용어 매칭']"));
   assert.equal(ug.inflow_channels.filter(x => x.exempt).length, 8);
   assert.equal(ug.inflow_channels.filter(x => !x.exempt).length, 8);
   assert.equal(ug.fingerprint_catalog.length, 19);
