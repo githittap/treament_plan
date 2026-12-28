@@ -9203,6 +9203,11 @@ async function renderTraffic(m){
     const hSt=(canExpand&&typeof banHistoryState==='function')?banHistoryState():null;
     const isOpen=Boolean(hSt&&hSt.openMap[cleanIp]);
     const locSub=snap&&(snap.cities&&snap.cities.length||snap.country||snap.device_type)?`<div class="sub" style="margin-top:2px;font-family:inherit">${esc(jevKoLoc(snap.cities,snap.country))}${snap.device_type?` · ${esc(jevKoDevice(snap.device_type))}`:''}${snap.traffic_source?` · ${esc(jevKoChannel(snap.traffic_source))}`:''}${snap.visits_30d?` · 30일 ${Number(snap.visits_30d)}회`:''}</div>`:'';
+    const banSrcTxt=(snap&&typeof jevWatchSourceLabel==='function')?jevWatchSourceLabel(snap.source,snap):'';
+    const banReasonTxt=(snap&&typeof jevWatchPrimaryReasonText==='function')?jevWatchPrimaryReasonText(snap):'';
+    const banWarnBadges=(snap&&typeof jevWatchWarningBadgesHtml==='function')?jevWatchWarningBadgesHtml(snap):'';
+    const banProbsHtml=(snap&&typeof jevWatch6ProbsHtml==='function')?jevWatch6ProbsHtml(snap):'';
+    const banDetailsHtml=snap?`<details style="margin-top:3px"><summary class="sub" style="cursor:pointer;color:#9fe6e9">세부 근거 보기</summary><div style="margin-top:3px;font-size:11.5px;line-height:1.5">${banSrcTxt?`<div>출처: <b>${esc(banSrcTxt)}</b></div>`:''}${banProbsHtml?`<div class="chips" style="margin-top:2px;gap:3px">${banProbsHtml}</div>`:''}${snap.llm_advice?`<div class="sub" style="margin-top:3px;color:#d6e4ff">🧠 ${esc(snap.llm_advice)}</div>`:''}</div></details>`:'';
     const strongBadge=isStrongBanned?` <span class="b no" style="font-size:10px;font-family:inherit">🔥 강력차단</span>`:'';
     const warnBadge=isWarn?` <span class="b wait" style="font-size:10px;font-family:inherit">⚠️ 동네환자 가능${warnPct!==null?` ${warnPct}%`:''}</span>`:'';
     const histBtn=canExpand?`<button type="button" class="mini" data-ban-toggle-ip="${esc(cleanIp)}" onclick="toggleBannedIpHistory('${jevJsArg(cleanIp)}',event)">${isOpen?'▴ 이력 닫기':'▾ 이력 보기'}</button>`:'';
@@ -9235,8 +9240,8 @@ async function renderTraffic(m){
         :(isFp3?'🧬 정밀지문v3 · 비공유 지문 차단 적용중(광고제외 미포함)'
           :(isFp?'옛 기기 기록 · 현재 차단 미적용 — 해제로 정리':'IP 주소')));
     const mainRow=`<tr class="${rowCls}"${canExpand?` data-ban-row-ip="${esc(cleanIp)}" onclick="toggleBannedIpHistory('${jevJsArg(cleanIp)}',event)"`:''}>
-      <td style="font-family:monospace;font-size:12.5px"><b class="jw-ip">${esc(disp)}</b> <span class="sub">(${typeNote})</span>${strongBadge}${warnBadge}${locSub}</td>
-      <td>${esc(b.memo||'영구 차단')}${(isOwner&&!lockB)?` <button type="button" class="mini" style="padding:1px 5px;font-size:11px;margin-left:4px" title="사유 메모 수정" onclick="event.stopPropagation();trafficMemoBtn(this)"${dattr('lbl-key',b.key)}${dattr('lbl-val','banned')}${dattr('lbl-memo',b.memo||'')}>✏️</button>`:''}</td>
+      <td style="font-family:monospace;font-size:12.5px"><b class="jw-ip">${esc(disp)}</b> <span class="sub">(${typeNote})</span>${strongBadge}${warnBadge}${locSub}${banWarnBadges?`<div class="chips" style="margin-top:3px;gap:3px;font-family:inherit">${banWarnBadges}</div>`:''}</td>
+      <td>${banReasonTxt?`<div style="font-weight:600;color:#ffd666;margin-bottom:2px">${esc(banReasonTxt)}</div>`:''}${esc(b.memo||'영구 차단')}${(isOwner&&!lockB)?` <button type="button" class="mini" style="padding:1px 5px;font-size:11px;margin-left:4px" title="사유 메모 수정" onclick="event.stopPropagation();trafficMemoBtn(this)"${dattr('lbl-key',b.key)}${dattr('lbl-val','banned')}${dattr('lbl-memo',b.memo||'')}>✏️</button>`:''}${banDetailsHtml}</td>
       <td style="white-space:nowrap">${fmtTime(b.updated_at)}</td>
       <td style="white-space:nowrap">${actHtml}</td>
     </tr>`;
@@ -10285,32 +10290,144 @@ const JEV_TRIGGER_META_MAP={
   doctor_profile_focus:{label:'의료진 이력 집중',badgeText:'🩺 의료진 이력 집중',desc:'의료진 약력과 이력을 집중해서 확인함'},
   copy_print_attempt:{label:'복사·인쇄 시도',badgeText:'📋 복사·인쇄 시도',desc:'복사·인쇄 등 내용 저장 시도가 감지됨'},
   high_action_density:{label:'행동 밀도 높음',badgeText:'⚡ 행동 밀도 높음',desc:'짧은 시간 동안 클릭·이동 행동 밀도가 높음'},
-  feature_probe:{label:'기능 탐색',badgeText:'🔍 기능 탐색',desc:'여러 사이트 기능을 눌러 탐색함'}
+  feature_probe:{label:'기능 탐색',badgeText:'🔍 기능 탐색',desc:'여러 사이트 기능을 눌러 탐색함'},
+  ctrl_shortcut_warn:{label:'단축키 경고(Ctrl)',badgeText:'⚠️ Ctrl 단축키 경고',desc:'화면 확대 포함 Ctrl+다른 키 조합 1~2회 입력이 감지됨'},
+  ctrl_3strike:{label:'단축키 3진 아웃',badgeText:'🚨 Ctrl 3진 아웃',desc:'화면 확대 포함 Ctrl+다른 키 조합 3회 이상 입력으로 즉시 차단됨'},
+  capture_risk_signal:{label:'채증 위험신호',badgeText:'⚠️ 채증 위험신호',desc:'우클릭 2회 이상·복사·인쇄 등 채증 위험 신호가 누적됨'},
+  kr_vpn_detected:{label:'한국어 VPN 감지',badgeText:'🚨 한국어 VPN',desc:'외국어 기기·iCloud 비공개 릴레이가 아닌 한국어 방문자의 VPN 접속이 감지됨'},
+  andong_unconditional:{label:'안동 무조건 차단',badgeText:'🚨 안동 차단',desc:'안동 지역은 5G·LTE 모바일·와이파이 무관 무조건 차단됨'},
+  fp4_strict_banned_match:{label:'초정밀 지문 차단기기 일치',badgeText:'🚨 초정밀 지문 일치',desc:'4세대 초정밀 기기지문(fp4_strict)이 기존 차단 기기와 일치함'},
+  cookie_recovery_detected:{label:'쿠키삭제 후 복구 감지',badgeText:'⚠️ 쿠키삭제 복구',desc:'쿠키 삭제 후 v6 저장소 또는 브라우저 캐시(ETag)로 복구됨'}
 };
 function jevWatchTriggerMeta(code){
   const k=String(code||'').trim();
   if(k&&Object.prototype.hasOwnProperty.call(JEV_TRIGGER_META_MAP,k))return JEV_TRIGGER_META_MAP[k];
   return {label:'신호 기록',badgeText:'🔎 신호 기록',desc:k?'추가 탐지 신호가 기록됨':'탐지 신호가 기록됨'};
 }
-function jevWatchSourceLabel(src){
-  const k=String(src||'').trim();
-  return ({
+function jevWatchSourceLabel(src,row){
+  const k=String(src==null?'':src).trim();
+  const map={
     manual_owner:'원장 직접 차단',
+    manual_owner_strong:'원장 강력차단 (IP)',
+    manual_owner_strong_vid:'원장 강력차단 (브라우저)',
+    manual_owner_strong_fp2:'원장 강력차단 (정밀지문 v2)',
+    manual_owner_strong_fp3:'원장 강력차단 (정밀지문 v3)',
+    manual_owner_companion_vid:'원장 차단 동반 브라우저',
     auto_ban:'자동 차단(반복 방문 규칙)',
     auto_reentry_ban:'재접속 자동 차단(유선 IP)',
     auto_reentry_vid_ban:'재접속 자동 차단(모바일 브라우저)',
-    manual_owner_companion_vid:'원장 차단 동반 브라우저'
-  })[k]||'차단 출처 미확인';
+    andong_jev_plan_a:'안동 즉시 차단 (A안)',
+    andong_unconditional:'자동 차단 (안동 무조건)',
+    kr_vpn_instant:'자동 차단 (한국어 VPN 즉시)',
+    ctrl_3strike:'자동 차단 (Ctrl 3진 아웃)',
+    fp4_strict_reban:'자동 재차단 (초정밀 지문 일치)',
+    cookie_recovery_reban:'자동 재차단 (쿠키삭제 복구)'
+  };
+  if(k&&Object.prototype.hasOwnProperty.call(map,k))return map[k];
+  if((!k||k==='null'||k==='undefined')&&row&&typeof row==='object'){
+    const memo=String(row.memo||'').trim();
+    const rule=String(row.matched_rule||'').trim();
+    if(memo||rule){
+      if(/자동\s*BAN|자동\s*차단/i.test(memo)||/7d_3days|30d_5v_3s/i.test(rule))return '자동 차단 (메모 기준)';
+      if(/VPN/i.test(memo)||/kr_vpn/i.test(rule))return '자동 차단 (VPN · 메모 기준)';
+      if(/안동|andong/i.test(memo)||/andong/i.test(rule))return '안동 차단 (메모 기준)';
+      if(/강력\s*차단|격상/.test(memo))return '원장 강력차단 (메모 기준)';
+      if(/원장|직접|수동|날짜조회|핵심\d+건|지시\s*영구\s*차단/.test(memo))return '원장 직접 차단 (메모 기준)';
+      return '원장 직접 차단 (이전 기록)';
+    }
+  }
+  return '차단 출처 미확인';
+}
+function jevWatchIsWarningItem(it){
+  if(!it||typeof it!=='object')return false;
+  if(it.warning_risk===true)return true;
+  if(Array.isArray(it.warning_badges)&&it.warning_badges.length>0)return true;
+  if(it.mobile_region_ref_label)return true;
+  if(Number(it.ctrl_count||0)>=1||Number(it.rclick_count||0)>=2||Number(it.copy_count||0)>=1||Number(it.print_count||0)>=1)return true;
+  if(it.kr_vpn_detected===true||it.fp4_strict_banned_match===true||it.cookie_recovery_detected===true)return true;
+  return false;
+}
+function jevWatchPrimaryReasonText(it){
+  if(!it||typeof it!=='object')return '';
+  const direct=String(it.primary_reason||'').trim();
+  if(direct)return direct;
+  if(Array.isArray(it.warning_badges)&&it.warning_badges.length)return String(it.warning_badges[0]||'').trim();
+  if(Array.isArray(it.triggers)&&it.triggers.length)return jevWatchTriggerMeta(it.triggers[0]).badgeText;
+  if(it.source)return jevWatchSourceLabel(it.source,it);
+  if(it.suspect_type&&it.suspect_type!=='code_only'&&it.suspect_type!=='low_confidence_below_0.70')return jevWatchSuspectLabel(it.suspect_type);
+  return '';
+}
+function jevWatchWarningBadgesHtml(it){
+  if(!it||typeof it!=='object')return '';
+  const list=[];
+  const seen=new Set();
+  const pushBadge=(txt,cls)=>{
+    const s=String(txt||'').trim();
+    if(!s||seen.has(s))return;
+    seen.add(s);
+    list.push(`<span class="${cls}" style="font-size:10.5px">${esc(s)}</span>`);
+  };
+  (Array.isArray(it.warning_badges)?it.warning_badges:[]).forEach(b=>{
+    const s=String(b||'').trim();
+    if(!s)return;
+    const cls=/^🚨/.test(s)?'b no':(/^🍏/.test(s)?'b ok':(/^📍/.test(s)?'b mid':'b wait'));
+    pushBadge(s,cls);
+  });
+  if(it.mobile_region_ref_label)pushBadge(it.mobile_region_ref_label,'b mid');
+  if(!Array.isArray(it.warning_badges)||!it.warning_badges.length){
+    if(it.kr_vpn_detected)pushBadge('🚨 한국어 VPN 접속 감지','b no');
+    if(it.fp4_strict_banned_match)pushBadge('🚨 초정밀 지문 차단기기 일치','b no');
+    if(it.cookie_recovery_detected)pushBadge('⚠️ 쿠키삭제 후 복구 감지','b wait');
+    const cn=Number(it.ctrl_count||0);
+    if(cn>=3)pushBadge(`🚨 단축키 3진 아웃 (Ctrl ${cn}회)`,'b no');
+    else if(cn>=1)pushBadge(`⚠️ 단축키 경고 (Ctrl ${cn}회)`,'b wait');
+    if(Number(it.rclick_count||0)>=2)pushBadge(`⚠️ 우클릭 ${Number(it.rclick_count)}회`,'b wait');
+    if(Number(it.copy_count||0)>=1)pushBadge(`📋 복사 ${Number(it.copy_count)}회`,'b wait');
+    if(Number(it.print_count||0)>=1)pushBadge(`🖨️ 인쇄 ${Number(it.print_count)}회`,'b wait');
+  }
+  return list.join(' ');
+}
+function jevWatch6ProbsHtml(it){
+  if(!it||typeof it!=='object')return '';
+  const pct=v=>(v!=null&&v!==''&&Number.isFinite(Number(v)))?Math.round(Number(v)*100):null;
+  const chips=[];
+  const pf=pct(it.fits);
+  if(pf!==null)chips.push(`<span class="b ${pf>=75?'no':(pf>=60?'wait':'mid')}" style="font-size:10px">종합의심 ${pf}%</span>`);
+  const ph=pct(it.hunter_prob);
+  if(ph!==null)chips.push(`<span class="b ${ph>=70?'no':'mid'}" style="font-size:10px">신고채증 ${ph}%</span>`);
+  const pd=pct(it.deep_recon_prob);
+  if(pd!==null)chips.push(`<span class="b ${pd>=70?'wait':'mid'}" style="font-size:10px">넓은정탐 ${pd}%</span>`);
+  const pl=pct(it.local_patient_prob);
+  if(pl!==null)chips.push(`<span class="b ${pl>=60?'ok':'mid'}" style="font-size:10px">동네환자 ${pl}%</span>`);
+  const probs=(it.suspect_type_probs&&typeof it.suspect_type_probs==='object')?it.suspect_type_probs:null;
+  if(probs){
+    const pr=pct(probs.hostile_reporter_or_ex_staff);
+    const pc=pct(probs.organic_competitor_spy);
+    const pm=pct(probs.periodic_monitor);
+    if(pr!==null)chips.push(`<span class="b mid" style="font-size:10px">신고형 ${pr}%</span>`);
+    if(pc!==null)chips.push(`<span class="b mid" style="font-size:10px">경쟁형 ${pc}%</span>`);
+    if(pm!==null)chips.push(`<span class="b mid" style="font-size:10px">주기형 ${pm}%</span>`);
+  }
+  if(it.intensity!=null&&it.intensity!==''&&Number.isFinite(Number(it.intensity))){
+    chips.push(`<span class="b ${Number(it.intensity)>=1.8?'no':'mid'}" style="font-size:10px">심각도 ${Number(it.intensity).toFixed(2)}/3</span>`);
+  }
+  return chips.join(' ');
 }
 function jevWatchRuleLabel(rule){
   const k=String(rule||'').trim();
   return ({
     '30d_5v_3s':'30일 5회 이상 + 3구역 이상',
     '7d_3days':'7일 중 서로 다른 3일 이상 방문',
-    '7d_3days_high_density':'7일 중 하루 2회 이상 방문한 날 3일+ 및 민감구역',
-    both:'30일 5회+·3구역+ 및 7일 3일+ 동시 해당',
+    '7d_3days_high_density':'7일 중 하루 2회 이상 방문한 날 3일+ (면제부 8종 제외)',
+    both:'30일 5회+·3구역+ 및 7일 하루2회+×3일+ 동시 해당',
     reentry_2track_wired_ip:'원장 차단 후 유선 IP 재접속 규칙',
-    reentry_2track_mobile_vid:'원장 차단 후 모바일 브라우저 재접속 규칙'
+    reentry_2track_mobile_vid:'원장 차단 후 모바일 브라우저 재접속 규칙',
+    kr_vpn_instant:'한국어 VPN 1회 즉시 차단(외국어·iCloud 예외)',
+    andong_unconditional:'안동 지역 무조건 차단(모바일·와이파이 무관)',
+    andong_jev_plan_a:'안동 즉시 차단(A안)',
+    ctrl_3strike:'Ctrl + 다른 키 3진 아웃 즉시 차단',
+    fp4_strict_reban:'유선 PC 초정밀 지문 차단기기 일치 재차단',
+    cookie_recovery_reban:'유선 PC 쿠키삭제 후 복구+재접속 재차단'
   })[k]||(k?'규칙 기록':'');
 }
 function jevWatchBanTrackLabel(track){
@@ -10407,7 +10524,7 @@ function banHistoryDrawerHtml({ip,snapshot,visits,loading,error,isOwner}={}){
   if(!warnHtml)actionBtns.push(`<button type="button" class="mini stamp" onclick="returnBannedVisitor('${jevJsArg(cleanIp)}')">↩️ 복구(자동차단 제외)</button>`);
   actionBtns.push(`<button type="button" class="mini" onclick="loadBannedIpHistory('${jevJsArg(cleanIp)}',true)">🔄 이력 새로고침</button>`);
   const sortedDates7=s&&Array.isArray(s.visit_dates_7d)?s.visit_dates_7d.slice().sort():[];
-  const srcMetaLine=s&&(s.source||s.matched_rule)?`<div class="sub" style="margin-top:2px">차단 구분: ${esc(jevWatchSourceLabel(s.source))}${s.matched_rule?` · <span title="원본 규칙: ${esc(s.matched_rule)}">${esc(jevWatchRuleLabel(s.matched_rule))}</span>`:''}</div>`:'';
+  const srcMetaLine=s&&(s.source||s.matched_rule||s.memo)?`<div class="sub" style="margin-top:2px">차단 구분: ${esc(jevWatchSourceLabel(s.source,s))}${s.matched_rule?` · <span title="원본 규칙: ${esc(s.matched_rule)}">${esc(jevWatchRuleLabel(s.matched_rule))}</span>`:''}</div>`:'';
   const summaryCard=s?`<div class="ban-hist-card">
     <div style="font-weight:700;margin-bottom:4px">📌 차단 당시 요약</div>
     <div class="sub">${esc(jevKoLoc(s.cities,s.country))}${s.device_type?` · ${esc(jevKoDevice(s.device_type))}`:''}${jevKoIsp(s.isp_type)?` · ${esc(jevKoIsp(s.isp_type))}`:''}${s.traffic_source?` · ${esc(jevKoChannel(s.traffic_source))}`:''}</div>
@@ -10522,7 +10639,7 @@ const JEV_WATCH_DEFAULT_CONFIG={
   version:1,
   target_regions:JEV_WATCH_DEFAULT_REGIONS,
   thresholds:{fits_high:0.70,fits_low:0.30,intensity_high:2.0,periodic_monthly_visits:4,deep_recon_sections:3,out_desktop_min_visits:2,out_desktop_min_sections:2,out_desktop_min_dwell_sec:20,lookback_days:90,recent_days:30},
-  auto_ban:{enabled:false,reentry_2track_enabled:true,visits_30d_min:5,sections_30d_min:3,days_7d_min:3,days_7d_min_visits_per_day:2,days_7d_require_sensitive:true,max_per_run:15},
+  auto_ban:{enabled:false,reentry_2track_enabled:true,visits_30d_min:5,sections_30d_min:3,days_7d_min:3,days_7d_min_visits_per_day:2,days_7d_require_sensitive:false,max_per_run:15},
   messages:{immediate_title:'🚨 [방문자 감시관] 신고수집·퇴사자·경쟁 정탐 의심 감지',digest_title:'📋 [방문자 감시관] 21:00 일일 요약',hub_url:'https://jung-plant.com/hr.html#traffic',footer_guide:'자동 차단 없음 — 관제 화면에서 원장 확인 후 1클릭 처리'}
 };
 function jevJsArg(v){
@@ -10603,7 +10720,7 @@ function jevWatchValidateConfig(cfg){
       version:1,
       target_regions:normRegions,
       thresholds:{...t,fits_high:Number(fitsHigh.toFixed(2)),fits_low:Number(fitsLow.toFixed(2)),intensity_high:Number(intHigh.toFixed(2)),intensity_low:Number((t.intensity_low!=null?Number(t.intensity_low):1.0).toFixed(2))},
-      auto_ban:(cfg&&cfg.auto_ban&&typeof cfg.auto_ban==='object')?{...cfg.auto_ban,enabled:Boolean(cfg.auto_ban.enabled),reentry_2track_enabled:cfg.auto_ban.reentry_2track_enabled!==false,visits_30d_min:Math.max(2,Number(cfg.auto_ban.visits_30d_min)||5),sections_30d_min:Math.max(1,Number(cfg.auto_ban.sections_30d_min)||3),days_7d_min:Math.max(2,Number(cfg.auto_ban.days_7d_min)||3),days_7d_min_visits_per_day:Math.max(1,Number(cfg.auto_ban.days_7d_min_visits_per_day)||2),days_7d_require_sensitive:cfg.auto_ban.days_7d_require_sensitive!==false,max_per_run:Math.max(1,Number(cfg.auto_ban.max_per_run)||15)}:{enabled:false,reentry_2track_enabled:true,visits_30d_min:5,sections_30d_min:3,days_7d_min:3,days_7d_min_visits_per_day:2,days_7d_require_sensitive:true,max_per_run:15},
+      auto_ban:(cfg&&cfg.auto_ban&&typeof cfg.auto_ban==='object')?{...cfg.auto_ban,enabled:Boolean(cfg.auto_ban.enabled),reentry_2track_enabled:cfg.auto_ban.reentry_2track_enabled!==false,visits_30d_min:Math.max(2,Number(cfg.auto_ban.visits_30d_min)||5),sections_30d_min:Math.max(1,Number(cfg.auto_ban.sections_30d_min)||3),days_7d_min:Math.max(2,Number(cfg.auto_ban.days_7d_min)||3),days_7d_min_visits_per_day:Math.max(1,Number(cfg.auto_ban.days_7d_min_visits_per_day)||2),days_7d_require_sensitive:cfg.auto_ban.days_7d_require_sensitive===true,max_per_run:Math.max(1,Number(cfg.auto_ban.max_per_run)||15)}:{enabled:false,reentry_2track_enabled:true,visits_30d_min:5,sections_30d_min:3,days_7d_min:3,days_7d_min_visits_per_day:2,days_7d_require_sensitive:false,max_per_run:15},
       messages:msgs
     }
   };
@@ -10629,13 +10746,13 @@ function jevWatchSuspectLabel(t){
   if(!s||s==='-')return '유형 미지정';
   if(s==='(not_used_below_0.70)'||s==='low_confidence_below_0.70')return '낮은 의심(0.70 미만)';
   return ({
-    hostile_reporter_or_ex_staff:'신고·퇴사자 의심',
-    doctor_price_scrutinizer:'의료진 이력·수가 집중',
-    organic_competitor_spy:'경쟁사 정탐',
-    competitor_recon:'경쟁사 정탐',
-    periodic_monitor:'반복 감시',
-    repeat_monitor:'반복 감시',
-    ad_click_fraud:'광고 부정클릭',
+    hostile_reporter_or_ex_staff:'신고·퇴사자 채증형',
+    organic_competitor_spy:'경쟁·대행사 정탐형',
+    competitor_recon:'경쟁·대행사 정탐형',
+    periodic_monitor:'주기적 반복 감시형',
+    repeat_monitor:'주기적 반복 감시형',
+    doctor_price_scrutinizer:'(구) 의료진·수가 집중',
+    ad_click_fraud:'(구) 광고 부정클릭',
     code_only:'코드 규칙 경보'
   })[s]||s;
 }
@@ -11546,7 +11663,7 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
         sourceLabel:'차단·스냅샷',
         ip:p.ip,
         clueText:p.matched_by.map(jevWatchClueKo).join(', ')||'차단 기록',
-        summary:`${jevWatchSourceLabel(p.source)}${p.memo?' — '+p.memo:''}`
+        summary:`${jevWatchSourceLabel(p.source,p)}${p.memo?' — '+p.memo:''}`
       });
     }
     if(!p.prior_first_seen&&!p.banned_at){
@@ -11556,7 +11673,7 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
         sourceLabel:'연결 차단 기록',
         ip:p.ip,
         clueText:p.matched_by.map(jevWatchClueKo).join(', ')||'차단 기록',
-        summary:`${jevWatchSourceLabel(p.source)}${p.memo?' — '+p.memo:''} (시각 미기록)`
+        summary:`${jevWatchSourceLabel(p.source,p)}${p.memo?' — '+p.memo:''} (시각 미기록)`
       });
     }
   });
@@ -11577,7 +11694,7 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
       sourceLabel:'BAN 기록부',
       ip:x.ip||x.observed_ip||x.reentry_source_ip||'-',
       clueText:kl.startsWith('vid:')?'브라우저 차단':(kl.startsWith('fp2:')?'지문v2 차단':(kl.startsWith('fp3:')?'지문v3 차단':'IP 차단')),
-      summary:`${jevWatchSourceLabel(x.source)}${x.memo?' · '+x.memo:''}`
+      summary:`${jevWatchSourceLabel(x.source,x)}${x.memo?' · '+x.memo:''}`
     });
   });
   if(labelMap&&typeof labelMap.entries==='function'){
@@ -11660,7 +11777,7 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
   const step2={
     at:primary?primary.banned_at:'',
     ip:primary?primary.ip:'',
-    sourceLabel:primary?jevWatchSourceLabel(primary.source):'차단 출처 미확인',
+    sourceLabel:primary?jevWatchSourceLabel(primary.source,primary):'차단 출처 미확인',
     ruleLabel:primary&&primary.matched_rule?jevWatchRuleLabel(primary.matched_rule):'',
     rawRule:primary?primary.matched_rule:'',
     memo:primary?primary.memo:'',
@@ -11844,14 +11961,22 @@ function jevWatchDetailHtml({item,mkFeed,isOwner,labelMap,rowKey,settings,priorE
   const headReentrySub=typeof trafficReentryMemoSubHtml==='function'?trafficReentryMemoSubHtml(item,labelMap):'';
   const isReentry=typeof trafficCalIsReentryItem==='function'&&trafficCalIsReentryItem(item);
   const reentryHtml=isReentry?jevWatchReentryTimelineHtml(jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed:st,priorEventsCache})):'';
+  const headPrimary=jevWatchPrimaryReasonText(item);
+  const headWarnBadges=jevWatchWarningBadgesHtml(item);
+  const headProbsHtml=jevWatch6ProbsHtml(item);
+  const headAdviceHtml=item.llm_advice?`<div class="ban-hist-card" style="margin-top:6px;border-color:rgba(111,178,255,.35)"><div style="font-weight:700;font-size:12px;margin-bottom:3px">🧠 시간순 쉬운 한글 요약${item.llm_advice_source?` <span class="sub">(${esc(item.llm_advice_source)})</span>`:''}</div><div style="font-size:12.5px;line-height:1.55">${esc(item.llm_advice)}</div></div>`:'';
   const headHtml=`<div class="jw-detail-head">
     <div class="jw-detail-title-row">
       <div class="jw-detail-title-main">
         <div style="font-size:14px"><b class="jw-ip">${esc(ip||item.cluster_id||'-')}</b>${extraIps} ${lblBadge} ${trafficReentryBadgeHtml(item,labelMap)} ${jevWatchExemptionBadgesHtml(item)}</div>
+        ${headPrimary?`<div style="margin-top:4px;font-weight:700;color:#ffd666;font-size:12.5px">${esc(headPrimary)}</div>`:''}
+        ${headWarnBadges?`<div class="chips" style="margin-top:4px;gap:3px">${headWarnBadges}</div>`:''}
+        ${headProbsHtml?`<div class="chips" style="margin-top:4px;gap:3px">${headProbsHtml}</div>`:''}
         ${lblMemo?`<div class="sub" style="color:#ffd666;margin-top:2px">📝 ${esc(lblMemo)}</div>`:''}
       </div>
       <div class="jw-detail-actions">${headBtns.join('')}</div>
     </div>
+    ${headAdviceHtml}
     ${headReentrySub}
     ${headClicksHtml}
     <div class="sub">${esc(jevKoLoc(item.cities,item.country))} · ${esc(jevKoDevice(item.device_type))}${jevKoIsp(item.isp_type)?` · ${esc(jevKoIsp(item.isp_type))}`:''}${item.first_inflow_channel?` · <span class="jw-ch-tag jw-ch-org">${esc(jevKoInflowChannel(item.first_inflow_channel))}${item.first_ref_host?` (${esc(item.first_ref_host)})`:''}</span>`:(item.traffic_source?` · <span class="jw-ch-tag ${jevKoChannelCls(item.traffic_source)}" title="${esc(jevKoChannelTip(item.traffic_source))}">${esc(jevKoChannel(item.traffic_source))}</span>`:'')}${item.browser_lang?` · 기기 언어 ${esc(item.browser_lang.toLowerCase().startsWith('ko')?'한국어':'외국어('+item.browser_lang+')')}`:''} · 30일 ${Number(item.visits_30d||0)}회 · ${esc(jevWatchFmtDwell(item.total_dwell_sec||0))}</div>
@@ -12224,16 +12349,22 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
       :liveLbl==='memo'?'<span class="b mid">📝 메모</span>'
       :liveLbl==='watch'?'<span class="b">👁️ 주시</span>':'';
     const actBadge=it.action==='immediate_alert'?'<span class="b no">🚨 즉시</span>'
+      :it.action==='warning_only'?'<span class="b wait">⚠️ 경고</span>'
       :it.action==='fallback_code_only'?'<span class="b mid">⚙️ 코드거름</span>'
       :'<span class="b wait">📋 요약</span>';
-    const typeBadge=it.suspect_type==='hostile_reporter_or_ex_staff'?'<span class="b no">🎯 신고·퇴사자</span>':'';
+    const typeBadge=it.suspect_type==='hostile_reporter_or_ex_staff'?'<span class="b no">🎯 신고·퇴사자</span>'
+      :it.suspect_type==='organic_competitor_spy'?'<span class="b wait">🕵️ 경쟁·정탐</span>'
+      :it.suspect_type==='periodic_monitor'?'<span class="b mid">📅 주기 감시</span>':'';
     const trigs=Array.isArray(it.triggers)?it.triggers:[];
     const mk=(it.mkstat&&typeof it.mkstat==='object')?it.mkstat:null;
     const mkCapture=!!(mk&&(Number(mk.copy_count||0)>0||Number(mk.print_count||0)>0||Number(mk.rightclick_count||0)>=2));
+    const v3WarnBadges=jevWatchWarningBadgesHtml(it);
+    const v3Primary=jevWatchPrimaryReasonText(it);
+    const v3Probs=jevWatch6ProbsHtml(it);
     const v5Badges=[
       trafficReentryBadgeHtml(it,labelMap),
       jevWatchExemptionBadgesHtml(it),
-      trigs.includes('doctor_or_price_scrutiny')?'<span class="b no" title="정용태 대표원장 약력·의료진 소개·비급여 수가를 집중해서 본 방문입니다.">🩺 의료진·수가 집중</span>':'',
+      v3WarnBadges,
       trigs.includes('steady_methodical_scrutiny')?'<span class="b wait" title="신고·민원 수집자처럼 너무 빠르지도 느리지도 않게 여러 구역을 찬찬히 정독한 흐름입니다.">🔎 찬찬한 정독</span>':'',
       trigs.includes('feature_probing')?'<span class="b wait" title="단순 팝업 닫기가 아니라 메뉴·버튼·게시판·약관 등 여러 기능을 두루 눌러본 탐색입니다.">🔍 기능탐색</span>':'',
       it.weekly_revisit?'<span class="b mid" title="며칠 또는 매주 간격을 두고 다시 들어온 반복 방문자입니다. (하루에 여러 번 온 것은 제외)">📅 주간재방문</span>':'',
@@ -12242,6 +12373,8 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
       mk&&mk.ip_kind_vpn_or_dc?'<span class="b no" title="일반 가정/모바일이 아닌 VPN·클라우드·데이터센터 서버 IP입니다.">🛡️ VPN/DC</span>':'',
       mk&&Number(mk.tab_switch_count||0)>=4?`<span class="b mid" title="다른 창·탭을 4회 이상 오가며 확인한 행동입니다. (캡처·비교·메모 가능)">🔁 탭전환 ${Number(mk.tab_switch_count)}</span>`:''
     ].filter(Boolean).join(' ');
+    const rowDetailChips=trigs.map(t=>{const m=jevWatchTriggerMeta(t);return `<span class="b wait" style="font-size:10px" title="${esc(m.desc)}">${esc(m.badgeText)}</span>`;}).join(' ');
+    const rowDetailsFold=`<details style="margin-top:3px" onclick="event.stopPropagation()"><summary class="sub" style="cursor:pointer;color:#9fe6e9">세부 근거 접기·펼치기</summary><div style="margin-top:3px;font-size:11px;line-height:1.45">${rowDetailChips?`<div class="chips" style="gap:3px;margin-bottom:3px">${rowDetailChips}</div>`:''}${it.llm_advice?`<div class="sub" style="color:#d6e4ff">🧠 ${esc(it.llm_advice)}</div>`:''}</div></details>`;
     const mkParts=[];
     if(mk){
       if(Number(mk.copy_count||0)>0)mkParts.push(`복사 ${Number(mk.copy_count)}`);
@@ -12307,10 +12440,10 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
     const rowClicksSub=jevWatchDirectClicksBadgeHtml(jevWatchCollectDirectClicks(it,matchedSess));
     const rowReviewOnlySub=jevWatchReviewOnlyBadgesHtml(it);
     return `<tr class="jw-row${isActive?' jw-active':''}" data-jw-rowkey="${esc(rk)}" onclick="jevWatchSelectRow('${jevJsArg(rk)}',event)">
-      <td>${actBadge} ${typeBadge}${seenBadge}<div>${v5Badges} ${lblBadge}</div></td>
-      <td><b class="jw-ip">${esc(ip||it.cluster_id||'-')}</b>${extraIps}${lblMemoSub}${rowClicksSub}${rowReviewOnlySub}${reentrySub}<div class="sub">${esc(jevKoLoc(it.cities,it.country))} · ${esc(jevKoDevice(it.device_type))}${jevKoIsp(it.isp_type)?` · ${esc(jevKoIsp(it.isp_type))}`:''}${it.first_inflow_channel?` · <span class="jw-ch-tag jw-ch-org">${esc(jevKoInflowChannel(it.first_inflow_channel))}</span>`:(it.traffic_source?` · <span class="jw-ch-tag ${jevKoChannelCls(it.traffic_source)}" title="${esc(jevKoChannelTip(it.traffic_source))}">${esc(jevKoChannel(it.traffic_source))}</span>`:'')}${fp2Tag?`<span title="${esc(fp2Tag.replace(/^ · /,''))}"> · 🧬</span>`:''}</div>${feedPreview}</td>
+      <td>${actBadge} ${typeBadge}${seenBadge}${v3Primary?`<div style="font-size:11.5px;font-weight:700;color:#ffd666;margin-top:3px">${esc(v3Primary)}</div>`:''}<div>${v5Badges} ${lblBadge}</div></td>
+      <td><b class="jw-ip">${esc(ip||it.cluster_id||'-')}</b>${extraIps}${lblMemoSub}${rowClicksSub}${rowReviewOnlySub}${reentrySub}<div class="sub">${esc(jevKoLoc(it.cities,it.country))} · ${esc(jevKoDevice(it.device_type))}${jevKoIsp(it.isp_type)?` · ${esc(jevKoIsp(it.isp_type))}`:''}${it.first_inflow_channel?` · <span class="jw-ch-tag jw-ch-org">${esc(jevKoInflowChannel(it.first_inflow_channel))}</span>`:(it.traffic_source?` · <span class="jw-ch-tag ${jevKoChannelCls(it.traffic_source)}" title="${esc(jevKoChannelTip(it.traffic_source))}">${esc(jevKoChannel(it.traffic_source))}</span>`:'')}${fp2Tag?`<span title="${esc(fp2Tag.replace(/^ · /,''))}"> · 🧬</span>`:''}</div>${feedPreview}${rowDetailsFold}</td>
       <td title="최근 30일 방문 횟수(30분 이상 간격 기준) / 최근 90일 탐색 구역·체류·행동 누적"><b>30일 ${Number(it.visits_30d||0)}회</b> / ${Number(it.section_count||0)}구역<div class="sub">${esc(jevWatchFmtDwell(it.total_dwell_sec||0))} · ${esc(jevKoArea(it.service_area_match))}${densitySub}</div></td>
-      <td class="jw-score-cell">${jevWatchScoreSummaryHtml(it,{mode:'table_jw'})}</td>
+      <td class="jw-score-cell">${jevWatchScoreSummaryHtml(it,{mode:'table_jw'})}${v3Probs?`<div class="chips" style="margin-top:3px;gap:2px">${v3Probs}</div>`:''}</td>
       <td style="white-space:nowrap"><div class="chips">${btns.join('')||'<span class="sub">-</span>'}</div></td>
     </tr>`;
   }).join('');
@@ -12323,11 +12456,12 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
   const calSt=(typeof window!=='undefined'&&window._trafficCalState)||null;
   const calRangeLabel=(calSt&&calSt.start)?(calSt.end&&calSt.end!==calSt.start?`${calSt.start} ~ ${calSt.end}`:String(calSt.start)):'';
   const calFilterPill=(effectiveFilter==='cal'&&calRangeLabel)?`<button type="button" class="mini stamp" title="달력 날짜 필터 해제 (전체 90일 보기)" onclick="jevWatchSetView('all',null)">📅 ${esc(calRangeLabel)} (${items.length}건) ✕</button>`:'';
+  const warnRepCnt=s.warning_count!=null?Number(s.warning_count):allItems.filter(jevWatchIsWarningItem).length;
   return `<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
-      <h2 style="margin:0">🤖 Jev 의심 리포트 <span class="sub">(원장 1클릭 처리 · 자동BAN 기준 적용)</span></h2>
+      <h2 style="margin:0">🤖 Jev 의심 리포트 <span class="sub">(원장 1클릭 처리 · v3 통합 규칙 적용)</span></h2>
       <div class="chips">${repStatusTags}</div>
     </div>
-    ${rep?`<div class="hint" style="margin:6px 0 8px">전체 방문군 <b>${Number(s.total_clusters||0)}</b>명 → 코드 거름 <b>${Number(s.candidates||0)}</b>명 · 🚨 즉시 보고 <b>${Number(s.immediate_count||0)}</b>건 · 📋 21:00 요약 <b>${Number(s.digest_count||0)}</b>건 · 정상 제외 <b>${Number(s.dropped_count||0)}</b>건${Number(s.auto_ban_preview_count||0)>0?` · ⚡ 자동BAN 후보 <b>${Number(s.auto_ban_preview_count)}</b>건`:''}</div>`:''}
+    ${rep?`<div class="hint" style="margin:6px 0 8px">전체 방문군 <b>${Number(s.total_clusters||0)}</b>명 → 코드 거름 <b>${Number(s.candidates||0)}</b>명 · 🚨 즉시 보고 <b>${Number(s.immediate_count||0)}</b>건 · <span style="color:#ffd666;font-weight:700">⚠️ 위험경고 ${warnRepCnt}건</span> · 📋 21:00 요약 <b>${Number(s.digest_count||0)}</b>건 · 정상 제외 <b>${Number(s.dropped_count||0)}</b>건${Number(s.auto_ban_preview_count||0)>0?` · ⚡ 자동BAN 후보 <b>${Number(s.auto_ban_preview_count)}</b>건`:''}</div>`:''}
     ${allItems.length?`<div class="rowflex" style="gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px">
       <span class="tr-btn-group">
         <button type="button" class="mini${effectiveFilter==='24h'?' stamp':''}" onclick="jevWatchSetView('24h',null)">오늘(24시간) ${items24h.length}건</button>
@@ -12385,8 +12519,8 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap,mkFeed}={}){
       <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="jevWatchAutoBanOn" ${cfg.auto_ban&&cfg.auto_ban.enabled?'checked':''}> <b>⚡ 자동 BAN 가동</b></label>
       <label class="sub">30일 <input type="number" min="2" max="50" id="jevWatchAb30" value="${esc((cfg.auto_ban&&cfg.auto_ban.visits_30d_min)||5)}" style="width:52px"> 회+ &amp; <input type="number" min="1" max="20" id="jevWatchAbSec" value="${esc((cfg.auto_ban&&cfg.auto_ban.sections_30d_min)||3)}" style="width:52px"> 구역+</label>
       <label class="sub">또는 7일 하루 <input type="number" min="1" max="10" id="jevWatchAbVpd7" value="${esc((cfg.auto_ban&&cfg.auto_ban.days_7d_min_visits_per_day)||2)}" style="width:44px"> 회+ × <input type="number" min="2" max="7" id="jevWatchAbDays7" value="${esc((cfg.auto_ban&&cfg.auto_ban.days_7d_min)||3)}" style="width:44px"> 일+</label>
-      <label class="sub" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="jevWatchAbReqSens" ${!(cfg.auto_ban&&cfg.auto_ban.days_7d_require_sensitive===false)?'checked':''}> 민감구역 필수</label>
-      <span class="sub">(병원·복구면제·문의·면제부 8종[임플란트·교정 랜딩·AI추천·당근마켓·네이버 카페·티스토리·외국어기기·SNS] 자동 제외 · 검색 3종·유료광고 일반·네이버 지도·네이버 블로그·직접 접속은 제외)</span>
+      <label class="sub" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="jevWatchAbReqSens" ${cfg.auto_ban&&cfg.auto_ban.days_7d_require_sensitive===true?'checked':''}> 민감구역 필수</label>
+      <span class="sub">(v3 기본: 7일 하루2회×3일 민감구역 필수 해제 · 한국어 VPN 1회·안동 무조건·Ctrl 3진 아웃·유선 PC fp4_strict/쿠키복구 즉시 반영 · 외국어기기/iCloud/병원/복구/문의/면제부 8종 보호)</span>
     </div>
     <div class="rowflex" style="gap:10px;align-items:center;margin:8px 0;padding:8px 10px;background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:8px;flex-wrap:wrap">
       <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="jevWatchReentry2TrackOn" ${!(cfg.auto_ban&&cfg.auto_ban.reentry_2track_enabled===false)?'checked':''}> <b>🛡️ 차단 후 재접속 2트랙 자동 차단</b></label>
@@ -12712,7 +12846,7 @@ function trafficCalPickDay(ds){
 }
 function trafficCalSetMode(mode){
   const st=trafficCalState();
-  st.mode=mode==='suspect'?'suspect':(mode==='banned'?'banned':(mode==='combo'?'combo':'all'));
+  st.mode=mode==='suspect'?'suspect':(mode==='banned'?'banned':(mode==='combo'?'combo':(mode==='warn'?'warn':'all')));
   st.expandedIp='';
   if((st.mode==='all'||st.mode==='banned'||st.mode==='combo')&&st.start&&(st.allKey!==st.start+'_'+st.end||!(Array.isArray(st.allRows)&&st.allRows.length))){
     trafficCalLoadAllVisitors(st.start,st.end);
@@ -13072,20 +13206,22 @@ function trafficCalResultsBodyHtml({report,labelMap,isOwner}={}){
     video_end:'영상 완료',video_embed:'영상 보기',tab_hide:'탭 이탈',banned_blocked:'🛡️ 차단됨(접속 막힘)',home_403:'🏛️ 공식 홈 403 차단',crawler_403:'🤖 크롤러 403 차단'
   }[t]||String(t||'활동'));
 
-  if(st.mode==='suspect'){
+  if(st.mode==='suspect'||st.mode==='warn'){
     const susList=trafficCalSuspectsForRange(report,st.start,st.end).filter(it=>{
       if(isClinicHidden(it.ip))return false;
+      if(st.mode==='warn'&&!jevWatchIsWarningItem(it))return false;
       if(!q)return true;
       const secs=(Array.isArray(it.sections_viewed)?it.sections_viewed:[]).map(s=>typeof jevWatchSectionMeta==='function'?jevWatchSectionMeta(s).label:s).join(' ');
       const loc=Array.isArray(it.cities)?it.cities.map(c=>typeof jevKoCity==='function'?jevKoCity(c):c).join(' '):'';
       const sType=typeof jevWatchSuspectLabel==='function'?jevWatchSuspectLabel(it.suspect_type):String(it.suspect_type||'');
       const nipQ=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(it.ip):String(it.ip||'').trim();
       const lblQ=(labelMap&&labelMap.get('ip:'+nipQ))||null;
-      const hay=[it.ip,...(Array.isArray(it.ips)?it.ips:[]),loc,secs,sType,lblQ&&lblQ.memo?lblQ.memo:''].join(' ').toLowerCase();
+      const wTxt=[it.primary_reason,...(Array.isArray(it.warning_badges)?it.warning_badges:[])].join(' ');
+      const hay=[it.ip,...(Array.isArray(it.ips)?it.ips:[]),loc,secs,sType,wTxt,lblQ&&lblQ.memo?lblQ.memo:''].join(' ').toLowerCase();
       return hay.includes(q);
     });
     if(!susList.length){
-      return `<div class="empty" style="margin-top:8px">선택 날짜(${esc(rangeTxt)})에 해당하는 의심 방문자가 없습니다.${q?' (검색어 조건 포함)':''}</div>`;
+      return `<div class="empty" style="margin-top:8px">선택 날짜(${esc(rangeTxt)})에 해당하는 ${st.mode==='warn'?'위험경고':'의심'} 방문자가 없습니다.${q?' (검색어 조건 포함)':''}</div>`;
     }
     const rowsHtml=susList.slice(0,200).map(it=>{
       const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(it.ip):String(it.ip||'').trim();
@@ -13132,11 +13268,15 @@ function trafficCalResultsBodyHtml({report,labelMap,isOwner}={}){
         </td></tr>`;
       }
       const trigChips=(Array.isArray(it.triggers)&&it.triggers.length)?`<div class="chips" style="margin-top:3px;gap:3px">${it.triggers.map(t=>{const m=jevWatchTriggerMeta(t);return `<span class="b wait" style="font-size:10px" title="${esc(m.desc)} (원본 코드: ${esc(t)})">${esc(m.badgeText)}</span>`;}).join('')}</div>`:'';
+      const calPrim=jevWatchPrimaryReasonText(it);
+      const calWarnBdg=jevWatchWarningBadgesHtml(it);
+      const calProbs=jevWatch6ProbsHtml(it);
+      const calFold=`<details style="margin-top:3px" onclick="event.stopPropagation()"><summary class="sub" style="cursor:pointer;color:#9fe6e9">세부 근거</summary><div style="margin-top:3px">${trigChips}${it.llm_advice?`<div class="sub" style="color:#d6e4ff;margin-top:2px">🧠 ${esc(it.llm_advice)}</div>`:''}</div></details>`;
       return `<tr class="jw-cal-row${isOpen?' open':''}" onclick="trafficCalToggleExpand('${jevJsArg(it.ip)}')">
         <td class="sub" style="white-space:nowrap">${isOpen?'▾':'▸'} ${esc(tLast.slice(5))}</td>
-        <td><b class="jw-ip">${esc(it.ip)}</b>${extraIps} ${labelBadge(lbl)}${trafficCalIsReentryItem(it)?(' '+trafficReentryBadgeHtml(it,labelMap)):''}<div class="sub">${esc(locTxt||'-')} · ${esc(devTxt||'-')}</div>${memoSubCal}${trafficReentryMemoSubHtml(it,labelMap)}${trigChips}</td>
+        <td><b class="jw-ip">${esc(it.ip)}</b>${extraIps} ${labelBadge(lbl)}${trafficCalIsReentryItem(it)?(' '+trafficReentryBadgeHtml(it,labelMap)):''}${calPrim?`<div style="font-size:11px;font-weight:700;color:#ffd666;margin-top:2px">${esc(calPrim)}</div>`:''}${calWarnBdg?`<div class="chips" style="margin-top:2px;gap:3px">${calWarnBdg}</div>`:''}<div class="sub">${esc(locTxt||'-')} · ${esc(devTxt||'-')}</div>${memoSubCal}${trafficReentryMemoSubHtml(it,labelMap)}${calFold}</td>
         <td style="white-space:nowrap">${Number(it.visits_30d||0)}회 · ${esc(jevWatchFmtDwell(Number(it.total_dwell_sec||0)))}</td>
-        <td>${jevWatchScoreSummaryHtml(it,{mode:'cal'})}</td>
+        <td>${jevWatchScoreSummaryHtml(it,{mode:'cal'})}${calProbs?`<div class="chips" style="margin-top:3px;gap:2px">${calProbs}</div>`:''}</td>
         <td><div class="chips">${secChips||'-'}</div></td>
         <td style="white-space:nowrap"><div class="chips">${vidBtn}${detBtn}${memoBtnCal}${banBtn}</div></td>
       </tr>${drawer}`;
@@ -13373,13 +13513,16 @@ function trafficCalCardHtml({report,isOwner,labelMap}={}){
   const firstDow=new Date(Date.UTC(y,m-1,1)).getUTCDay();
   const daysInMonth=new Date(Date.UTC(y,m,0)).getUTCDate();
   const suspectByDay=Object.create(null);
+  const warningByDay=Object.create(null);
   const reentryByDay=Object.create(null);
   ((report&&Array.isArray(report.items))?report.items:[]).forEach(it=>{
     const ds=Array.isArray(it&&it.visit_dates)&&it.visit_dates.length?it.visit_dates:(it&&it.last_seen?[trafficCalKstDate(it.last_seen)]:[]);
     const isRe=trafficCalIsReentryItem(it);
+    const isWarnIt=jevWatchIsWarningItem(it);
     const nip=it&&(typeof trafficNormalizeIp==='function'?trafficNormalizeIp(it.ip):String(it.ip||'').trim());
     new Set(ds.filter(Boolean)).forEach(d=>{
       suspectByDay[d]=(suspectByDay[d]||0)+1;
+      if(isWarnIt)warningByDay[d]=(warningByDay[d]||0)+1;
       if(isRe&&nip){
         if(!reentryByDay[d])reentryByDay[d]=new Set();
         reentryByDay[d].add(nip);
@@ -13401,13 +13544,15 @@ function trafficCalCardHtml({report,isOwner,labelMap}={}){
     const ds=`${y}-${String(m).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
     const vCnt=Number(st.dayCounts[ds]||0);
     const sCnt=Number(suspectByDay[ds]||0);
+    const wCnt=Number(warningByDay[ds]||0);
     const bCnt=banSetForDay(ds).size;
-    const heat=(bCnt>=3||sCnt>=8)?'h4':(bCnt>=1||sCnt>=3||vCnt>=40?'h3':(vCnt>=15?'h2':(vCnt>0||sCnt>0?'h1':'')));
+    const heat=(bCnt>=3||sCnt>=8)?'h4':(bCnt>=1||sCnt>=3||vCnt>=40?'h3':(wCnt>=1||vCnt>=15?'h2':(vCnt>0||sCnt>0?'h1':'')));
     const sel=(st.start===ds||st.end===ds);
     const inRange=(st.start&&st.end&&ds>=st.start&&ds<=st.end);
     const cntParts=[];
     if(vCnt)cntParts.push(`전체 ${vCnt}`);
     if(sCnt)cntParts.push(`<span style="color:#ff9c9e">의심 ${sCnt}</span>`);
+    if(wCnt)cntParts.push(`<span style="color:#ffd666;font-weight:700">⚠️ 경고 ${wCnt}</span>`);
     if(bCnt)cntParts.push(`<span style="color:#ff7875;font-weight:700">차단 ${bCnt}</span>`);
     cells.push(`<button type="button" class="jw-cal-cell ${heat}${inRange?' in-range':''}${sel?' sel':''}" onclick="trafficCalPickDay('${ds}')">
       <div class="jw-cal-num">${d}</div>
@@ -13458,6 +13603,7 @@ function trafficCalCardHtml({report,isOwner,labelMap}={}){
     if(n6){const n6Lbl=labelMap.get('net6:'+n6);if(n6Lbl&&n6Lbl.label==='clinic_ignore')return true;}
     return false;
   };
+  const warnMatchedCnt=susMatched.filter(it=>!isClinicHiddenBadge(it.ip)&&jevWatchIsWarningItem(it)).length;
   const comboRangeCnt=allLoadedForRange?(st.allRows||[]).filter(r=>{
     if(isClinicHiddenBadge(r.ip))return false;
     const nip=typeof trafficNormalizeIp==='function'?trafficNormalizeIp(r.ip):String(r.ip||'').trim();
@@ -13468,6 +13614,7 @@ function trafficCalCardHtml({report,isOwner,labelMap}={}){
       <span class="tr-btn-group">
         <button type="button" class="mini${st.mode==='all'?' stamp':''}" onclick="trafficCalSetMode('all')">👥 전체 방문자 (${esc(String(allBadgeCnt))})</button>
         <button type="button" class="mini${st.mode==='suspect'?' stamp':''}" onclick="trafficCalSetMode('suspect')">🤖 의심자 (${susMatched.length})</button>
+        <button type="button" class="mini${st.mode==='warn'?' stamp':''}" onclick="trafficCalSetMode('warn')">⚠️ 위험경고 (${warnMatchedCnt})</button>
         <button type="button" class="mini${st.mode==='banned'?' stamp':''}" onclick="trafficCalSetMode('banned')">🚫 차단·재접속 (${bannedRangeCnt})</button>
         <button type="button" class="mini${st.mode==='combo'?' stamp':''}" onclick="trafficCalSetMode('combo')">🎯 팝업+의료진 (${comboRangeCnt})</button>
       </span>
@@ -13495,6 +13642,7 @@ function trafficCalCardHtml({report,isOwner,labelMap}={}){
       <span class="tr-btn-group">
         <button type="button" class="mini${st.mode==='all'?' stamp':''}" onclick="trafficCalSetMode('all')">👥 전체 방문자</button>
         <button type="button" class="mini${st.mode==='suspect'?' stamp':''}" onclick="trafficCalSetMode('suspect')">🤖 의심자만</button>
+        <button type="button" class="mini${st.mode==='warn'?' stamp':''}" onclick="trafficCalSetMode('warn')">⚠️ 위험경고만</button>
         <button type="button" class="mini${st.mode==='banned'?' stamp':''}" onclick="trafficCalSetMode('banned')">🚫 차단·재접속</button>
         <button type="button" class="mini${st.mode==='combo'?' stamp':''}" onclick="trafficCalSetMode('combo')">🎯 팝업+의료진</button>
       </span>
@@ -13625,11 +13773,12 @@ function openTrafficGuideModal(){
 const TRAFFIC_USAGE_GUIDE_DATA={
   updated_at:'2026-12-29',
   principles:[
-    {title:'차단 2단계 원칙',desc:'숫자 규칙 혼자 즉시 영구 차단하지 않습니다. 입구 조건을 통과한 방문자만 AI 심사관(Jev)이 행동을 보고 심사합니다.'},
-    {title:'면제부(+1) 동작',desc:'면제부 O 8종에 해당하면 자동 차단 기준에 걸려도 즉시 차단하지 않고 면제부(+1)를 주며, 쉬운 한글 경고 딱지만 붙입니다.'},
-    {title:'면제부 제외(X · 8종)',desc:'검색 3종(네이버·구글·다음·빙), 유료광고 일반(랜딩 외), 네이버 지도, 네이버 블로그, 직접 접속은 면제부 X(기존 방식 유지)입니다.'},
-    {title:'네이버 앱 vs 당근마켓',desc:'당근마켓(inapp=daangn)은 동네 실환자라 면제부 O이지만, 네이버 앱(inapp=naver)은 경쟁·신고자도 똑같이 쓰므로 정상 단서 가점을 주지 않습니다.'},
-    {title:'원장 전용 열람',desc:'「📖 방문자관제 사용법」 버튼과 모달은 원장 권한일 때만 표시되며 매니저·일반 직원에게는 완전히 숨겨집니다.'}
+    {title:'v3 통합 차단 원칙',desc:'7일 중 하루 2회 이상 방문한 날이 3일 이상(최소 6회)이고 면제부 8종이 아니면 민감구역 열람 여부와 무관하게 즉시 자동 차단합니다. (days_7d_require_sensitive=false)'},
+    {title:'러시아어 전환 우회 차단 & VPN 가드',desc:'휴대폰 자체 언어(browser_lang)가 비한국어일 때만 외국어 기기 면제를 허용합니다. 한국어 방문자의 VPN 접속은 1회 즉시 자동 차단(외국어 기기·iCloud 비공개 릴레이 예외)하며, 안동 지역은 모바일·와이파이 무관 무조건 차단합니다.'},
+    {title:'단축키 3진 아웃 & 채증 위험신호',desc:'화면 확대(Ctrl +/-)를 포함한 모든 Ctrl+다른 키 조합을 감지해 1~2회는 경고 딱지, 3회째는 즉시 자동 차단합니다. 우클릭 2회+·복사·인쇄도 위험신호로 누적합니다.'},
+    {title:'초정밀 지문 · 쿠키삭제 복구',desc:'4세대 초정밀 지문(fp4_strict)이 차단 기기와 일치하거나 쿠키 삭제 후 v6 저장소/ETag 복구가 감지되면 즉시 위험경고 딱지를 붙이고, 유선 PC면 자동 재차단·모바일이면 LLM 2차 시간순 조언으로 넘깁니다.'},
+    {title:'Jev 정예 3유형 + LLM 2차 조언',desc:'신고·퇴사자 채증형 / 경쟁·대행사 정탐형 / 주기적 반복 감시형 3유형과 Noul 4문항+Score 1문항을 1회 병렬 호출하고, 애매한 위험 건은 시간순 쉬운 한글 스토리로 요약해 원장 텔레그램에 보냅니다.'},
+    {title:'면제부(+1) · 원장 전용 열람',desc:'면제부 O 8종(임플란트·교정 랜딩, AI추천, 당근마켓, 네이버 카페, 티스토리, 외국어기기, SNS)은 보호되며, 검색 3종·유료광고 일반·네이버 지도·네이버 블로그·직접 접속은 면제부 X입니다. 이 사용법 모달은 원장 전용입니다.'}
   ],
   inflow_channels:[
     {group:'유료광고',name:'임플란트 광고 랜딩',code:'ad=implant · landing · relay',exempt:true,note:'최초 진입 시 면제부 O'},
@@ -13683,6 +13832,7 @@ const TRAFFIC_USAGE_GUIDE_DATA={
     {term:'강력차단',cls:'b no',desc:'IP + 고유 브라우저(vid) + 비공유 정밀지문(fp2/fp3) 동시 3중 차단.'}
   ],
   changelog:[
+    {date:'2026-12-29',note:'T4 3차 v3 통합 완료: 7일 하루2회×3일 민감구역 필수 해제 · 러시아어 전환 우회 차단 · 한국어 VPN 1회/안동 무조건 차단 · Ctrl 1~2회 경고/3회 BAN · fp4_strict/쿠키복구 · Jev 정예 3유형+6문항 Fan-Out · 날짜별 위험경고 배지/필터 · ban_archive 89건 출처 수리 · LLM 2차 시간순 조언 연동',owner:'T4'},
     {date:'2026-12-29',note:'T4 2차 완료: naver_cafe/naver_blog 분리 · 면제부 8종 O / 8종 X 정정 · 지문/함정 버그 7건 수리 · 원장 전용 방문자관제 사용법 모달 연동',owner:'T4'},
     {date:'2026-12-29',note:'1차 T4 완료: track.js ref_host/inflow_channel 반영(9743c3f) · 7일3일 지혈 · 버그 4건 수리 · 직원허브 한글화',owner:'T4'},
     {date:'2026-12-29',note:'방문자관제 사용법 정본 신설 (유입 경로 사전 · 지문/신호 전수 19종 도감 · 한글 표기 원칙)',owner:'T0'}
@@ -14600,12 +14750,17 @@ function banArchivePanelHtml({settings,isOwner,labelMap}={}){
         ?`<b>🧬 ${isFp2Entry?'정밀지문v2':'정밀지문v3'} ${esc(fpDisp)}</b><div class="sub">원본 차단 IP: ${esc(it.reentry_source_ip||it.strong_ban_source_ip||'-')}</div><div class="sub">관측 IP: ${esc(it.observed_ip||'-')} (파생 비공유 차단)</div>`
         :`<b class="jw-ip">${esc(it.ip||'-')}</b>${it.strong_ban?' <span class="b no" style="font-size:10px">🔥 강력차단</span>':''}<div class="sub">${esc(jevKoLoc(it.cities,it.country))} · ${esc(jevKoDevice(it.device_type))}${it.traffic_source?` · ${esc(jevKoChannel(it.traffic_source))}`:''}</div><div class="sub">30일 ${Number(it.visits_30d||0)}회 · ${esc(jevWatchFmtDwell(it.total_dwell_sec||0))}</div>`);
     const memoSaveArg=isDerivedEntry?it.key:(it.ip||'');
+    const archSrcTxt=jevWatchSourceLabel(it.source,it);
+    const archPrim=jevWatchPrimaryReasonText(it);
+    const archWarnBadges=jevWatchWarningBadgesHtml(it);
+    const archProbs=jevWatch6ProbsHtml(it);
+    const archDetails=`<details style="margin-top:3px"><summary class="sub" style="cursor:pointer;color:#9fe6e9">세부 근거 접기·펼치기</summary><div style="margin-top:3px">${trigs?`<div class="chips" style="gap:3px;margin-bottom:3px">${trigs}</div>`:''}${secHtml}${it.llm_advice?`<div class="sub" style="color:#d6e4ff;margin-top:3px">🧠 ${esc(it.llm_advice)}</div>`:''}</div></details>`;
     return `<tr class="${isWarn&&isStillBanned?'ban-warn-row':''}">
-      <td class="sub" style="white-space:nowrap">${esc(bannedDt)}${isStillBanned?'<div><span class="b no" style="font-size:10px">차단중</span></div>':(it.status==='returned'||(liveLbl&&liveLbl.label==='auto_ban_exempt')?'<div><span class="b ok" style="font-size:10px">↩️ 복구됨</span></div>':'<div><span class="b ok" style="font-size:10px">해제됨</span></div>')}${warnBadge}</td>
+      <td class="sub" style="white-space:nowrap">${esc(bannedDt)}${isStillBanned?'<div><span class="b no" style="font-size:10px">차단중</span></div>':(it.status==='returned'||(liveLbl&&liveLbl.label==='auto_ban_exempt')?'<div><span class="b ok" style="font-size:10px">↩️ 복구됨</span></div>':'<div><span class="b ok" style="font-size:10px">해제됨</span></div>')}<div class="sub" style="font-size:10px;margin-top:2px">${esc(archSrcTxt)}</div>${warnBadge}</td>
       <td>${targetCellHtml}</td>
       <td style="white-space:nowrap">${clarityHtml}</td>
-      <td><div class="chips" style="gap:3px">${trigs||'-'}</div>${secHtml}</td>
-      <td>${jevWatchScoreSummaryHtml(it,{mode:'table_ban'})}</td>
+      <td>${archPrim?`<div style="font-weight:700;color:#ffd666;font-size:11.5px;margin-bottom:2px">${esc(archPrim)}</div>`:''}${archWarnBadges?`<div class="chips" style="gap:3px;margin-bottom:2px">${archWarnBadges}</div>`:''}${archDetails}</td>
+      <td>${jevWatchScoreSummaryHtml(it,{mode:'table_ban'})}${archProbs?`<div class="chips" style="margin-top:3px;gap:2px">${archProbs}</div>`:''}</td>
       <td style="white-space:nowrap">${adHtml}</td>
       <td><div style="display:flex;gap:4px;align-items:center"><input type="text" class="ban-arch-memo" value="${esc(it.memo||'')}"><button type="button" class="mini" onclick="banArchiveSaveMemo('${jevJsArg(memoSaveArg)}',this)">저장</button></div>${rowActs}</td>
     </tr>`;
@@ -14707,7 +14862,7 @@ async function saveJevWatchConfig(root){
       sections_30d_min:abSecEl?Math.max(1,Number(abSecEl.value)||3):((base.auto_ban&&base.auto_ban.sections_30d_min)||3),
       days_7d_min:abDays7El?Math.max(2,Number(abDays7El.value)||3):((base.auto_ban&&base.auto_ban.days_7d_min)||3),
       days_7d_min_visits_per_day:abVpd7El?Math.max(1,Number(abVpd7El.value)||2):((base.auto_ban&&base.auto_ban.days_7d_min_visits_per_day)||2),
-      days_7d_require_sensitive:abReqSensEl?Boolean(abReqSensEl.checked):!(base.auto_ban&&base.auto_ban.days_7d_require_sensitive===false),
+      days_7d_require_sensitive:abReqSensEl?Boolean(abReqSensEl.checked):Boolean(base.auto_ban&&base.auto_ban.days_7d_require_sensitive===true),
       max_per_run:(base.auto_ban&&base.auto_ban.max_per_run)||15
     },
     messages:{

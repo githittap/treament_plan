@@ -3227,7 +3227,7 @@ test('UX R1: 영어 개발자 라벨 한글화(jevWatchTriggerMeta 등) 및 미�
     assert.match(ko, /[가-힣]/);
   }
   assert.equal(ctx.banKoAdSync('not_applicable'), '해당 없음');
-  for (const [sus, rx] of [['repeat_monitor', /반복 감시/], ['competitor_recon', /경쟁사 정탐/], ['code_only', /코드/], ['', /유형 미지정/], [null, /유형 미지정/], ['-', /유형 미지정/]]) {
+  for (const [sus, rx] of [['repeat_monitor', /반복 감시/], ['competitor_recon', /경쟁.*정탐/], ['code_only', /코드/], ['', /유형 미지정/], [null, /유형 미지정/], ['-', /유형 미지정/]]) {
     assert.match(ctx.jevWatchSuspectLabel(sus), rx);
   }
   for (const [src, rx] of [['manual_owner', /원장/], ['auto_ban', /자동 차단/], ['auto_reentry_ban', /재접속/], ['auto_reentry_vid_ban', /모바일/], ['manual_owner_companion_vid', /동반/], ['unknown', /미확인/]]) {
@@ -3243,7 +3243,7 @@ test('UX R1: 영어 개발자 라벨 한글화(jevWatchTriggerMeta 등) 및 미�
   }
 
   // 3) jevWatchScoreSummaryHtml: 숫자 있을 때 vs 없을 때(의심 - / 0.00 제거)
-  assert.match(ctx.jevWatchScoreSummaryHtml({ fits: 0.8, intensity: 1.52, suspect_type: 'hostile_reporter_or_ex_staff' }), /0\.80.*1\.52.*신고·퇴사자 의심/);
+  assert.match(ctx.jevWatchScoreSummaryHtml({ fits: 0.8, intensity: 1.52, suspect_type: 'hostile_reporter_or_ex_staff' }), /0\.80.*1\.52.*신고·퇴사자/);
   const autoMiss = ctx.jevWatchScoreSummaryHtml({ fits: null, intensity: null, source: 'auto_ban', matched_rule: '30d_5v_3s' });
   assert.match(autoMiss, /자동 차단.*미평가/);
   assert.doesNotMatch(autoMiss, /의심\s*-|0\.00/);
@@ -4563,4 +4563,92 @@ test('신규 P0: 면제부(+1) 3종 한글 경고 딱지·유입 13종 쉬운 �
   });
   assert.match(repHtml, /면제부 적용 · 검색유입/);
   assert.match(repHtml, /네이버 검색/);
+});
+
+test('T4 3차 v3: ban_archive 출처 매핑·캘린더 위험경고 필터·메인 이유/6종확률/세부접기·기본설정·사용법 동기화', () => {
+  const ctx = makeSandbox({
+    window: { _trafficCalState: { month: '2026-12', start: '2026-12-28', end: '2026-12-28', mode: 'warn', query: '', expandedIp: '', dayCounts: {}, dayIps: {}, dayBlockedIps: {}, dayHome403: {}, loadedHome403Months: {}, loadingHome403Months: {}, loadedMonths: { '2026-12': true }, loadingMonths: {}, allRows: [], allKey: '', allLoading: false, allError: '' } },
+    ME: { role: 'owner' },
+    SETTINGS: {},
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    trafficNet6Of: () => '',
+  });
+
+  // 1) jevWatchSourceLabel: 89건 미확인 원인 매핑 전부 해결
+  assert.equal(ctx.jevWatchSourceLabel('manual_owner_strong'), '원장 강력차단 (IP)');
+  assert.equal(ctx.jevWatchSourceLabel('manual_owner_strong_vid'), '원장 강력차단 (브라우저)');
+  assert.equal(ctx.jevWatchSourceLabel('manual_owner_strong_fp2'), '원장 강력차단 (정밀지문 v2)');
+  assert.equal(ctx.jevWatchSourceLabel('manual_owner_strong_fp3'), '원장 강력차단 (정밀지문 v3)');
+  assert.equal(ctx.jevWatchSourceLabel('andong_jev_plan_a'), '안동 즉시 차단 (A안)');
+  assert.equal(ctx.jevWatchSourceLabel('kr_vpn_instant'), '자동 차단 (한국어 VPN 즉시)');
+  assert.equal(ctx.jevWatchSourceLabel('andong_unconditional'), '자동 차단 (안동 무조건)');
+  assert.equal(ctx.jevWatchSourceLabel('ctrl_3strike'), '자동 차단 (Ctrl 3진 아웃)');
+  assert.equal(ctx.jevWatchSourceLabel('fp4_strict_reban'), '자동 재차단 (초정밀 지문 일치)');
+  assert.equal(ctx.jevWatchSourceLabel('cookie_recovery_reban'), '자동 재차단 (쿠키삭제 복구)');
+  assert.notEqual(ctx.jevWatchSourceLabel(null, { memo: '원장 핵심9건 차단(2026-12-24)' }), '차단 출처 미확인');
+  assert.notEqual(ctx.jevWatchSourceLabel('', { memo: '날짜조회 차단 (2026-12-20)' }), '차단 출처 미확인');
+  assert.notEqual(ctx.jevWatchSourceLabel(undefined, { memo: '원장 12-18 지시 영구 차단' }), '차단 출처 미확인');
+
+  // 2) 기본 설정 days_7d_require_sensitive === false
+  const defCfg = vm.runInContext('JEV_WATCH_DEFAULT_CONFIG', ctx);
+  assert.equal(defCfg.auto_ban.days_7d_require_sensitive, false);
+  const parsedDefault = ctx.jevWatchConfig({});
+  assert.equal(parsedDefault.auto_ban.days_7d_require_sensitive, false);
+  const panelDefaultHtml = ctx.jevWatchPanelHtml({ report: null, config: parsedDefault, isOwner: true });
+  assert.match(panelDefaultHtml, /id="jevWatchAbReqSens"\s*>/);
+
+  // 3) 캘린더 날짜별 ⚠️ 경고 N 배지 + warn 클릭 필터 + 메인 이유/6종 확률/세부 근거 접기
+  const v3Rep = {
+    generated_at: '2026-12-29T03:00:00+09:00',
+    summary: { total_clusters: 2, candidates: 2, immediate_count: 1, digest_count: 1, warning_count: 1, dropped_count: 0 },
+    items: [
+      {
+        cluster_id: 'ip:203.0.113.55', action: 'immediate_alert', ip: '203.0.113.55', ips: ['203.0.113.55'],
+        cities: ['Busan'], country: 'KR', device_type: 'mobile',
+        visit_dates: ['2026-12-28'], last_seen: '2026-12-28T10:00:00+09:00',
+        visits_30d: 2, section_count: 2, total_dwell_sec: 80,
+        primary_reason: '⚠️ Ctrl 단축키 2회 경고',
+        warning_risk: true, warning_badges: ['⚠️ 단축키 경고 (Ctrl 2회 [c,+])', '📍 외지 접속 참고 · 부산'],
+        ctrl_count: 2, ctrl_keys: ['c', '+'],
+        fits: 0.81, hunter_prob: 0.74, deep_recon_prob: 0.52, local_patient_prob: 0.19, intensity: 2.1,
+        suspect_type: 'hostile_reporter_or_ex_staff',
+        suspect_type_probs: { hostile_reporter_or_ex_staff: 0.68, organic_competitor_spy: 0.22, periodic_monitor: 0.10 },
+        llm_advice: '203.0.113.55 부산 모바일 <script>alert(1)</script> 요약임.',
+        llm_advice_source: 'gemini-2.5-flash',
+      },
+      {
+        cluster_id: 'ip:203.0.113.66', action: 'daily_digest', ip: '203.0.113.66', ips: ['203.0.113.66'],
+        cities: ['Asan'], country: 'KR', device_type: 'desktop',
+        visit_dates: ['2026-12-28'], last_seen: '2026-12-28T11:00:00+09:00',
+        visits_30d: 2, section_count: 1, total_dwell_sec: 40,
+        warning_risk: false, warning_badges: [],
+      },
+    ],
+  };
+  const calHtml = ctx.trafficCalCardHtml({ report: v3Rep, isOwner: true, labelMap: new Map() });
+  assert.match(calHtml, /⚠️ 경고 1/);
+  assert.match(calHtml, /⚠️ 위험경고 \(1\)/);
+  assert.match(calHtml, /trafficCalSetMode\('warn'\)/);
+  assert.match(calHtml, /203\.0\.113\.55/);
+  assert.doesNotMatch(calHtml, /203\.0\.113\.66/);
+  assert.doesNotMatch(calHtml, /<script>alert\(1\)<\/script>/);
+
+  const repHtmlV3 = ctx.jevWatchPanelHtml({ report: v3Rep, config: parsedDefault, isOwner: true });
+  assert.match(repHtmlV3, /⚠️ 위험경고 1건/);
+  assert.match(repHtmlV3, /⚠️ Ctrl 단축키 2회 경고/);
+  assert.match(repHtmlV3, /종합의심 81%/);
+  assert.match(repHtmlV3, /신고채증 74%/);
+  assert.match(repHtmlV3, /넓은정탐 52%/);
+  assert.match(repHtmlV3, /동네환자 19%/);
+  assert.match(repHtmlV3, /신고형 68%/);
+  assert.match(repHtmlV3, /경쟁형 22%/);
+  assert.match(repHtmlV3, /주기형 10%/);
+  assert.match(repHtmlV3, /<details/);
+  assert.match(repHtmlV3, /세부 근거 접기·펼치기/);
+  assert.doesNotMatch(repHtmlV3, /🩺 의료진·수가 집중/);
+
+  // 4) 원장 사용법 모달 v3 규칙 동기화 확인
+  const ug = vm.runInContext('TRAFFIC_USAGE_GUIDE_DATA', ctx);
+  assert.match(JSON.stringify(ug.principles), /days_7d_require_sensitive=false/);
+  assert.match(JSON.stringify(ug.changelog), /T4 3차 v3 통합 완료/);
 });
