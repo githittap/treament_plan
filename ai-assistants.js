@@ -482,6 +482,12 @@ function aiProviderKeyBadge(status,id){
 }
 // 첨부 사진 상한 및 클립보드·드래그앤드롭 이미지 추출(윈도우 캡처 png/bmp/jpeg/webp 등 image/* 및 확장자 폴백 허용)
 const AI_MAX_IMAGES=4;
+const AI_GUIDE_SPLIT_KEY='ai_guide_split_pct_v1',AI_GUIDE_SPLIT_DEFAULT=42,AI_GUIDE_SPLIT_MIN=25,AI_GUIDE_SPLIT_MAX=60;
+function aiClampGuideSplitPct(val){
+  const n=Number(val);
+  if(!Number.isFinite(n))return AI_GUIDE_SPLIT_DEFAULT;
+  return Math.min(AI_GUIDE_SPLIT_MAX,Math.max(AI_GUIDE_SPLIT_MIN,Math.round(n)));
+}
 function escAi(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 function aiHasUsageGuide(raw){return String(raw==null?'':raw).trim().length>0;}
 function aiParseUsageGuide(raw){
@@ -598,7 +604,19 @@ function aiExtractDroppedImages(dataTransfer){
 
 let SB=null,ME={},AI_ROOT=null,AI_SUBTAB='chat',AI_STYLE_INJECTED=false;
 let AI_ASSISTANTS=[],AI_ERROR='';
-let AI_ACTIVE_ASSISTANT=null,AI_MESSAGES=[],AI_SENDING=false,AI_CONV=0,AI_REQ=0,AI_UID=null,AI_CONVERSATION_ID=null,AI_IMAGES=[],AI_GUIDE_OPEN=true;
+let AI_ACTIVE_ASSISTANT=null,AI_MESSAGES=[],AI_SENDING=false,AI_CONV=0,AI_REQ=0,AI_UID=null,AI_CONVERSATION_ID=null,AI_IMAGES=[],AI_GUIDE_OPEN=true,AI_GUIDE_SPLIT_PCT=AI_GUIDE_SPLIT_DEFAULT;
+function loadAiGuideSplitPct(){
+  try{
+    if(typeof localStorage==='undefined'||!localStorage)return AI_GUIDE_SPLIT_DEFAULT;
+    const raw=localStorage.getItem(AI_GUIDE_SPLIT_KEY);
+    return raw==null||raw===''?AI_GUIDE_SPLIT_DEFAULT:aiClampGuideSplitPct(raw);
+  }catch(_){return AI_GUIDE_SPLIT_DEFAULT;}
+}
+function saveAiGuideSplitPct(pct){
+  AI_GUIDE_SPLIT_PCT=aiClampGuideSplitPct(pct);
+  try{if(typeof localStorage!=='undefined'&&localStorage)localStorage.setItem(AI_GUIDE_SPLIT_KEY,String(AI_GUIDE_SPLIT_PCT));}catch(_){}
+  return AI_GUIDE_SPLIT_PCT;
+}
 let AI_ASSISTANT_EDIT_GENERATION=0,AI_MODEL_EDIT_GENERATION=0;
 let AI_ADMIN_ASSISTANTS=[],AI_ADMIN_MODELS=[],AI_PROVIDER_ROWS=[],AI_PROVIDER_KEYS=null,AI_EDIT_ASSISTANT=null,AI_EDIT_ERRORS=[],AI_MODEL_EDIT=null;
 let AI_USAGE_ROWS=[],AI_NOTICE='',AI_HELP_OPEN=false;
@@ -637,8 +655,12 @@ function ensureStyle(){
     '.ai-card-desc{font-size:12px;color:var(--gray)}'+
     '.ai-card-badge{font-size:11px;color:var(--gold)}'+
     '.ai-chat-card{max-width:100%;position:relative;transition:border-color .15s ease,box-shadow .15s ease}'+
-    '.ai-chat-split{display:grid;grid-template-columns:minmax(0,42fr) minmax(0,58fr);gap:14px;align-items:start}'+
+    '.ai-chat-split{display:grid;grid-template-columns:minmax(0,var(--ai-guide-fr,42fr)) 10px minmax(0,var(--ai-chat-fr,58fr));gap:6px;align-items:start}'+
+    '.ai-split-resizer{width:10px;min-height:120px;align-self:stretch;cursor:col-resize;position:relative;border-radius:6px;touch-action:none;outline:none}'+
+    '.ai-split-resizer::before{content:\'\';position:absolute;top:12px;bottom:12px;left:50%;width:2px;transform:translateX(-50%);border-radius:2px;background:var(--line);transition:background-color .15s ease,width .15s ease}'+
+    '.ai-split-resizer:hover::before,.ai-split-resizer:focus-visible::before,.ai-split-resizer.is-dragging::before{background:var(--mint);width:3px}'+
     '.ai-chat-split.is-guide-collapsed{grid-template-columns:minmax(0,1fr)}'+
+    '.ai-chat-split.is-guide-collapsed .ai-split-resizer{display:none}'+
     '.ai-chat-split .ai-chat-card{margin-bottom:0;min-width:0}'+
     '.ai-guide-panel{position:sticky;top:12px;max-height:calc(100vh - 110px);display:flex;flex-direction:column;gap:8px;margin-bottom:0;min-width:0;padding:12px 14px}'+
     '.ai-chat-split.is-guide-collapsed .ai-guide-panel{position:static;max-height:none;padding:10px 14px}'+
@@ -680,7 +702,7 @@ function ensureStyle(){
     '.ai-txt-def{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.55;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;margin:4px 0;font-family:inherit;max-width:100%}'+
     '.ai-txt-row textarea{width:100%;box-sizing:border-box;min-height:48px;font-size:13px;line-height:1.55}'+
     '.ai-wrap .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}'+
-    '@media(max-width:899px){.ai-chat-split{grid-template-columns:minmax(0,1fr)}.ai-guide-panel{position:static;max-height:none}.ai-guide-body{max-height:42vh;overflow-y:auto}.ai-guide-editor{grid-template-columns:minmax(0,1fr)}}'+
+    '@media(max-width:899px){.ai-chat-split{grid-template-columns:minmax(0,1fr)}.ai-split-resizer{display:none}.ai-guide-panel{position:static;max-height:none}.ai-guide-body{max-height:42vh;overflow-y:auto}.ai-guide-editor{grid-template-columns:minmax(0,1fr)}}'+
     '@media(max-width:480px){.ai-cards{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}.ai-wrap .grid{grid-template-columns:1fr}}';
   const style=document.createElement('style');
   style.id='ai-assistants-style';
@@ -704,7 +726,7 @@ async function renderAIAssistants(container,ctx){
 function resetAiState(){
   AI_ASSISTANT_EDIT_GENERATION++;AI_MODEL_EDIT_GENERATION++;
   AI_CONV++;AI_REQ++;
-  AI_ACTIVE_ASSISTANT=null;AI_MESSAGES=[];AI_SENDING=false;AI_IMAGES=[];AI_SUBTAB='chat';AI_GUIDE_OPEN=true;
+  AI_ACTIVE_ASSISTANT=null;AI_MESSAGES=[];AI_SENDING=false;AI_IMAGES=[];AI_SUBTAB='chat';AI_GUIDE_OPEN=true;AI_GUIDE_SPLIT_PCT=AI_GUIDE_SPLIT_DEFAULT;
   aiTextSetOverrides([]);AI_ASSISTANTS=[];AI_ERROR='';AI_ADMIN_ASSISTANTS=[];AI_ADMIN_MODELS=[];AI_EDIT_ASSISTANT=null;AI_EDIT_ERRORS=[];AI_MODEL_EDIT=null;AI_USAGE_ROWS=[];AI_NOTICE='';AI_PENDING_EDIT_ID=null;
 }
 
@@ -842,6 +864,7 @@ function startFreshConversation(){AI_CONV++;AI_REQ++;AI_MESSAGES=[];AI_SENDING=f
 function openAiChat(id){
   AI_ACTIVE_ASSISTANT=AI_ASSISTANTS.find(function(a){return a.id===id;})||null;
   AI_GUIDE_OPEN=!(typeof window!=='undefined'&&typeof window.innerWidth==='number'&&window.innerWidth<900);
+  AI_GUIDE_SPLIT_PCT=loadAiGuideSplitPct();
   startFreshConversation();
   renderActiveSection();
 }
@@ -922,7 +945,8 @@ function renderChatPanel(root){
  (!AI_MESSAGES.length&&Array.isArray(a.starters)&&a.starters.length?'<div class="rowflex">'+a.starters.slice(0,4).map((v,i)=>'<button class="mini" data-ai-starter="'+i+'">'+escAi(v)+'</button>').join('')+'</div>':'')+
  '<div class="ai-photo-bar"><label class="mini" for="aiPhotos">📎 \uC0AC\uC9C4 (\uCD5C\uB300 4\uC7A5 · \uB04C\uC5B4\uB193\uAE30·Ctrl+V \uBD99\uC5EC\uB123\uAE30 \uAC00\uB2A5)</label><input id="aiPhotos" type="file" accept="image/*" multiple data-drop-ready="1"></div>'+(aiPhotoNotice(a)?'<div class="sub" id="aiPhotoNotice" role="note">'+escAi(aiPhotoNotice(a))+'</div>':'')+'<div class="sub" id="aiPhotoStatus"></div><div class="ai-photo-previews" id="aiPhotoPreviews" hidden></div>'+
  (AI_SENDING?'<div class="sub">'+escAi(aiUiText('thinking'))+'</div>':'')+'<textarea id="aiInput" placeholder="\uBA54\uC2DC\uC9C0\uB97C \uC785\uB825\uD558\uC138\uC694(Ctrl+Enter\uB85C \uBCF4\uB0B4\uAE30 · \uC0AC\uC9C4 \uB04C\uC5B4\uB193\uAE30·Ctrl+V \uBD99\uC5EC\uB123\uAE30 \uAC00\uB2A5)"></textarea><div class="rowflex" style="justify-content:flex-end"><button class="mini stamp" id="aiSendBtn"'+((AI_SENDING||tooLong)?' disabled':'')+'>\uBCF4\uB0B4\uAE30</button></div><div class="hint" id="aiChatErr"></div></div>';
- root.innerHTML=hasGuide?('<div class="ai-chat-split'+(AI_GUIDE_OPEN?'':' is-guide-collapsed')+'">'+guidePanel+chatCardHtml+'</div>'):chatCardHtml;
+ const resizerHtml=hasGuide?'<div class="ai-split-resizer" id="aiSplitResizer" role="separator" aria-orientation="vertical" aria-label="사용 지침 패널 너비 조절" aria-valuemin="'+AI_GUIDE_SPLIT_MIN+'" aria-valuemax="'+AI_GUIDE_SPLIT_MAX+'" aria-valuenow="'+AI_GUIDE_SPLIT_PCT+'" tabindex="0" title="드래그하거나 좌우 방향키로 너비 조절(더블클릭 시 42% 복원)"></div>':'';
+ root.innerHTML=hasGuide?('<div class="ai-chat-split'+(AI_GUIDE_OPEN?'':' is-guide-collapsed')+'" style="--ai-guide-fr:'+AI_GUIDE_SPLIT_PCT+'fr;--ai-chat-fr:'+(100-AI_GUIDE_SPLIT_PCT)+'fr">'+guidePanel+resizerHtml+chatCardHtml+'</div>'):chatCardHtml;
  const guideBtn=root.querySelector('[data-ai-guide-toggle]');
  if(guideBtn)guideBtn.addEventListener('click',function(){
   AI_GUIDE_OPEN=!AI_GUIDE_OPEN;
@@ -932,6 +956,54 @@ function renderChatPanel(root){
   if(guideBtn.setAttribute)guideBtn.setAttribute('aria-expanded',AI_GUIDE_OPEN?'true':'false');
   guideBtn.textContent=AI_GUIDE_OPEN?'지침 접기':'지침 펼치기';
  });
+ const resizer=root.querySelector('#aiSplitResizer'),splitEl=root.querySelector('.ai-chat-split');
+ if(resizer&&splitEl){
+  const applySplitPct=function(pct,persist){
+   const next=persist?saveAiGuideSplitPct(pct):aiClampGuideSplitPct(pct);
+   AI_GUIDE_SPLIT_PCT=next;
+   if(splitEl.style&&typeof splitEl.style.setProperty==='function'){
+    splitEl.style.setProperty('--ai-guide-fr',next+'fr');
+    splitEl.style.setProperty('--ai-chat-fr',(100-next)+'fr');
+   }
+   if(resizer.setAttribute)resizer.setAttribute('aria-valuenow',String(next));
+  };
+  let dragging=false;
+  const pctFromClientX=function(clientX){
+   const rect=splitEl.getBoundingClientRect&&splitEl.getBoundingClientRect();
+   if(!rect||!rect.width)return AI_GUIDE_SPLIT_PCT;
+   return ((clientX-rect.left)/rect.width)*100;
+  };
+  resizer.addEventListener('pointerdown',function(e){
+   if(!AI_GUIDE_OPEN)return;
+   dragging=true;
+   if(resizer.classList)resizer.classList.add('is-dragging');
+   if(typeof resizer.setPointerCapture==='function'&&e&&e.pointerId!=null){try{resizer.setPointerCapture(e.pointerId);}catch(_){}}
+   if(e&&typeof e.preventDefault==='function')e.preventDefault();
+  });
+  resizer.addEventListener('pointermove',function(e){
+   if(!dragging||!e||typeof e.clientX!=='number')return;
+   applySplitPct(pctFromClientX(e.clientX),false);
+  });
+  const endDrag=function(e){
+   if(!dragging)return;
+   dragging=false;
+   if(resizer.classList)resizer.classList.remove('is-dragging');
+   if(typeof resizer.releasePointerCapture==='function'&&e&&e.pointerId!=null){try{resizer.releasePointerCapture(e.pointerId);}catch(_){}}
+   if(e&&typeof e.clientX==='number')applySplitPct(pctFromClientX(e.clientX),true);
+   else applySplitPct(AI_GUIDE_SPLIT_PCT,true);
+  };
+  resizer.addEventListener('pointerup',endDrag);
+  resizer.addEventListener('pointercancel',endDrag);
+  resizer.addEventListener('dblclick',function(){applySplitPct(AI_GUIDE_SPLIT_DEFAULT,true);});
+  resizer.addEventListener('keydown',function(e){
+   if(!e)return;
+   if(e.key==='ArrowLeft'){e.preventDefault();applySplitPct(AI_GUIDE_SPLIT_PCT-2,true);}
+   else if(e.key==='ArrowRight'){e.preventDefault();applySplitPct(AI_GUIDE_SPLIT_PCT+2,true);}
+   else if(e.key==='Home'){e.preventDefault();applySplitPct(AI_GUIDE_SPLIT_MIN,true);}
+   else if(e.key==='End'){e.preventDefault();applySplitPct(AI_GUIDE_SPLIT_MAX,true);}
+   else if(e.key==='Enter'||e.key==='0'){e.preventDefault();applySplitPct(AI_GUIDE_SPLIT_DEFAULT,true);}
+  });
+ }
  root.querySelector('[data-ai-back]').addEventListener('click',closeAiChat);root.querySelector('[data-ai-new]').addEventListener('click',function(){startFreshConversation();renderActiveSection();});
  const quickEdit=root.querySelector('[data-ai-quick-edit]');if(quickEdit)quickEdit.addEventListener('click',function(){AI_PENDING_EDIT_ID=a.id;AI_ACTIVE_ASSISTANT=null;AI_SUBTAB='manage';renderShell();});
  const input=root.querySelector('#aiInput');input.addEventListener('keydown',function(e){if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();sendAiMessage();}});

@@ -400,7 +400,7 @@ test('화면: 🔢 숫자·기준 — 결재 건수 2개가 더 있고 잘못된
   await t.render(OWNER);
   await t.click('[hub-subtab]=settings');
   const sec=t.section.innerHTML;
-  assert.equal((sec.match(/data-hub-set-save="\d+"/g)||[]).length,6+14+4+1+8+1+1+6+1+7+3+11+1+1+5+3+4+2+2,'구글 반영 제안 창·승인하는 사람 2(2026-12-05) + 차례 5의 문의함·상담일지 숫자 4개가 더 있음(+4 = 휴게시간 4개 · 2026-11-27 2차)');
+  assert.equal((sec.match(/data-hub-set-save="\d+"/g)||[]).length,6+14+4+1+8+1+1+6+1+7+3+11+1+1+5+3+4+2+2+1+1+1,'구글 반영 제안 창·승인하는 사람 2(2026-12-05) + 차례 5의 문의함·상담일지 숫자 4개가 더 있음(+4 = 휴게시간 4개 · 2026-11-27 2차) + 월말 알림 2(12-28) + 휴진 안내 대상 역할 1(12-29)');
   assert.ok(sec.includes('🖊 결재 기준'));
   assert.match(sec,/id="hubSetIn_12" type="number" inputmode="numeric" min="5" max="100" value="20"/);
   assert.match(sec,/id="hubSetIn_13" type="number" inputmode="numeric" min="10" max="200" value="50"/);
@@ -423,7 +423,7 @@ test('화면: 📋 목록에 결재 종류 이름·일정 종류 이름이 있�
   await t.click('[hub-subtab]=lists');
   const sec=t.section.innerHTML;
   assert.ok(sec.includes('결재 종류 이름')&&sec.includes('일정 종류 이름'));
-  assert.equal((sec.match(/<span class="hub-code">/g)||[]).length,5+4+6+3+4+4+7+7+3+8+7+6+5+32+3,'B2의 소명 종류 코드 3개');
+  assert.equal((sec.match(/<span class="hub-code">/g)||[]).length,5+4+6+3+4+4+7+7+3+8+7+6+5+32+3+1,'B2의 소명 종류 코드 3개 + 문의함 기각됨 1');
   assert.equal((sec.match(/data-hub-list-add=/g)||[]).length,2,'새 항목을 늘릴 수 있는 목록은 직원 부서·서류 종류뿐');
   assert.match(sec,/<span class="hub-code">재직증명서 발급<\/span><input id="hubLstLbl_7_2" type="text" maxlength="20" value="재직증명서 발급"/);
   assert.match(sec,/<span class="hub-code">단축근무<\/span><input id="hubLstLbl_8_1" type="text" maxlength="20" value="단축근무"/);

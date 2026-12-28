@@ -6,7 +6,7 @@ function helpers(){
   assert.ok(block,'ai-assistants.js에 순수 helper 블록이 없습니다.');
   const c={};
   vm.createContext(c);
-  vm.runInContext(block+';this.h={escAi,aiHasUsageGuide,aiParseUsageGuide,aiUsageGuideHtml,aiInsertGuideTemplate,aiRoleLabel,aiProviderLabel,aiWon,aiWonLabel,aiModelPriceLabel,aiGroupModelsByProvider,aiAssistantFormErrors,aiChatInputError,aiDisplayContent,aiErrorMessage,aiAdminAssistantReady,aiUsageSummarize,aiNormalizeInvokeError,aiUnwrapInvoke,aiWriteErrorMessage,aiIsStaleResponse,aiUserChanged,aiHistoryForRequest,aiConversationTooLong,aiCostSummaryLabel,aiHelpSectionsFor,aiHelpErrorRows,AI_HELP_SECTIONS,AI_HELP_EXAMPLES,AI_ERROR_MESSAGES,aiCsvFileName,aiCsvBlocks,aiPhotoNotice,aiProviderKeyBadge,AI_MAX_IMAGES,aiIsImageFile,aiExtractClipboardImages,aiDataTransferHasFiles,aiExtractDroppedImages};',c);
+  vm.runInContext(block+';this.h={escAi,aiHasUsageGuide,aiParseUsageGuide,aiUsageGuideHtml,aiInsertGuideTemplate,AI_GUIDE_SPLIT_DEFAULT,AI_GUIDE_SPLIT_MIN,AI_GUIDE_SPLIT_MAX,aiClampGuideSplitPct,aiRoleLabel,aiProviderLabel,aiWon,aiWonLabel,aiModelPriceLabel,aiGroupModelsByProvider,aiAssistantFormErrors,aiChatInputError,aiDisplayContent,aiErrorMessage,aiAdminAssistantReady,aiUsageSummarize,aiNormalizeInvokeError,aiUnwrapInvoke,aiWriteErrorMessage,aiIsStaleResponse,aiUserChanged,aiHistoryForRequest,aiConversationTooLong,aiCostSummaryLabel,aiHelpSectionsFor,aiHelpErrorRows,AI_HELP_SECTIONS,AI_HELP_EXAMPLES,AI_ERROR_MESSAGES,aiCsvFileName,aiCsvBlocks,aiPhotoNotice,aiProviderKeyBadge,AI_MAX_IMAGES,aiIsImageFile,aiExtractClipboardImages,aiDataTransferHasFiles,aiExtractDroppedImages};',c);
   return c.h;
 }
 
@@ -821,4 +821,27 @@ test('화면 시험: 도우미 편집 유효성 오류 시 입력 중이던 긴 
   assert.equal(c.dbg.getEdit().instructions,'수정 중이던 긴 시스템 지침');
   assert.match(wrap.innerHTML,/절대 날아가면 안 됨/);
   assert.match(wrap.innerHTML,/이름을 입력하세요\./);
+});
+
+test('지침/채팅 비율 조절(Resizable Split Pane): 범위 제한(25~60) · 구분선 표시/숨김',async()=>{
+  const h=helpers();
+  assert.equal(h.AI_GUIDE_SPLIT_DEFAULT,42);
+  assert.equal(h.AI_GUIDE_SPLIT_MIN,25);
+  assert.equal(h.AI_GUIDE_SPLIT_MAX,60);
+  assert.equal(h.aiClampGuideSplitPct(10),25);
+  assert.equal(h.aiClampGuideSplitPct(80),60);
+  assert.equal(h.aiClampGuideSplitPct('abc'),42);
+  assert.equal(h.aiClampGuideSplitPct(35.4),35);
+  const t=harness({assistants:[
+    {id:'G',name:'지침봇',icon:'📘',description:'설명',ready:true,sort_order:1,usage_guide:'## 안내\n- 질문하기'},
+    {id:'N',name:'일반봇',icon:'🤖',description:'설명',ready:true,sort_order:2,usage_guide:''}
+  ]});
+  await t.render({id:'u1',role:'staff'});
+  await t.click('[ai-open]=G');
+  assert.match(t.section.innerHTML,/id="aiSplitResizer"/);
+  assert.match(t.section.innerHTML,/--ai-guide-fr:42fr;--ai-chat-fr:58fr/);
+  assert.match(t.section.innerHTML,/aria-valuenow="42"/);
+  await t.click('[ai-back]');
+  await t.click('[ai-open]=N');
+  assert.doesNotMatch(t.section.innerHTML,/id="aiSplitResizer"/);
 });
