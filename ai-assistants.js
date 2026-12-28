@@ -63,6 +63,7 @@ function aiAssistantFormErrors(form){
   else if(name.length>40)errs.push('이름은 40자 이하로 입력하세요.');
   if(String(f.description==null?'':f.description).length>200)errs.push('설명은 200자 이하로 입력하세요.');
   if(String(f.instructions==null?'':f.instructions).length>20000)errs.push('지침서는 20,000자 이하로 입력하세요.');
+  if(String(f.usage_guide==null?'':f.usage_guide).length>10000)errs.push('직원용 사용 지침은 10,000자 이하로 입력하세요.');
   const knowledge=String(f.knowledge==null?'':f.knowledge);
   if(knowledge.length>60000)errs.push('참고자료는 60,000자 이하로 입력하세요.');
   const maxTok=f.max_output_tokens==null?4000:Number(f.max_output_tokens);
@@ -481,6 +482,66 @@ function aiProviderKeyBadge(status,id){
 }
 // 첨부 사진 상한 및 클립보드·드래그앤드롭 이미지 추출(윈도우 캡처 png/bmp/jpeg/webp 등 image/* 및 확장자 폴백 허용)
 const AI_MAX_IMAGES=4;
+function escAi(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function aiHasUsageGuide(raw){return String(raw==null?'':raw).trim().length>0;}
+function aiParseUsageGuide(raw){
+  const text=String(raw==null?'':raw).replace(/\r\n?/g,'\n').trim();
+  if(!text)return [];
+  const sections=[];
+  let cur=null;
+  const ensureSec=()=>{if(!cur){cur={title:'',blocks:[]};sections.push(cur);}return cur;};
+  const flushList=buf=>{if(buf.length){ensureSec().blocks.push({type:'list',items:buf.slice()});buf.length=0;}};
+  const flushTable=buf=>{if(buf.length){ensureSec().blocks.push({type:'table',rows:buf.slice()});buf.length=0;}};
+  let listBuf=[],tableBuf=[];
+  const lines=text.split('\n');
+  for(let i=0;i<lines.length;i++){
+    const line=lines[i].trim();
+    if(!line){flushList(listBuf);flushTable(tableBuf);continue;}
+    const hm=/^##\s+(.+)$/.exec(line);
+    if(hm){flushList(listBuf);flushTable(tableBuf);cur={title:hm[1].trim(),blocks:[]};sections.push(cur);continue;}
+    if(/^\|?[\s:-]+\|[\s|:-]*$/.test(line)){continue;}
+    if(line.indexOf('|')!==-1){
+      flushList(listBuf);
+      const stripped=line.replace(/^\|/,'').replace(/\|$/,'');
+      const sep=stripped.indexOf('|');
+      const left=stripped.slice(0,sep).trim();
+      const right=stripped.slice(sep+1).trim();
+      tableBuf.push([left,right]);
+      continue;
+    }
+    const lm=/^-\s+(.+)$/.exec(line);
+    if(lm){flushTable(tableBuf);listBuf.push(lm[1].trim());continue;}
+    flushList(listBuf);flushTable(tableBuf);
+    ensureSec().blocks.push({type:'text',text:line});
+  }
+  flushList(listBuf);flushTable(tableBuf);
+  return sections;
+}
+function aiUsageGuideHtml(raw){
+  const sections=aiParseUsageGuide(raw);
+  if(!sections.length)return '';
+  return '<div class="guide-sections ai-guide-sections">'+sections.map(function(sec){
+    const title=sec.title?'<h3>'+escAi(sec.title)+'</h3>':'';
+    const body=sec.blocks.map(function(b){
+      if(b.type==='list')return '<ul>'+b.items.map(function(it){return '<li>'+escAi(it)+'</li>';}).join('')+'</ul>';
+      if(b.type==='table')return '<table class="ai-guide-table"><tbody>'+b.rows.map(function(r){return '<tr><th>'+escAi(r[0])+'</th><td>'+escAi(r[1])+'</td></tr>';}).join('')+'</tbody></table>';
+      return '<p>'+escAi(b.text)+'</p>';
+    }).join('');
+    return '<section class="guide-section ai-guide-card">'+title+body+'</section>';
+  }).join('')+'</div>';
+}
+function aiInsertGuideTemplate(value,selStart,selEnd,kind){
+  const src=String(value==null?'':value);
+  const start=Number.isInteger(selStart)?Math.max(0,Math.min(src.length,selStart)):src.length;
+  const end=Number.isInteger(selEnd)?Math.max(start,Math.min(src.length,selEnd)):start;
+  const templates={heading:'## 소제목\n',table:'항목 | 내용\n',list:'- 항목\n'};
+  const tpl=templates[kind]||'';
+  if(!tpl)return {value:src,cursor:end};
+  const before=src.slice(0,start),after=src.slice(end);
+  const prefix=before&&!/\n$/.test(before)?'\n':'';
+  const next=before+prefix+tpl+after;
+  return {value:next,cursor:(before+prefix+tpl).length};
+}
 function aiIsImageFile(file){
   if(!file)return false;
   if(typeof file.type==='string'&&file.type.toLowerCase().startsWith('image/'))return true;
@@ -534,11 +595,10 @@ function aiExtractDroppedImages(dataTransfer){
 /* ai-assistants:test-end */
 
 /* ── 아래부터 DOM·네트워크 코드(시험 블록 밖) ── */
-function escAi(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
 
 let SB=null,ME={},AI_ROOT=null,AI_SUBTAB='chat',AI_STYLE_INJECTED=false;
 let AI_ASSISTANTS=[],AI_ERROR='';
-let AI_ACTIVE_ASSISTANT=null,AI_MESSAGES=[],AI_SENDING=false,AI_CONV=0,AI_REQ=0,AI_UID=null,AI_CONVERSATION_ID=null,AI_IMAGES=[];
+let AI_ACTIVE_ASSISTANT=null,AI_MESSAGES=[],AI_SENDING=false,AI_CONV=0,AI_REQ=0,AI_UID=null,AI_CONVERSATION_ID=null,AI_IMAGES=[],AI_GUIDE_OPEN=true;
 let AI_ASSISTANT_EDIT_GENERATION=0,AI_MODEL_EDIT_GENERATION=0;
 let AI_ADMIN_ASSISTANTS=[],AI_ADMIN_MODELS=[],AI_PROVIDER_ROWS=[],AI_PROVIDER_KEYS=null,AI_EDIT_ASSISTANT=null,AI_EDIT_ERRORS=[],AI_MODEL_EDIT=null;
 let AI_USAGE_ROWS=[],AI_NOTICE='',AI_HELP_OPEN=false;
@@ -577,9 +637,30 @@ function ensureStyle(){
     '.ai-card-desc{font-size:12px;color:var(--gray)}'+
     '.ai-card-badge{font-size:11px;color:var(--gold)}'+
     '.ai-chat-card{max-width:100%;position:relative;transition:border-color .15s ease,box-shadow .15s ease}'+
+    '.ai-chat-split{display:grid;grid-template-columns:minmax(0,42fr) minmax(0,58fr);gap:14px;align-items:start}'+
+    '.ai-chat-split.is-guide-collapsed{grid-template-columns:minmax(0,1fr)}'+
+    '.ai-chat-split .ai-chat-card{margin-bottom:0;min-width:0}'+
+    '.ai-guide-panel{position:sticky;top:12px;max-height:calc(100vh - 110px);display:flex;flex-direction:column;gap:8px;margin-bottom:0;min-width:0;padding:12px 14px}'+
+    '.ai-chat-split.is-guide-collapsed .ai-guide-panel{position:static;max-height:none;padding:10px 14px}'+
+    '.ai-guide-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}'+
+    '.ai-guide-head h3{margin:0;font-size:14px;color:var(--mint)}'+
+    '.ai-guide-body{overflow-y:auto;min-height:0;flex:1;padding-right:4px}'+
+    '.ai-guide-body[hidden]{display:none}'+
+    '.ai-guide-sections.guide-sections{grid-template-columns:minmax(0,1fr);gap:10px}'+
+    '.ai-guide-card h3{margin:0 0 6px;font-size:13px;color:var(--ink)}'+
+    '.ai-guide-card p{margin:4px 0;font-size:12.5px;line-height:1.6;color:var(--gray);overflow-wrap:anywhere}'+
+    '.ai-guide-card ul{margin:6px 0 0;padding-left:18px;font-size:12.5px;line-height:1.6;color:var(--gray);overflow-wrap:anywhere}'+
+    '.ai-guide-table{width:100%;border-collapse:collapse;margin:6px 0 0;font-size:12px}'+
+    '.ai-guide-table th,.ai-guide-table td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top;position:static;overflow-wrap:anywhere}'+
+    '.ai-guide-table th{width:34%;background:rgba(47,217,196,.08);color:var(--mint);font-weight:700}'+
+    '.ai-guide-table td{color:var(--ink)}'+
+    '.ai-guide-editor{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:start}'+
+    '.ai-guide-toolbar{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 6px}'+
+    '.ai-guide-preview{border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:10px;min-height:160px;max-height:360px;overflow-y:auto}'+
     '.ai-chat-card.is-dragover{border-color:var(--mint)!important;box-shadow:0 0 0 2px rgba(47,217,196,.25) inset}'+
     '.ai-chat-card.is-dragover::after{content:\'여기에 사진을 놓아 첨부하세요 (최대 4장)\';position:absolute;inset:8px;border:2px dashed var(--mint);border-radius:10px;background:rgba(10,20,18,.82);color:var(--mint);font-weight:700;font-size:14px;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:5}'+
     '.ai-msgs{max-height:50vh;overflow-y:auto;display:flex;flex-direction:column;gap:8px;margin:10px 0;padding:6px 0}'+
+    '.ai-chat-split .ai-msgs{max-height:58vh}'+
     '.ai-msg{max-width:92%;border-radius:10px;padding:8px 10px;font-size:13.5px;white-space:pre-wrap;overflow-wrap:break-word}'+
     '.ai-msg-user{align-self:flex-end;background:var(--mint-dk);color:var(--ink)}'+
     '.ai-msg-assistant{align-self:flex-start;background:var(--panel);border:1px solid var(--line)}'+
@@ -599,6 +680,7 @@ function ensureStyle(){
     '.ai-txt-def{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;line-height:1.55;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px;margin:4px 0;font-family:inherit;max-width:100%}'+
     '.ai-txt-row textarea{width:100%;box-sizing:border-box;min-height:48px;font-size:13px;line-height:1.55}'+
     '.ai-wrap .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}'+
+    '@media(max-width:899px){.ai-chat-split{grid-template-columns:minmax(0,1fr)}.ai-guide-panel{position:static;max-height:none}.ai-guide-body{max-height:42vh;overflow-y:auto}.ai-guide-editor{grid-template-columns:minmax(0,1fr)}}'+
     '@media(max-width:480px){.ai-cards{grid-template-columns:repeat(auto-fill,minmax(120px,1fr))}.ai-wrap .grid{grid-template-columns:1fr}}';
   const style=document.createElement('style');
   style.id='ai-assistants-style';
@@ -622,7 +704,7 @@ async function renderAIAssistants(container,ctx){
 function resetAiState(){
   AI_ASSISTANT_EDIT_GENERATION++;AI_MODEL_EDIT_GENERATION++;
   AI_CONV++;AI_REQ++;
-  AI_ACTIVE_ASSISTANT=null;AI_MESSAGES=[];AI_SENDING=false;AI_IMAGES=[];AI_SUBTAB='chat';
+  AI_ACTIVE_ASSISTANT=null;AI_MESSAGES=[];AI_SENDING=false;AI_IMAGES=[];AI_SUBTAB='chat';AI_GUIDE_OPEN=true;
   aiTextSetOverrides([]);AI_ASSISTANTS=[];AI_ERROR='';AI_ADMIN_ASSISTANTS=[];AI_ADMIN_MODELS=[];AI_EDIT_ASSISTANT=null;AI_EDIT_ERRORS=[];AI_MODEL_EDIT=null;AI_USAGE_ROWS=[];AI_NOTICE='';AI_PENDING_EDIT_ID=null;
 }
 
@@ -711,11 +793,6 @@ function renderShell(){
     });
   });
   renderActiveSection();
-  const subnav=AI_ROOT.querySelector('.ai-subnav');
-  if(window.HubHelp&&subnav){
-    const tab=tabs.find(t=>t.key===AI_SUBTAB)||tabs[0];
-    window.HubHelp.mount(AI_ROOT,'ai.'+tab.key,tab.label,subnav);
-  }
 }
 
 function renderActiveSection(){
@@ -764,6 +841,7 @@ function renderChatSection(root){
 function startFreshConversation(){AI_CONV++;AI_REQ++;AI_MESSAGES=[];AI_SENDING=false;AI_IMAGES=[];AI_CONVERSATION_ID=(window.crypto&&crypto.randomUUID)?crypto.randomUUID():('xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{const r=Math.random()*16|0;return(c==='x'?r:(r&3|8)).toString(16);}));}
 function openAiChat(id){
   AI_ACTIVE_ASSISTANT=AI_ASSISTANTS.find(function(a){return a.id===id;})||null;
+  AI_GUIDE_OPEN=!(typeof window!=='undefined'&&typeof window.innerWidth==='number'&&window.innerWidth<900);
   startFreshConversation();
   renderActiveSection();
 }
@@ -836,12 +914,24 @@ function aiMessageHtml(msg,idx){
 function renderChatPanel(root){
   if(!root||root.isConnected===false)return;
  const a=AI_ACTIVE_ASSISTANT,tooLong=aiConversationTooLong(aiHistoryForRequest(AI_MESSAGES)),editBtn=ME.role==='owner'?'<button class="mini" data-ai-quick-edit>⚙️ 프롬프트 수정</button>':'';
- root.innerHTML='<div class="card ai-chat-card"><div class="rowflex" style="justify-content:space-between;align-items:center"><h2>'+escAi(a.icon||'\uD83E\uDD16')+' '+escAi(a.name)+'</h2><div class="rowflex">'+editBtn+'<button class="mini'+(tooLong?' stamp':'')+'" data-ai-new>\uC0C8 \uB300\uD654</button><button class="mini" data-ai-back>\u2190 \uBAA9\uB85D</button></div></div><div class="sub">'+escAi(a.description||'')+'</div>'+
+ const hasGuide=aiHasUsageGuide(a&&a.usage_guide);
+ const guidePanel=hasGuide?'<aside class="card ai-guide-panel" id="aiGuidePanel" aria-label="직원용 사용 지침"><div class="ai-guide-head"><h3>📖 사용 지침</h3><button type="button" class="mini" data-ai-guide-toggle aria-expanded="'+(AI_GUIDE_OPEN?'true':'false')+'" aria-controls="aiGuideBody">'+(AI_GUIDE_OPEN?'지침 접기':'지침 펼치기')+'</button></div><div class="ai-guide-body" id="aiGuideBody"'+(AI_GUIDE_OPEN?'':' hidden')+'>'+aiUsageGuideHtml(a.usage_guide)+'</div></aside>':'';
+ const chatCardHtml='<div class="card ai-chat-card"><div class="rowflex" style="justify-content:space-between;align-items:center"><h2>'+escAi(a.icon||'\uD83E\uDD16')+' '+escAi(a.name)+'</h2><div class="rowflex">'+editBtn+'<button class="mini'+(tooLong?' stamp':'')+'" data-ai-new>\uC0C8 \uB300\uD654</button><button class="mini" data-ai-back>\u2190 \uBAA9\uB85D</button></div></div><div class="sub">'+escAi(a.description||'')+'</div>'+
  (tooLong?'<div class="hint" role="alert">'+escAi(aiUiText('too_long'))+'</div>':'')+
  '<div class="ai-msgs" id="aiMsgs">'+(AI_MESSAGES.length?AI_MESSAGES.map(aiMessageHtml).join(''):'<div class="empty">'+escAi(aiUiText('chat_empty'))+'</div>')+'</div>'+
  (!AI_MESSAGES.length&&Array.isArray(a.starters)&&a.starters.length?'<div class="rowflex">'+a.starters.slice(0,4).map((v,i)=>'<button class="mini" data-ai-starter="'+i+'">'+escAi(v)+'</button>').join('')+'</div>':'')+
  '<div class="ai-photo-bar"><label class="mini" for="aiPhotos">📎 \uC0AC\uC9C4 (\uCD5C\uB300 4\uC7A5 · \uB04C\uC5B4\uB193\uAE30·Ctrl+V \uBD99\uC5EC\uB123\uAE30 \uAC00\uB2A5)</label><input id="aiPhotos" type="file" accept="image/*" multiple data-drop-ready="1"></div>'+(aiPhotoNotice(a)?'<div class="sub" id="aiPhotoNotice" role="note">'+escAi(aiPhotoNotice(a))+'</div>':'')+'<div class="sub" id="aiPhotoStatus"></div><div class="ai-photo-previews" id="aiPhotoPreviews" hidden></div>'+
  (AI_SENDING?'<div class="sub">'+escAi(aiUiText('thinking'))+'</div>':'')+'<textarea id="aiInput" placeholder="\uBA54\uC2DC\uC9C0\uB97C \uC785\uB825\uD558\uC138\uC694(Ctrl+Enter\uB85C \uBCF4\uB0B4\uAE30 · \uC0AC\uC9C4 \uB04C\uC5B4\uB193\uAE30·Ctrl+V \uBD99\uC5EC\uB123\uAE30 \uAC00\uB2A5)"></textarea><div class="rowflex" style="justify-content:flex-end"><button class="mini stamp" id="aiSendBtn"'+((AI_SENDING||tooLong)?' disabled':'')+'>\uBCF4\uB0B4\uAE30</button></div><div class="hint" id="aiChatErr"></div></div>';
+ root.innerHTML=hasGuide?('<div class="ai-chat-split'+(AI_GUIDE_OPEN?'':' is-guide-collapsed')+'">'+guidePanel+chatCardHtml+'</div>'):chatCardHtml;
+ const guideBtn=root.querySelector('[data-ai-guide-toggle]');
+ if(guideBtn)guideBtn.addEventListener('click',function(){
+  AI_GUIDE_OPEN=!AI_GUIDE_OPEN;
+  const split=root.querySelector('.ai-chat-split'),body=root.querySelector('#aiGuideBody');
+  if(split&&split.classList)split.classList.toggle('is-guide-collapsed',!AI_GUIDE_OPEN);
+  if(body)body.hidden=!AI_GUIDE_OPEN;
+  if(guideBtn.setAttribute)guideBtn.setAttribute('aria-expanded',AI_GUIDE_OPEN?'true':'false');
+  guideBtn.textContent=AI_GUIDE_OPEN?'지침 접기':'지침 펼치기';
+ });
  root.querySelector('[data-ai-back]').addEventListener('click',closeAiChat);root.querySelector('[data-ai-new]').addEventListener('click',function(){startFreshConversation();renderActiveSection();});
  const quickEdit=root.querySelector('[data-ai-quick-edit]');if(quickEdit)quickEdit.addEventListener('click',function(){AI_PENDING_EDIT_ID=a.id;AI_ACTIVE_ASSISTANT=null;AI_SUBTAB='manage';renderShell();});
  const input=root.querySelector('#aiInput');input.addEventListener('keydown',function(e){if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();sendAiMessage();}});
@@ -873,7 +963,7 @@ function renderChatPanel(root){
  }
  renderAiPhotoPreviews(root);
  root.querySelectorAll('[data-ai-starter]').forEach(b=>b.addEventListener('click',()=>{input.value=(a.starters||[])[Number(b.getAttribute('data-ai-starter'))]||'';input.focus();}));root.querySelector('#aiSendBtn').addEventListener('click',sendAiMessage);
- const msgs=root.querySelector('#aiMsgs');if(msgs)msgs.scrollTop=msgs.scrollHeight;
+ const msgs=root.querySelector('#aiMsgs');if(msgs&&AI_MESSAGES.length>0)msgs.scrollTop=msgs.scrollHeight;
  root.querySelectorAll('[data-ai-copy]').forEach(b=>b.addEventListener('click',()=>{const m=AI_MESSAGES[Number(b.getAttribute('data-ai-copy'))];if(m&&navigator.clipboard)navigator.clipboard.writeText(aiDisplayContent(m.content)).catch(()=>{});}));
  root.querySelectorAll('[data-ai-csv]').forEach(b=>b.addEventListener('click',()=>{const ids=b.getAttribute('data-ai-csv').split('::'),m=AI_MESSAGES[Number(ids[0])],csv=aiCsvBlocks(aiDisplayContent(m&&m.content))[Number(ids[1])];if(!csv)return;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['\ufeff'+csv],{type:'text/csv;charset=utf-8'}));a.download=aiCsvFileName(AI_ACTIVE_ASSISTANT.name);a.click();URL.revokeObjectURL(a.href);}));
 }
@@ -926,7 +1016,7 @@ async function sendAiMessage(){
 
 /* ── 원장 화면 1: 도우미 관리(설계서 4-3-1) ── */
 function blankAssistant(){
-  return {id:null,name:'',icon:'🤖',description:'',instructions:'',knowledge:'',model_ref:null,fallback_model_ref:null,effort:'',max_output_tokens:4000,visible_roles:['staff','manager','chief','owner'],enabled:true,web_search:false,starters:[]};
+  return {id:null,name:'',icon:'🤖',description:'',instructions:'',usage_guide:'',knowledge:'',model_ref:null,fallback_model_ref:null,effort:'',max_output_tokens:4000,visible_roles:['staff','manager','chief','owner'],enabled:true,web_search:false,starters:[]};
 }
 
 async function renderManageSection(root){
@@ -1024,6 +1114,16 @@ function drawAssistantForm(){
     '<div class="fld"><label>아이콘</label><input id="aiFIcon" value="'+escAi(a.icon||'🤖')+'" maxlength="8"></div>'+
     '<div class="fld w4"><label>설명(직원 카드에 보임)</label><input id="aiFDesc" value="'+escAi(a.description||'')+'"></div>'+
     '<div class="fld w4"><label>지침서(직원에게 안 보임)</label><textarea id="aiFInstr" style="min-height:140px">'+escAi(a.instructions||'')+'</textarea></div>'+
+    '<div class="fld w4"><label>📖 직원용 사용 지침(채팅창에 보임, 최대 10,000자) <span class="sub" id="aiFGuideLen">'+(a.usage_guide||'').length+'자</span></label>'+
+    '<div class="ai-guide-toolbar">'+
+      '<button type="button" class="mini" data-ai-guide-tpl="heading">+ 소제목 (## )</button>'+
+      '<button type="button" class="mini" data-ai-guide-tpl="table">+ 표 (항목 | 내용)</button>'+
+      '<button type="button" class="mini" data-ai-guide-tpl="list">+ 목록 (- )</button>'+
+    '</div>'+
+    '<div class="ai-guide-editor">'+
+      '<textarea id="aiFUsageGuide" maxlength="10000" style="min-height:160px" placeholder="## 사용 방법\n- 질문을 한 줄로 적어 주세요.\n\n## 예시\n질문 | 기대 답변">'+escAi(a.usage_guide||'')+'</textarea>'+
+      '<div class="ai-guide-preview" id="aiFGuidePreview" aria-label="직원용 사용 지침 미리보기">'+(aiUsageGuideHtml(a.usage_guide)||'<div class="sub">지침을 입력하면 직원 채팅창 왼쪽에 보일 모습이 여기 나타나요. 비워 두면 채팅창 1열 전체 폭으로 보여요.</div>')+'</div>'+
+    '</div></div>'+
     '<div class="fld w4"><label>참고자료(직원에게 안 보임, 최대 60,000자) <span class="sub" id="aiFKnowLen">'+(a.knowledge||'').length+'자</span></label><textarea id="aiFKnow" style="min-height:100px">'+escAi(a.knowledge||'')+'</textarea></div>'+
     '<div class="fld w2"><label>모델</label><select id="aiFModel">'+aiModelOptionsHtml(a.model_ref)+'</select></div>'+
     '<div class="fld w2"><label>예비 모델(없어도 됨)</label><select id="aiFFallback">'+aiModelOptionsHtml(a.fallback_model_ref)+'</select></div>'+
@@ -1042,6 +1142,24 @@ function drawAssistantForm(){
     '<div class="rowflex" style="margin-top:10px"><button class="mini stamp" id="aiFSave">저장</button><button class="mini" id="aiFCancel">취소</button><button class="mini" id="aiFTest">미리 시험</button></div>'+
     '<div class="hint" id="aiFMsg"></div><div id="aiFTestArea"></div></div>';
   wrap.querySelector('#aiFKnow').addEventListener('input',function(e){wrap.querySelector('#aiFKnowLen').textContent=e.target.value.length+'자';});
+  const guideIn=wrap.querySelector('#aiFUsageGuide'),guideLen=wrap.querySelector('#aiFGuideLen'),guidePrev=wrap.querySelector('#aiFGuidePreview');
+  const syncGuidePreview=function(){
+    if(!guideIn)return;
+    const val=guideIn.value||'';
+    if(guideLen)guideLen.textContent=val.length+'자';
+    if(guidePrev)guidePrev.innerHTML=aiUsageGuideHtml(val)||'<div class="sub">지침을 입력하면 직원 채팅창 왼쪽에 보일 모습이 여기 나타나요. 비워 두면 채팅창 1열 전체 폭으로 보여요.</div>';
+  };
+  if(guideIn)guideIn.addEventListener('input',syncGuidePreview);
+  Array.prototype.forEach.call(wrap.querySelectorAll('[data-ai-guide-tpl]'),function(btn){
+    btn.addEventListener('click',function(){
+      if(!guideIn)return;
+      const ins=aiInsertGuideTemplate(guideIn.value,guideIn.selectionStart,guideIn.selectionEnd,btn.getAttribute('data-ai-guide-tpl'));
+      guideIn.value=ins.value;
+      if(typeof guideIn.focus==='function')guideIn.focus();
+      if(typeof guideIn.setSelectionRange==='function')guideIn.setSelectionRange(ins.cursor,ins.cursor);
+      syncGuidePreview();
+    });
+  });
   wrap.querySelector('#aiFSave').addEventListener('click',saveAssistantForm);
   wrap.querySelector('#aiFCancel').addEventListener('click',function(){AI_ASSISTANT_EDIT_GENERATION++;AI_EDIT_ASSISTANT=null;drawManageSection(AI_ROOT.querySelector('#aiSection'));});
   wrap.querySelector('#aiFTest').addEventListener('click',testAssistantForm);
@@ -1055,6 +1173,7 @@ function readAssistantForm(){
     icon:wrap.querySelector('#aiFIcon').value||'🤖',
     description:wrap.querySelector('#aiFDesc').value,
     instructions:wrap.querySelector('#aiFInstr').value,
+    usage_guide:wrap.querySelector('#aiFUsageGuide')?wrap.querySelector('#aiFUsageGuide').value:'',
     knowledge:wrap.querySelector('#aiFKnow').value,
     model_ref:wrap.querySelector('#aiFModel').value||null,
     fallback_model_ref:wrap.querySelector('#aiFFallback').value||null,
@@ -1072,7 +1191,7 @@ async function saveAssistantForm(){
   const form=readAssistantForm();
   const errs=aiAssistantFormErrors(form);
   AI_EDIT_ERRORS=errs;
-  if(errs.length){drawAssistantForm();return;}
+  if(errs.length){AI_EDIT_ASSISTANT=Object.assign({},AI_EDIT_ASSISTANT||blankAssistant(),form);drawAssistantForm();return;}
   const msgEl=AI_ROOT.querySelector('#aiFMsg');
   try{
     if(editId){

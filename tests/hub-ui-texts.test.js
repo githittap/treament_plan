@@ -288,7 +288,7 @@ test('⚙️ 허브 설정 탭: 원장 전용 묶음에 계정·권한 다음으
   assert.equal(st.ctx.visibleTabKeys().has('owner'),false);
   assert.match(hr,/else if\(TAB==='hubset'\)\{if\(window\.HubUi\)await window\.HubUi\.renderSettings\(m,\{sb,me:ME\}\)/);
   assert.match(hr,/<script src="hub-texts\.js\?v=\d+"><\/script>\s*<script src="hub-activity\.js\?v=\d+"><\/script>\s*<script src="security-pledge\.js\?v=[0-9a-z]+"><\/script>\s*<script src="wage-hourly\.js\?v=\d+"><\/script>\s*<script src="spend-cycle\.js\?v=\d+"><\/script>\s*<script src="spend-cycle-ui\.js\?v=\d+"><\/script>\s*<script>\s*\/\* ═+ 설정 ═+/,'hub-texts.js와 시급제는 main 스크립트보다 먼저 불러옴');
-  assert.match(hr,/<script src="ai-assistants\.js\?v=2026122804"><\/script>/,'AI 도우미 스크립트 번호');
+  assert.match(hr,/<script src="ai-assistants\.js\?v=2026122901"><\/script>/,'AI 도우미 스크립트 번호');
 });
 
 test('가입 안내 글: 기본은 지금과 같은 글, 원장이 고치면 그 글(복사되는 글)',()=>{
@@ -400,7 +400,7 @@ test('화면: 원장에게는 「📝 글 고치기 · 🔢 숫자·기준 · �
   const n=(sec.match(/data-hub-text-save="\d+"/g)||[]).length;
 const leaveManagerTextCount=35,leaveYearEarnedTextCount=14,leaveEditTextCount=22;
   const dentwebInboxTextCount=4,dentwebMarketingTextCount=5,depSearchTextCount=19,bookingMailTextCount=20,overtimeReasonTextCount=11,holidayGbpTextCount=64+11+1+32,/* +32 = 구글 반영 제안 창·카드 안내·승인자 이름(2026-12-05 · Sol 1·2차 고침으로 23→32) */noticeAudienceTextCount=2,/* 휴진 안내 창·입력 창 단추 12개 추가 − 「다 넣었음」 1개 삭제(2026-11-28) */reviewSmsHelpTextCount=1,attRuleTextCount=41+16,attCloseBtnRemoved=1; // 2026-11-27 근무조·관리자 표시·월 마감 결재 글 41개 추가 · 옛 「이번 달 확정」 단추 글(att.close.btn) 1개 삭제 · 근태 규칙 2·3차 글 16개 추가(수기 연장 안내·배지 2 · 근무표 요약·자동 OFF·월간 공표·연차 겹침 14)
-  assert.equal(n,2052+leaveManagerTextCount+leaveYearEarnedTextCount+leaveEditTextCount+dentwebInboxTextCount+dentwebMarketingTextCount+depSearchTextCount+bookingMailTextCount+overtimeReasonTextCount+holidayGbpTextCount+noticeAudienceTextCount+reviewSmsHelpTextCount+attRuleTextCount-attCloseBtnRemoved+164+1/*12-04 수기 승인 단추(세 명 같은 「승인」)*/+2/*12-16 새 버전 알림 띠 글·단추*/+5/*12-04 근무표 저장하기 글*/-2/*12-04 안 쓰게 된 실장 승인·원장 확정 단추 글*/+13/*12-23 문의함 기각·다시 열기·일괄 기각*/+1/*12-28 휴진 월말 알림 그만보기*/+3/*12-28 휴진 월말 상단 띠·전 직원 완료 오류*/+2/*12-28 방문자 관제 탭 이름·사용법*/+1/*12-28 매직인포 사용법*/,'기존 글과 덴트웹·입금 검색·예약메일·연장 사유·병원 휴진 단축·리뷰 요청·문의함 기각·방문자 관제·매직인포 안내 문구에 저장 단추가 있음');
+  assert.equal(n,2052+leaveManagerTextCount+leaveYearEarnedTextCount+leaveEditTextCount+dentwebInboxTextCount+dentwebMarketingTextCount+depSearchTextCount+bookingMailTextCount+overtimeReasonTextCount+holidayGbpTextCount+noticeAudienceTextCount+reviewSmsHelpTextCount+attRuleTextCount-attCloseBtnRemoved+164+1/*12-04 수기 승인 단추(세 명 같은 「승인」)*/+2/*12-16 새 버전 알림 띠 글·단추*/+5/*12-04 근무표 저장하기 글*/-2/*12-04 안 쓰게 된 실장 승인·원장 확정 단추 글*/+13/*12-23 문의함 기각·다시 열기·일괄 기각*/+1/*12-28 휴진 월말 알림 그만보기*/+3/*12-28 휴진 월말 상단 띠·전 직원 완료 오류*/+2/*12-28 방문자 관제 탭 이름·사용법*/+1/*12-28 매직인포 사용법*/+1/*12-29 휴진 안내 오늘 하루 보지 않기*/,'기존 글과 덴트웹·입금 검색·예약메일·연장 사유·병원 휴진 단축·리뷰 요청·문의함 기각·방문자 관제·매직인포 안내 문구에 저장 단추가 있음');
   assert.deepEqual(clone(helpers().hubTextDefs().filter(d=>d.key.startsWith('mdeck.')).map(d=>d.key)),[
     'title','hint','search','cat_all','view','edit','new','empty','loading','error','private','back','popup_blocked'
   ].map(k=>'mdeck.'+k),'업무매뉴얼 화면 글 13개가 모두 글 고치기 목록에 있음');
@@ -459,7 +459,7 @@ test('화면: 🔢 숫자·기준 — 근태 기준 7개, 잘못된 값은 DB �
   await t.render({id:'o1',role:'owner'});
   await t.click('[hub-subtab]=settings');
   const sec=t.section.innerHTML;
-  assert.equal((sec.match(/data-hub-set-save="\d+"/g)||[]).length,6+7+5+2+4+1+8+1+1+6+1+7+3+11+1+1+5+3+4+2+2+1+1); // +1 = 월말 알림 상단 띠 모드(2026-12-28) // +1 = 다음 달 일정 입력 시 월말 알림 숨김(2026-12-28) // +2 = 구글 반영 제안 창·승인하는 사람 2(2026-12-05) // +2 = 휴진·단축 진료 안내 창 켬/끔·띄우는 기간(2026-11-28) // +4 = 휴게시간 점심·저녁 시작·끝(2026-11-27 2차) // +3 = 근무조별 지각 기준 A·B·C(2026-11-27) // +5 = 연장 사유 필수 직무별 켬/끔(2026-11-26)
+  assert.equal((sec.match(/data-hub-set-save="\d+"/g)||[]).length,6+7+5+2+4+1+8+1+1+6+1+7+3+11+1+1+5+3+4+2+2+1+1+1); // +1 = 휴진 안내 대상 역할(2026-12-29) // +1 = 월말 알림 상단 띠 모드(2026-12-28) // +1 = 다음 달 일정 입력 시 월말 알림 숨김(2026-12-28) // +2 = 구글 반영 제안 창·승인하는 사람 2(2026-12-05) // +2 = 휴진·단축 진료 안내 창 켬/끔·띄우는 기간(2026-11-28) // +4 = 휴게시간 점심·저녁 시작·끝(2026-11-27 2차) // +3 = 근무조별 지각 기준 A·B·C(2026-11-27) // +5 = 연장 사유 필수 직무별 켬/끔(2026-11-26)
   assert.match(sec,/id="hubSetIn_0" type="time" value="09:50"/,'지금 값(표에서 읽음)');
   assert.match(sec,/처음 값 09:40/);
   assert.match(sec,/<span id="hubSetBadge_0"><span class="b ok">고침<\/span><\/span>/);

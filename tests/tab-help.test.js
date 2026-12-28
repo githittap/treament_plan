@@ -149,14 +149,13 @@ test('main 관찰자는 하나이며 여러 내용 변화를 한 프레임에 �
  assert.match(hr,/HubHelp\.watch\(m,\(\)=>mountHubTabHelp\(m\)\)/);
 });
 
-test('AI 직원 화면은 기존 사용법 1개, 원장은 기존 1개와 하위 탭 1개만 둔다',()=>{
+test('AI 화면은 모든 역할에서 중복 없이 자체 사용법 1개만 둔다',()=>{
  const shell=read('ai-assistants.js').match(/function renderShell\(\)\{[\s\S]*?(?=\nfunction renderActiveSection)/)[0];
  for(const role of ['staff','manager','chief','owner']){
   const mounts=[],root={innerHTML:'',querySelector(selector){return selector==='.ai-subnav'?(this.innerHTML.includes('ai-subnav')?{}:null):{addEventListener(){}};},querySelectorAll(){return [];}};
   vm.runInNewContext(shell+';renderShell();',{ME:{role},AI_ROOT:root,AI_SUBTAB:'chat',AI_HELP_OPEN:false,aiHelpHtml(){return '';},bindHelpCopyButtons(){},renderActiveSection(){},window:{HubHelp:{mount(...args){mounts.push(args);}}}});
   assert.equal((root.innerHTML.match(/data-ai-help-toggle/g)||[]).length,1);
-  assert.equal(mounts.length,role==='owner'?1:0);
-  if(role==='owner')assert.equal(mounts[0][1],'ai.chat');
+  assert.equal(mounts.length,0,'HubHelp 중복 마운트 제거');
  }
 });
 test('연차 달력·목록 사용법은 상위 캘린더 선택과 다른 줄에 붙는다',()=>{

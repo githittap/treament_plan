@@ -6,7 +6,7 @@ function helpers(){
   assert.ok(block,'ai-assistants.js에 순수 helper 블록이 없습니다.');
   const c={};
   vm.createContext(c);
-  vm.runInContext(block+';this.h={aiRoleLabel,aiProviderLabel,aiWon,aiWonLabel,aiModelPriceLabel,aiGroupModelsByProvider,aiAssistantFormErrors,aiChatInputError,aiDisplayContent,aiErrorMessage,aiAdminAssistantReady,aiUsageSummarize,aiNormalizeInvokeError,aiUnwrapInvoke,aiWriteErrorMessage,aiIsStaleResponse,aiUserChanged,aiHistoryForRequest,aiConversationTooLong,aiCostSummaryLabel,aiHelpSectionsFor,aiHelpErrorRows,AI_HELP_SECTIONS,AI_HELP_EXAMPLES,AI_ERROR_MESSAGES,aiCsvFileName,aiCsvBlocks,aiPhotoNotice,aiProviderKeyBadge,AI_MAX_IMAGES,aiIsImageFile,aiExtractClipboardImages,aiDataTransferHasFiles,aiExtractDroppedImages};',c);
+  vm.runInContext(block+';this.h={escAi,aiHasUsageGuide,aiParseUsageGuide,aiUsageGuideHtml,aiInsertGuideTemplate,aiRoleLabel,aiProviderLabel,aiWon,aiWonLabel,aiModelPriceLabel,aiGroupModelsByProvider,aiAssistantFormErrors,aiChatInputError,aiDisplayContent,aiErrorMessage,aiAdminAssistantReady,aiUsageSummarize,aiNormalizeInvokeError,aiUnwrapInvoke,aiWriteErrorMessage,aiIsStaleResponse,aiUserChanged,aiHistoryForRequest,aiConversationTooLong,aiCostSummaryLabel,aiHelpSectionsFor,aiHelpErrorRows,AI_HELP_SECTIONS,AI_HELP_EXAMPLES,AI_ERROR_MESSAGES,aiCsvFileName,aiCsvBlocks,aiPhotoNotice,aiProviderKeyBadge,AI_MAX_IMAGES,aiIsImageFile,aiExtractClipboardImages,aiDataTransferHasFiles,aiExtractDroppedImages};',c);
   return c.h;
 }
 
@@ -454,7 +454,7 @@ test('v2 화면 글: 영어 안내가 없고 한국어 라벨이며, 파일 맨 
   assert.match(js,/🔎 웹검색/);
   assert.match(js,/💬 대화 시작 문장/);
   assert.notEqual(fs.readFileSync(path.join(root,'ai-assistants.js'))[0],0xEF,'맨 앞 BOM 없음');
-  assert.match(read('hr.html'),/<script src="ai-assistants\.js\?v=2026122804"><\/script>/);
+  assert.match(read('hr.html'),/<script src="ai-assistants\.js\?v=2026122901"><\/script>/);
   assert.doesNotMatch(read('hr.html'),/ai-assistants\.js\?v=20260929/);
   assert.match(js,/\.ai-card\{[^}]*color:var\(--ink\)/,'카드 기본 글자색은 --ink');
   assert.match(js,/\.ai-card-icon\{[^}]*color:var\(--ink\)/,'카드 아이콘 색은 --ink');
@@ -726,4 +726,99 @@ test('화면 시험: 전송 중 드롭 사진 보존·빈 입력 오류 자동 �
   assert.equal(card.classList.contains('is-dragover'),true);
   await t.trigger('.ai-chat-card','dragend',{});
   assert.equal(card.classList.contains('is-dragover'),false);
+});
+
+test('사용 지침 파서·틀 삽입·검증·XSS 방어: ## 다크 카드, | 2열 표, - 목록, 스크립트 이스케이프',()=>{
+  const h=helpers();
+  assert.equal(h.aiHasUsageGuide(''),false);
+  assert.equal(h.aiHasUsageGuide('   \n '),false);
+  assert.equal(h.aiHasUsageGuide('## 안내'),true);
+  assert.equal(h.aiUsageGuideHtml(''), '');
+  const md=[
+    '## 사용 방법',
+    '첫 줄 설명 <script>alert(1)</script>',
+    '- 항목 하나 <img src=x onerror=alert(2)>',
+    '- 항목 둘',
+    '',
+    '## 입력 예시',
+    '항목 | 내용',
+    '---|---',
+    '상황 | 예약 변경 <b>테스트</b>'
+  ].join('\n');
+  const html=h.aiUsageGuideHtml(md);
+  assert.match(html,/class="guide-sections ai-guide-sections"/);
+  assert.match(html,/<h3>사용 방법<\/h3>/);
+  assert.match(html,/<ul><li>항목 하나 &lt;img src=x onerror=alert\(2\)&gt;<\/li><li>항목 둘<\/li><\/ul>/);
+  assert.match(html,/&lt;script&gt;alert\(1\)&lt;\/script&gt;/);
+  assert.doesNotMatch(html,/<script|<img|<b>/);
+  assert.match(html,/<table class="ai-guide-table"><tbody><tr><th>항목<\/th><td>내용<\/td><\/tr><tr><th>상황<\/th><td>예약 변경 &lt;b&gt;테스트&lt;\/b&gt;<\/td><\/tr><\/tbody><\/table>/);
+  // 틀 삽입 버튼
+  const h1=h.aiInsertGuideTemplate('',0,0,'heading');
+  assert.equal(h1.value,'## 소제목\n');
+  const t1=h.aiInsertGuideTemplate('첫 줄',4,4,'table');
+  assert.equal(t1.value,'첫 줄\n항목 | 내용\n');
+  const l1=h.aiInsertGuideTemplate('첫 줄\n',4,4,'list');
+  assert.equal(l1.value,'첫 줄\n- 항목\n');
+  // 유효성 검사(10,000자 상한)
+  assert.equal(h.aiAssistantFormErrors({name:'봇',visible_roles:['staff'],usage_guide:'가'.repeat(10000)}).length,0);
+  assert.match(h.aiAssistantFormErrors({name:'봇',visible_roles:['staff'],usage_guide:'가'.repeat(10001)}).join(' '),/10,000자 이하/);
+});
+
+test('화면 시험: 좌우 분할(지침 있음 vs 없음) · #aiMsgs 분리 · 빈 대화 스크롤 방지 · 중복 사용법 1개',async()=>{
+  const t=harness({assistants:[
+    {id:'G',name:'지침봇',icon:'📘',description:'설명',ready:true,sort_order:1,usage_guide:'## 안내\n- 질문하기\n항목 | 예시'},
+    {id:'N',name:'일반봇',icon:'🤖',description:'설명',ready:true,sort_order:2,usage_guide:''}
+  ]});
+  await t.render({id:'o1',role:'owner'});
+  // 지침 있는 도우미 → ai-chat-split + aiGuidePanel은 aiMsgs 밖
+  await t.click('[ai-open]=G');
+  assert.match(t.section.innerHTML,/class="ai-chat-split"/);
+  assert.match(t.section.innerHTML,/id="aiGuidePanel"/);
+  assert.ok(t.section.innerHTML.indexOf('id="aiGuidePanel"')<t.section.innerHTML.indexOf('id="aiMsgs"'));
+  const msgs=t.getEl('#aiMsgs');
+  msgs.scrollHeight=999;msgs.scrollTop=0;
+  await t.click('[ai-open]=G');
+  assert.equal(msgs.scrollTop,0,'메시지 0건일 때 #aiMsgs 자동 최하단 스크롤 안 함');
+  // 접기/펼치기 토글
+  await t.click('[ai-guide-toggle]');
+  assert.equal(t.getEl('#aiGuideBody').hidden,true);
+  await t.click('[ai-guide-toggle]');
+  assert.equal(t.getEl('#aiGuideBody').hidden,false);
+  // 지침 없는 도우미 → 1열 전체 폭(ai-chat-split 없음)
+  await t.click('[ai-back]');
+  await t.click('[ai-open]=N');
+  assert.doesNotMatch(t.section.innerHTML,/ai-chat-split|id="aiGuidePanel"/);
+  // hr.html 광폭 규칙 확인
+  assert.match(read('hr.html'),/main:has\(\.ai-chat-split\)\{max-width:min\(1440px,100%\)\}/);
+});
+
+test('화면 시험: 도우미 편집 유효성 오류 시 입력 중이던 긴 사용 지침과 지침서가 유실되지 않는다',async()=>{
+  const els={};
+  const makeEl=k=>els[k]=els[k]||{innerHTML:'',value:'',checked:true,textContent:'',addEventListener(){},querySelector:s=>makeEl(s),querySelectorAll:s=>s==='[data-ai-role]'?[{checked:true,getAttribute:()=>'staff'}]:s==='[data-ai-starter-input]'?[]:[],focus(){},setSelectionRange(){}};
+  const wrap=makeEl('#aiAssistantFormWrap');
+  const root=makeEl('root');
+  root.querySelector=s=>s==='#aiAssistantFormWrap'?wrap:makeEl(s);
+  const pureBlock=js.match(/\/\* ai-assistants:test-start \*\/[\s\S]*?\/\* ai-assistants:test-end \*\//)[0];
+  const formBlock=js.slice(js.indexOf('function blankAssistant()'),js.indexOf('async function testAssistantForm()'));
+  const c={window:{},document:{head:{appendChild(){}},createElement(){return {width:0,height:0};}},console,AI_ROOT:root,AI_EDIT_ASSISTANT:null,AI_EDIT_ERRORS:[],AI_ADMIN_MODELS:[],AI_ASSISTANT_EDIT_GENERATION:0,SB:{},reloadAssistants:async()=>{},drawManageSection(){},testAssistantForm(){}};
+  vm.createContext(c);
+  vm.runInContext(pureBlock+'\n'+formBlock+'\nthis.dbg={setEdit(a){AI_EDIT_ASSISTANT=a;},getEdit(){return AI_EDIT_ASSISTANT;},save:saveAssistantForm};',c);
+  c.dbg.setEdit({id:'A1',name:'기존이름',instructions:'기존지침',usage_guide:'기존사용지침',knowledge:'',visible_roles:['staff'],max_output_tokens:4000,enabled:true,starters:[]});
+  makeEl('#aiFName').value='';
+  makeEl('#aiFIcon').value='📘';
+  makeEl('#aiFDesc').value='새설명';
+  makeEl('#aiFInstr').value='수정 중이던 긴 시스템 지침';
+  makeEl('#aiFUsageGuide').value='## 새 사용 지침\n- 절대 날아가면 안 됨';
+  makeEl('#aiFKnow').value='새 참고자료';
+  makeEl('#aiFModel').value='';
+  makeEl('#aiFFallback').value='';
+  makeEl('#aiFEffort').value='';
+  makeEl('#aiFMaxTok').value='4000';
+  makeEl('#aiFEnabled').checked=true;
+  makeEl('#aiFWebSearch').checked=false;
+  await c.dbg.save();
+  assert.equal(c.dbg.getEdit().usage_guide,'## 새 사용 지침\n- 절대 날아가면 안 됨');
+  assert.equal(c.dbg.getEdit().instructions,'수정 중이던 긴 시스템 지침');
+  assert.match(wrap.innerHTML,/절대 날아가면 안 됨/);
+  assert.match(wrap.innerHTML,/이름을 입력하세요\./);
 });

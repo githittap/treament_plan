@@ -58,7 +58,7 @@ test('화면에 쓰는 글은 전부 hub-texts.js에 같은 기본값으로 등�
   for (const m of hr.matchAll(/hubT\('(hgbp\.[a-z_]+)','((?:[^'\\]|\\.)*)'/g)) used.set(m[1], m[2]);
   const reg = new Map();
   for (const m of texts.matchAll(/add\('(hgbp\.[a-z_]+)',HG,'(?:[^'\\]|\\.)*','((?:[^'\\]|\\.)*)'/g)) reg.set(m[1], m[2]);
-  assert.equal(reg.size, 112); // +3 = remind_dismiss_err·remind_banner_line·remind_banner_close(2026-12-28)
+  assert.equal(reg.size, 113); // +1 = notice_dismiss_today(2026-12-29) // +3 = remind_dismiss_err·remind_banner_line·remind_banner_close(2026-12-28)
   assert.ok(used.size >= 30);
   for (const [k, d] of used) { assert.ok(reg.has(k), '미등록 키: ' + k); assert.equal(reg.get(k), d, '기본값 불일치: ' + k); }
   // 동작·결과 이름 등 화면 코드에서 간접으로 쓰는 키도 등록돼 있음
@@ -514,10 +514,10 @@ test('B5 목록 「더 보기」: 60줄 상한을 넘는 일정도 끝까지 열
   assert.ok(!/\.limit\(60\)/.test(hr.slice(hr.indexOf('async function renderHolidayGbpCard'), hr.indexOf('function moreHolidayGbp'))));
 });
 
-test('휴진·단축 진료 안내 창(원장 11-28 캡처 23): N일 전~그날 · 평소 진료 공휴일 뺌 · 한 줄 글 · 들어올 때마다 · 화면 가림', () => {
+test('휴진·단축 진료 안내 창: N일 전~그날 · 원장 기본 제외(hgbp.notice_roles) · 공용 PC 안전 키 오늘 하루 보지 않기 · 연쇄 무충돌', () => {
   const c = {};
   vm.createContext(c);
-  vm.runInContext('function hubT(k,d,v){return v?String(d).replace(/\\{([a-z_]+)\\}/g,(m,n)=>Object.prototype.hasOwnProperty.call(v,n)?String(v[n]):m):String(d);}' + block + ';this.range=holidayGbpNoticeRange;this.rows=holidayGbpNoticeRows;this.line=holidayGbpNoticeLine;', c);
+  vm.runInContext('function hubT(k,d,v){return v?String(d).replace(/\\{([a-z_]+)\\}/g,(m,n)=>Object.prototype.hasOwnProperty.call(v,n)?String(v[n]):m):String(d);}' + block + ';this.range=holidayGbpNoticeRange;this.rows=holidayGbpNoticeRows;this.line=holidayGbpNoticeLine;this.roles=holidayGbpNoticeRoles;this.roleOk=holidayGbpNoticeRoleAllowed;this.fp=holidayGbpNoticeFingerprint;this.skipKey=holidayGbpNoticeDismissKey;', c);
   const j = x => JSON.parse(JSON.stringify(x));
   assert.deepEqual(j(c.range('2026-11-28', 3)), { from: '2026-11-28', to: '2026-12-01' }, '달 넘김');
   assert.deepEqual(j(c.range('2026-12-30', 3)), { from: '2026-12-30', to: '2027-01-02' }, '해 넘김');
@@ -537,16 +537,47 @@ test('휴진·단축 진료 안내 창(원장 11-28 캡처 23): N일 전~그날 
   assert.equal(c.line(rows[1], '2026-11-28'), '2일 뒤 · 11월 30일(월) 단축 진료 10:00~14:00 — 학회');
   assert.equal(c.line(rows[2], '2026-12-01'), '오늘 · 12월 1일(화) 휴진 — 휴진 공휴일');
   assert.equal(c.line({ date: '2026-12-25', kind: '공휴일', name: '성탄절', open_time: '10:00', close_time: '13:00', sync_gbp: true }, '2026-12-25'), '오늘 · 12월 25일(금) 단축 진료 10:00~13:00 — 성탄절');
+  // 역할 설정: 기본은 원장 제외(staff,manager,chief), 설정에 owner 포함 시 허용
+  assert.deepEqual(j(c.roles('')), ['staff', 'manager', 'chief']);
+  assert.deepEqual(j(c.roles('invalid')), ['staff', 'manager', 'chief']);
+  assert.equal(c.roleOk('owner', ''), false);
+  assert.equal(c.roleOk('staff', ''), true);
+  assert.equal(c.roleOk('manager', ''), true);
+  assert.equal(c.roleOk('chief', ''), true);
+  assert.equal(c.roleOk('owner', 'staff,manager,chief,owner'), true);
+  assert.equal(c.roleOk('staff', 'owner'), false);
+  assert.equal(c.roleOk('', 'staff,manager,chief,owner'), false);
+  // 공용 PC 안전 키: ME.id + 서울 오늘 + 일정 지문(date|kind|open|close|name)
+  const k1 = c.skipKey('user-a', '2026-12-29', rows);
+  const kReordered = c.skipKey('user-a', '2026-12-29', [...rows].reverse().concat([{ date: '2026-12-30', kind: '공휴일', name: '평소', sync_gbp: false }]));
+  assert.equal(k1, kReordered, '정렬·무시 공휴일 변경에는 지문 불변');
+  assert.notEqual(k1, c.skipKey('user-b', '2026-12-29', rows), '계정 전환 시 키 달라짐');
+  assert.notEqual(k1, c.skipKey('user-a', '2026-12-30', rows), '날짜 변경 시 키 달라짐');
+  const changedTime = rows.map((r, i) => i === 1 ? { ...r, close_time: '15:00:00' } : r);
+  const changedName = rows.map((r, i) => i === 0 ? { ...r, name: '워크숍 변경' } : r);
+  const changedKind = rows.map((r, i) => i === 0 ? { ...r, kind: '단축' } : r);
+  assert.notEqual(k1, c.skipKey('user-a', '2026-12-29', changedTime), '시간 변경 시 재노출');
+  assert.notEqual(k1, c.skipKey('user-a', '2026-12-29', changedName), '사유 변경 시 재노출');
+  assert.notEqual(k1, c.skipKey('user-a', '2026-12-29', changedKind), '종류 변경 시 재노출');
+  assert.equal(c.skipKey('', '2026-12-29', rows), '');
   const fn = hr.slice(hr.indexOf('async function maybeShowHolidayGbpNotice'), hr.indexOf('/* 월말 휴진·단축 입력 알림'));
   assert.match(fn, /hubSettingBoolean\('hgbp\.notice_on',true\)/);
   assert.match(fn, /hubSettingChecked\('hgbp\.notice_days',3\)/);
-  assert.ok(!/localStorage/.test(fn), '그만 보기 없음 — 그날이 지날 때까지 들어올 때마다');
-  assert.ok(!/canEditClinicHours\(\)\)return/.test(fn), '전 직원에게 뜸(입력 권한과 상관없음)');
+  assert.match(fn, /hubSetting\('hgbp\.notice_roles',HGBP_NOTICE_DEFAULT_ROLES\)/);
+  assert.match(fn, /holidayGbpNoticeRoleAllowed\(/);
+  assert.match(fn, /holidayGbpNoticeDismissKey\(/);
+  assert.match(fn, /localStorage\.getItem\(skipKey\)/);
+  assert.match(fn, /id="hgbpNoticeSkipTodayBtn"/);
+  assert.match(hr, /function holidayGbpNoticeDismissToday\(\)/);
   assert.match(fn, /mask\.className='mask hgbp-alert'/);
   assert.match(fn, /finally\{HGBP_NOTICE_PENDING=false;\}/);
   assert.match(hr, /\.mask\.hgbp-alert\{background:rgba\(12,22,32,\.94\)\}/, '닫아야 허브가 보임');
   assert.match(texts, /\{key:'hgbp\.notice_on',[^\n]*def:'true',kind:'bool'\}/);
   assert.match(texts, /\{key:'hgbp\.notice_days',[^\n]*def:'3',kind:'int',min:0,max:30,unit:'일'\}/);
+  assert.match(texts, /\{key:'hgbp\.notice_roles',[^\n]*def:'staff,manager,chief',kind:'rolelist'\}/);
+  assert.match(texts, /add\('hgbp\.notice_dismiss_today',[^\n]*'오늘 하루 보지 않기'\)/);
+  assert.match(texts, /add\('hgbp\.notice_hint',[^\n]*오늘 하루 보지 않기/);
+  assert.doesNotMatch(texts, /이 창은 그날이 지날 때까지 허브에 들어올 때마다 다시 뜹니다\./);
 });
 
 test('바로가기 ?open=hgbp(원장 12-01 B33): 입력 권한자면 휴진·단축 창을 열고 구글 반영 기록으로 내려감', () => {

@@ -77,5 +77,30 @@ try {
  await setUser(staff); assert.deepEqual(Object.keys((await q(`select * from public.ai_assistants_for_me() limit 1`))[0]),['id','name','icon','description','ready','sort_order']); await reset();
  await db.exec(sql); // 롤백 뒤 다시 적용해도 된다
  assert.equal((await q(`select count(*)::int n from public.ai_providers`))[0].n,7);
+ // usage_guide 확장 마이그레이션(2026-12-29): 재실행 안전·체크 제약·RPC 11키(비밀 칸 미반환)·롤백 복원 검증
+ const v2FnDef=(await q(`select pg_get_functiondef('public.ai_assistants_for_me'::regproc) d`))[0].d;
+ const guideSql=fs.readFileSync(path.join(root,'db/ai_assistants_usage_guide_20261229.sql'),'utf8');
+ const guideRollback=fs.readFileSync(path.join(root,'db/ai_assistants_usage_guide_20261229_rollback.sql'),'utf8');
+ await db.exec(guideSql); await db.exec(guideSql);
+ await q(`update public.ai_assistants set usage_guide='## 사용법\n- 질문을 적어 주세요.' where id='00000000-0000-0000-0000-00000000b001'`);
+ await assert.rejects(q(`insert into public.ai_assistants(name,usage_guide) values('over10k','${'가'.repeat(10001)}')`),/check constraint|violates/); await db.exec('rollback');
+ await q(`insert into public.ai_assistants(name,usage_guide,visible_roles) values('exact10k','${'가'.repeat(10000)}',array['staff','owner'])`);
+ await q(`delete from public.ai_assistants where name='exact10k'`);
+ await setUser(staff);
+ const cardsV3=await q(`select * from public.ai_assistants_for_me() where name like '카드%' order by name`);
+ assert.deepEqual(Object.keys(cardsV3[0]),['id','name','icon','description','ready','sort_order','starters','web_search','images_ok','fallback_images_ok','usage_guide']);
+ assert.ok(!('instructions' in cardsV3[0]) && !('knowledge' in cardsV3[0]) && !('model_ref' in cardsV3[0]),'usage_guide 추가 후에도 지침서·참고자료·모델 배정은 미반환');
+ assert.equal(cardsV3[0].usage_guide,'## 사용법\n- 질문을 적어 주세요.');
+ assert.equal(cardsV3[1].usage_guide,'','기본값은 빈 문자열');
+ await reset();
+ await assert.rejects(db.exec(`set role anon; select * from public.ai_assistants_for_me();`),/permission denied/);
+ await reset();
+ await db.exec(guideRollback);
+ assert.equal((await q(`select count(*)::int n from information_schema.columns where table_name='ai_assistants' and column_name='usage_guide'`))[0].n,0);
+ assert.equal((await q(`select pg_get_functiondef('public.ai_assistants_for_me'::regproc) d`))[0].d,v2FnDef,'usage_guide 롤백 시 v2 함수 정의 정확 복원');
+ await setUser(staff);
+ assert.deepEqual(Object.keys((await q(`select * from public.ai_assistants_for_me() limit 1`))[0]),['id','name','icon','description','ready','sort_order','starters','web_search','images_ok','fallback_images_ok']);
+ await reset();
+ await db.exec(guideSql); // 롤백 뒤 재적용 안전
  console.log('PGLITE_AI_ASSISTANTS_V2_PASS');
 } finally { await db.close(); }

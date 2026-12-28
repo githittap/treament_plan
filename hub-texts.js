@@ -2890,7 +2890,8 @@ function hubTextDefsHolidayGbp(add){
   add('hgbp.when_days',HG,'휴진·단축 진료 안내 창 — 그날이 이틀 이상 뒤일 때 앞에 붙는 글({n}=며칠 뒤)','{n}일 뒤',['n']);
   add('hgbp.notice_ok',HG,'휴진·단축 진료 안내 창 — 닫기 단추','확인했습니다(닫기)');
   add('hgbp.notice_edit',HG,'휴진·단축 진료 안내 창 — 입력 창을 여는 단추(원장·실장·매니저·데스크에게만 보임)','휴진·단축 고치기');
-  add('hgbp.notice_hint',HG,'휴진·단축 진료 안내 창 — 맨 아래 작은 글','이 창은 그날이 지날 때까지 허브에 들어올 때마다 다시 뜹니다.');
+  add('hgbp.notice_dismiss_today',HG,'휴진·단축 진료 안내 창 — 오늘 하루 숨김 단추','오늘 하루 보지 않기');
+  add('hgbp.notice_hint',HG,'휴진·단축 진료 안내 창 — 맨 아래 작은 글','「오늘 하루 보지 않기」를 누르면 오늘은 다시 뜨지 않으며, 날짜가 바뀌거나 휴진·단축 일정이 바뀌면 다시 안내합니다.');
   /* 구글 반영 제안 창·카드 안내(원장 12-05 노션 1204-01 「휴진 입력되면 → 허브 팝업으로 제안 → 승인하면 돈다」) */
   add('hgbp.prop_title',HG,'구글 반영 제안 창 — 제목(원장·실장·매니저가 허브에 들어올 때 뜸)','🔄 구글 특별 영업시간 반영 제안');
   add('hgbp.prop_body',HG,'구글 반영 제안 창 — 본문(설정 「구글 자동 연동 켬」이 켜져 있을 때)','휴진·단축 진료 일정이 바뀌었습니다. 승인하면 아래 내용을 그대로 구글 비즈니스 프로필의 특별 영업시간에 반영합니다(최대 10분 안에 시작).');
@@ -3227,7 +3228,7 @@ const HUB_SETTING_DEFS=[
   {key:'hgbp.remind_on',screen:'📅 캘린더 › 병원 휴진·단축 진료(구글 특별 영업시간)',label:'월말 휴진·단축 입력 알림',where:'켜면 매달 마지막 주 월요일부터 그달 말일까지 실장·매니저·데스크·원장이 허브를 열 때 「다음 달 휴진·단축 진료 입력」 안내를 띄워요(기본은 화면을 안 막는 상단 띠). 다음 달 일정이 1건 이상 들어가 있으면 자동으로 숨고(아래 설정으로 변경 가능), 0건인 달은 「이번 달 일정 없음(전 직원 완료)」으로 전 직원·전 기기에서 그 달 알림을 끌 수 있어요.',def:'true',kind:'bool'},
   {key:'hgbp.remind_skip_entered',screen:'📅 캘린더 › 병원 휴진·단축 진료(구글 특별 영업시간)',label:'다음 달 일정 입력 시 월말 알림 숨김',where:'켜면 다음 달 휴진·단축 일정(평소 진료 공휴일 제외)이 1건 이상 들어가 있을 때 월말 입력 알림을 자동으로 띄우지 않아요.',def:'true',kind:'bool'},
   {key:'hgbp.remind_banner_mode',screen:'📅 캘린더 › 병원 휴진·단축 진료(구글 특별 영업시간)',label:'월말 알림을 화면 안 막는 상단 띠로 표시',where:'켜면 월말 휴진·단축 입력 알림을 팝업 대신 상단 안내 띠로 띄웁니다(끄면 기존 팝업 창).',def:'true',kind:'bool'},
-  {key:'hgbp.notice_on',screen:'📅 캘린더 › 병원 휴진·단축 진료(구글 특별 영업시간)',label:'휴진·단축 진료 안내 창',where:'켜면 휴진·단축 진료일 며칠 전부터 그날까지 전 직원이 허브에 들어올 때마다 날짜·사유를 적은 안내 창이 화면을 가리고 떠요(닫아야 허브가 보임 · 원장 11-28). 평소대로 진료하는 공휴일은 안 떠요. 며칠 전부터인지는 「안내 창 띄우는 기간」.',def:'true',kind:'bool'},
+  {key:'hgbp.notice_on',screen:'📅 캘린더 › 병원 휴진·단축 진료(구글 특별 영업시간)',label:'휴진·단축 진료 안내 창',where:'켜면 휴진·단축 진료일 며칠 전부터 그날까지 대상 역할(기본: 원장 제외 직원·매니저·실장)에게 날짜·사유를 적은 안내 창이 떠요. 「오늘 하루 보지 않기」로 당일 숨길 수 있고 날짜나 일정이 바뀌면 다시 떠요. 평소대로 진료하는 공휴일은 안 떠요.',def:'true',kind:'bool'},
   {key:'hgbp.notice_days',screen:'📅 캘린더 › 병원 휴진·단축 진료(구글 특별 영업시간)',label:'안내 창 띄우는 기간',where:'휴진·단축 진료일 이 일수 전부터 그날까지 안내 창이 떠요. 0이면 그날만.',def:'3',kind:'int',min:0,max:30,unit:'일'},
   {key:'att.ot_reason_required.lab',screen:'🕘 근태 기준',label:'연장 사유 필수 — 기공실',where:'수기 출퇴근(하루·한 주)에서 추가근무를 적을 때 — 켬이면 「연장 사유」「연장 시간에 실제로 한 일」을 각각 5자 이상 적어야 저장되고, 끔이면 안 적어도 저장돼요. 직무는 직원의 직무 분류를 따라요.',def:'true',kind:'bool'},
   {key:'att.ot_reason_required.clinical_consult',screen:'🕘 근태 기준',label:'연장 사유 필수 — 진료실',where:'수기 출퇴근(하루·한 주)에서 추가근무를 적을 때 — 켬이면 「연장 사유」「연장 시간에 실제로 한 일」을 각각 5자 이상 적어야 저장되고, 끔이면 안 적어도 저장돼요. 직무는 직원의 직무 분류를 따라요.',def:'false',kind:'bool'},
@@ -3241,6 +3242,7 @@ const HUB_SETTING_DEFS=[
   {key:'att.break.lunch_end',screen:'🕘 근태 기준',label:'점심 휴게 끝',where:'출퇴근 — 점심 휴게 시간대의 끝(시작보다 늦어야 해요)',def:'14:00',kind:'time'},
   {key:'att.break.dinner_start',screen:'🕘 근태 기준',label:'저녁 휴게 시작(야간조)',where:'출퇴근 — 야간조인 날(근무표 야간)만 근무시간에서 저녁 휴게로 빼는 시간대의 시작. 끄려면 시작·끝을 같은 시각으로 맞추세요',def:'18:30',kind:'time'},
   {key:'att.break.dinner_end',screen:'🕘 근태 기준',label:'저녁 휴게 끝(야간조)',where:'출퇴근 — 저녁 휴게 시간대의 끝(시작보다 늦어야 해요)',def:'19:00',kind:'time'},
+  {key:'hgbp.notice_roles',screen:'📅 캘린더 › 병원 휴진·단축 진료(구글 특별 영업시간)',label:'안내 창 대상 역할',where:'휴진·단축 진료 안내 창을 띄울 역할을 쉼표로 적어 주세요(staff=직원, manager=매니저, chief=실장, owner=원장). 기본은 원장을 제외한 staff,manager,chief 이며, owner를 넣으면 원장에게도 뜹니다.',def:'staff,manager,chief',kind:'rolelist'},
 ];
 // 리콜 명단을 포함하는 허브에서만 편집 목록을 추가한다. 기존 설정의 순서는 유지한다.
 if(typeof globalThis!=='undefined'&&globalThis.HUB_RECALL_CATALOG===true)HUB_SETTING_DEFS.push(
@@ -3296,6 +3298,15 @@ function hubSettingValidate(def,raw){
     }
     nums.sort(function(a,b){return a-b;});
     return {ok:true,value:JSON.stringify(nums)};
+  }
+  if(def.kind==='rolelist'){
+    const allowed=['staff','manager','chief','owner'];
+    const parts=v.split(/[\s,]+/).map(function(x){return x.toLowerCase();}).filter(Boolean);
+    if(!parts.length)return {ok:false,reason:'역할을 하나 이상 적어 주세요(staff, manager, chief, owner).'};
+    const bad=parts.find(function(x){return allowed.indexOf(x)===-1;});
+    if(bad)return {ok:false,reason:'알 수 없는 역할입니다: '+bad+' (staff, manager, chief, owner 중 선택)'};
+    const uniq=[];parts.forEach(function(x){if(uniq.indexOf(x)===-1)uniq.push(x);});
+    return {ok:true,value:uniq.join(',')};
   }
   return v?{ok:true,value:v}:{ok:false,reason:'비워 둘 수 없어요.'};
 }
@@ -3854,6 +3865,10 @@ function hubSettingShow(d,raw){
   return chk.ok?JSON.parse(chk.value).join(', '):String(raw);
 }
 function hubSettingIsDefault(d,raw){
+  if(d.kind==='rolelist'){
+    const a=hubSettingValidate(d,raw),b=hubSettingValidate(d,d.def);
+    return a.ok&&b.ok?a.value===b.value:true;
+  }
   if(d.kind!=='intlist')return raw===d.def;
   const a=hubSettingValidate(d,raw),b=hubSettingValidate(d,d.def);
   return a.ok&&b.ok?a.value===b.value:true; // 잘못된 값이 들어 있으면 읽을 때 기본값을 쓰므로 기본으로 본다
@@ -3881,6 +3896,8 @@ function hubDrawSettingsSection(sec){
             ?'<input id="hubSetIn_'+i+'" type="text" size="40" value="'+hubEsc(cur)+'">'
             :d.kind==='intlist'
             ?'<input id="hubSetIn_'+i+'" type="text" inputmode="numeric" size="16" placeholder="14, 30, 60" value="'+hubEsc(hubSettingShow(d,cur))+'"> '+hubEsc(d.unit||'')+' (쉼표로 나눠 적어요)'
+            :d.kind==='rolelist'
+            ?'<input id="hubSetIn_'+i+'" type="text" size="28" placeholder="staff,manager,chief" value="'+hubEsc(cur)+'">'
             :'<input id="hubSetIn_'+i+'" type="number" inputmode="'+(d.kind==='dec'?'decimal':'numeric')+'"'+(d.kind==='dec'?' step="0.1"':'')+' min="'+d.min+'" max="'+d.max+'" value="'+hubEsc(cur)+'"> '+hubEsc(d.unit||'');
           return '<div class="hub-row" data-hub-set-row="'+i+'">'+
             '<div class="hub-where"><b>'+hubEsc(d.labelKey?hubText(d.labelKey,d.label):d.label)+'</b> <span id="hubSetBadge_'+i+'">'+hubBadge(!hubSettingIsDefault(d,cur))+'</span></div>'+

@@ -123,6 +123,7 @@ main{padding:16px 16px 70px;max-width:1080px;margin:0 auto}
 /* 도구를 열어 둔 화면은 허브 본문 폭(1080px) 제한을 풀어 PC에서 도구 안의 좌우 칸 배치가 유지되게 한다(치료계획.html은 칸 폭 1080px 이하면 세로 1열로 바뀜). 폭 상한은 --tools-wide-max 한 곳 */
 main:has(.tools-frame){--tools-wide-max:1700px;max-width:min(var(--tools-wide-max),100%)}
 main:has(#trafficTablesWrap){max-width:min(1440px,100%)}
+main:has(.ai-chat-split){max-width:min(1440px,100%)}
 .mdeck-filter{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.mdeck-filter input{flex:1;min-width:160px}.mdeck-badge{display:inline-block;font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px;background:var(--bg);border:1px solid var(--line);color:var(--gray)}.mdeck-badge.off{color:#e0a85b;border-color:#e0a85b}.mdeck-actions{display:flex;gap:6px}
 .guide-shell{max-width:900px}.guide-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;border-bottom:1px solid var(--line);padding-bottom:12px}.guide-breadcrumb{font-size:11px;color:var(--gray);letter-spacing:.02em;margin-bottom:5px}.guide-lead{color:var(--gray);margin:4px 0 0;font-size:13px}.guide-flow{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:14px 0}.guide-flow span{padding:8px 6px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-size:11px;text-align:center;color:var(--gray)}.guide-flow b{display:block;color:var(--mint);font-size:13px;margin-bottom:2px}.guide-sections{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.guide-section{border:1px solid var(--line);border-radius:10px;background:var(--panel);padding:12px}.guide-section h3{margin:0 0 6px;color:var(--ink);font-size:13px}.guide-section p{margin:0;color:var(--gray);font-size:12.5px;line-height:1.55}.guide-section ul{margin:6px 0 0;padding-left:18px;color:var(--gray);font-size:12px;line-height:1.6}.guide-mock{margin-top:14px;border:1px solid rgba(47,217,196,.35);border-radius:10px;background:#081214;padding:10px}.guide-mock-nav{display:flex;gap:5px;flex-wrap:wrap}.guide-mock-nav span{font-size:10px;padding:4px 7px;border-radius:5px;color:var(--gray);background:rgba(255,255,255,.05)}.guide-mock-nav .active{color:#062421;background:var(--mint);font-weight:800}.guide-mock-row{display:flex;justify-content:space-between;gap:8px;align-items:center;margin-top:9px;padding:8px;border:1px solid var(--line);border-radius:7px;font-size:11px}.guide-pill{color:var(--mint);font-size:10px}.guide-caption{margin:7px 0 0;color:var(--gray);font-size:11px}.guide-caption b{color:var(--mint)}.guide-close{white-space:nowrap}.guide-shell button:focus-visible,.guide-shell a:focus-visible{outline:2px solid var(--mint);outline-offset:2px}
 @media(max-width:640px){.guide-flow{grid-template-columns:repeat(2,1fr)}.guide-sections{grid-template-columns:1fr}.guide-head{align-items:stretch;flex-direction:column}.guide-close{align-self:flex-start}}
@@ -694,7 +695,7 @@ tr.ban-warn-row td:first-child{box-shadow:inset 3px 0 0 #faad14}
 <script src="hub-updates.js?v=2026120701"></script>
 <script src="hub-help.js?v=2026122803"></script>
 <script src="hub-shell.js?v=2026120801"></script>
-<script src="hub-texts.js?v=2026122803"></script>
+<script src="hub-texts.js?v=2026122901"></script>
 <script src="hub-activity.js?v=2026101110"></script>
 <script src="security-pledge.js?v=20261003p9d"></script>
 <script src="wage-hourly.js?v=2026101110"></script>
@@ -4717,6 +4718,35 @@ function holidayGbpNoticeRange(day,days){
   return {from:m[0],to:`${t.getUTCFullYear()}-${p(t.getUTCMonth()+1)}-${p(t.getUTCDate())}`};
 }
 function holidayGbpNoticeRows(rows){return (rows||[]).filter(h=>h&&/^\d{4}-\d{2}-\d{2}$/.test(String(h.date||''))&&(h.kind!=='공휴일'||h.sync_gbp===true)).sort((a,b)=>String(a.date)<String(b.date)?-1:String(a.date)>String(b.date)?1:0);} /* 평소대로 진료하는 공휴일은 뺌 */
+const HGBP_NOTICE_DEFAULT_ROLES='staff,manager,chief';
+function holidayGbpNoticeRoles(raw){
+  const allowed=['staff','manager','chief','owner'];
+  const src=typeof raw==='string'&&raw.trim()?raw:HGBP_NOTICE_DEFAULT_ROLES;
+  const parts=src.split(/[\s,]+/).map(x=>x.toLowerCase()).filter(x=>allowed.includes(x));
+  const uniq=[];parts.forEach(x=>{if(!uniq.includes(x))uniq.push(x);});
+  return uniq.length?uniq:['staff','manager','chief'];
+}
+function holidayGbpNoticeRoleAllowed(role,raw){
+  const r=String(role||'').trim().toLowerCase();
+  if(!r)return false;
+  return holidayGbpNoticeRoles(raw).includes(r);
+}
+function holidayGbpNoticeFingerprint(rows){
+  const clean=holidayGbpNoticeRows(rows);
+  const norm=clean.map(h=>{
+    const op=h.open_time?holidayGbpTime(h.open_time):'';
+    const cl=h.close_time?holidayGbpTime(h.close_time):'';
+    return [String(h.date||''),String(h.kind||''),op,cl,String(h.name||'')].join('|');
+  }).join(';;');
+  let hash=0x811c9dc5;
+  for(let i=0;i<norm.length;i++){hash^=norm.charCodeAt(i);hash=Math.imul(hash,0x01000193)>>>0;}
+  return clean.length+'_'+norm.length+'_'+hash.toString(16).padStart(8,'0');
+}
+function holidayGbpNoticeDismissKey(userId,day,rows){
+  const uid=String(userId||'').trim(),d=String(day||'').trim();
+  if(!uid||!/^\d{4}-\d{2}-\d{2}$/.test(d))return '';
+  return 'hgbp_notice_skip_'+encodeURIComponent(uid)+'_'+d+'_'+holidayGbpNoticeFingerprint(rows);
+}
 function holidayGbpNoticeLine(h,day){
   const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(h&&h.date||''));if(!m)return String(h&&h.date||'');
   const t=Date.UTC(+m[1],+m[2]-1,+m[3]),d0=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(day||'')),diff=d0?Math.round((t-Date.UTC(+d0[1],+d0[2]-1,+d0[3]))/86400000):null;
@@ -4867,28 +4897,37 @@ function holidayGbpSeoulToday(){try{const s=new Intl.DateTimeFormat('en-CA',{tim
 async function holidayGbpWaitIntro(){for(let i=0;i<43200&&document.getElementById('hubIntro');i++)await new Promise(r=>setTimeout(r,1000));return !document.getElementById('hubIntro');}
 function holidayGbpMaskOpen(id){const el=document.getElementById(id);return !!(el&&el.classList&&el.classList.contains('show'));}
 
-/* 휴진·단축 진료 안내 창 — 원장 11-28 답모음 캡처 23 「아래에 넣지말고 특정시기가 되면, 들어가게되면 팝업창을 띄워서 계속 주의를 주어라. (팝업창을 꺼야만 볼수있게)」 · 손글씨 「덴트웹처럼」「공지(3일전 알림 등)」.
-   휴진·단축 진료일 N일 전(설정 hgbp.notice_days, 기본 3)부터 그날까지 전 직원이 허브에 들어올 때마다 화면을 가린 창으로 뜸(「그만 보기」 없음 · 닫아야 허브가 보임).
+/* 휴진·단축 진료 안내 창 — 휴진·단축 진료일 N일 전(설정 hgbp.notice_days, 기본 3)부터 그날까지 대상 역할(설정 hgbp.notice_roles, 기본 원장 제외 staff,manager,chief)에게 뜸.
+   「오늘 하루 보지 않기」는 공용 PC 안전 키(ME.id + 서울 오늘 + 일정 지문)로 저장해 다음 날·일정 변경·다른 계정 로그인 시 다시 안내함.
    평소대로 진료하는 공휴일은 뺌. 설정 hgbp.notice_on(기본 켬)으로 원장이 끌 수 있음. */
-let HGBP_NOTICE_SHOWN=false,HGBP_NOTICE_PENDING=false;
+let HGBP_NOTICE_SHOWN=false,HGBP_NOTICE_PENDING=false,HGBP_NOTICE_SKIP_KEY='';
+function holidayGbpNoticeDismissToday(){
+  if(HGBP_NOTICE_SKIP_KEY){try{localStorage.setItem(HGBP_NOTICE_SKIP_KEY,'1');}catch(e){}}
+  hide('hgbpNoticeMask');
+}
 async function maybeShowHolidayGbpNotice(){
   if(HGBP_NOTICE_SHOWN||HGBP_NOTICE_PENDING)return;
   HGBP_NOTICE_PENDING=true; /* 월말 입력 알림은 이 창이 끝날 때까지 기다림 */
   try{
     if(typeof hubSettingBoolean!=='function'||!hubSettingBoolean('hgbp.notice_on',true))return;
+    const rawRoles=typeof hubSetting==='function'?hubSetting('hgbp.notice_roles',HGBP_NOTICE_DEFAULT_ROLES):HGBP_NOTICE_DEFAULT_ROLES;
+    if(!holidayGbpNoticeRoleAllowed(typeof ME!=='undefined'&&ME&&ME.role,rawRoles))return;
     const day=holidayGbpSeoulToday(),rg=holidayGbpNoticeRange(day,typeof hubSettingChecked==='function'?hubSettingChecked('hgbp.notice_days',3):3);if(!rg)return;
     let rows=[];
     try{const res=await sb.from('holidays').select('date,name,kind,open_time,close_time,sync_gbp').gte('date',rg.from).lte('date',rg.to).order('date');if(res.error)return;rows=holidayGbpNoticeRows(res.data);}catch(e){return;}
     if(!rows.length)return;
+    const skipKey=holidayGbpNoticeDismissKey(typeof ME!=='undefined'&&ME&&ME.id,day,rows);
+    if(skipKey){try{if(localStorage.getItem(skipKey)==='1')return;}catch(e){}}
     if(!(await holidayGbpWaitIntro()))return; /* 첫 화면(3D)이 닫힌 뒤에 띄움 */
     if(HGBP_NOTICE_SHOWN)return;HGBP_NOTICE_SHOWN=true;
+    HGBP_NOTICE_SKIP_KEY=skipKey;
     let mask=document.getElementById('hgbpNoticeMask');
     if(!mask){mask=document.createElement('div');mask.className='mask hgbp-alert';mask.id='hgbpNoticeMask';document.body.appendChild(mask);}
     mask.innerHTML=`<div class="modal" role="alertdialog" aria-modal="true"><h3><span>${esc(hubT('hgbp.notice_title','📢 병원 휴진·단축 진료 안내'))}</span><button class="x" onclick="hide('hgbpNoticeMask')">✕</button></h3>
       <p style="margin:10px 0;line-height:1.6">${esc(hubT('hgbp.notice_body','아래 날짜는 병원 진료가 평소와 다릅니다. 예약을 잡거나 환자분께 안내할 때 꼭 확인하세요.'))}</p>
       <ul class="hgbp-notice-list">${rows.map(h=>`<li>${esc(holidayGbpNoticeLine(h,day))}</li>`).join('')}</ul>
-      <div class="rowflex"><button class="mini stamp" onclick="hide('hgbpNoticeMask')">${esc(hubT('hgbp.notice_ok','확인했습니다(닫기)'))}</button>${canEditClinicHours()?`<button class="mini" onclick="hide('hgbpNoticeMask');openHolidayGbpEditor()">${esc(hubT('hgbp.notice_edit','휴진·단축 고치기'))}</button>`:''}</div>
-      <div class="hint" style="margin-top:8px">${esc(hubT('hgbp.notice_hint','이 창은 그날이 지날 때까지 허브에 들어올 때마다 다시 뜹니다.'))}</div></div>`;
+      <div class="rowflex"><button class="mini stamp" onclick="hide('hgbpNoticeMask')">${esc(hubT('hgbp.notice_ok','확인했습니다(닫기)'))}</button>${skipKey?`<button class="mini" id="hgbpNoticeSkipTodayBtn" onclick="holidayGbpNoticeDismissToday()">${esc(hubT('hgbp.notice_dismiss_today','오늘 하루 보지 않기'))}</button>`:''}${canEditClinicHours()?`<button class="mini" onclick="hide('hgbpNoticeMask');openHolidayGbpEditor()">${esc(hubT('hgbp.notice_edit','휴진·단축 고치기'))}</button>`:''}</div>
+      <div class="hint" style="margin-top:8px">${esc(hubT('hgbp.notice_hint','「오늘 하루 보지 않기」를 누르면 오늘은 다시 뜨지 않으며, 날짜가 바뀌거나 휴진·단축 일정이 바뀌면 다시 안내합니다.'))}</div></div>`;
     show('hgbpNoticeMask');
   }catch(e){console.warn('hgbp notice',e);}finally{HGBP_NOTICE_PENDING=false;}
 }
@@ -15548,7 +15587,7 @@ setInterval(loadSteps,1500);
 setInterval(pollInboxMissedUrgent,30000);
 setTimeout(pollInboxMissedUrgent,4000);
 </script>
-<script src="ai-assistants.js?v=2026122804"></script>
+<script src="ai-assistants.js?v=2026122901"></script>
 <script src="staff-ai-drawer.js?v=2026122801"></script>
 <script>/* 새 버전 알림(원장 12-16): 허브를 켜 둔 채 쓰는 직원 화면이 옛 판에 머물지 않게, 5분마다·화면으로 돌아올 때 hr.html 판 표시(ETag·Last-Modified)를 비교해 바뀌면 새로고침 띠를 띄움. 입력 중 글이 날아가지 않게 자동 새로고침은 하지 않음 */
 (function(){var base=null,shown=false;function sig(){return fetch(location.pathname,{method:'HEAD',cache:'no-store'}).then(function(r){return r.ok?(r.headers.get('etag')||r.headers.get('last-modified')||''):'';}).catch(function(){return '';});}
