@@ -5383,3 +5383,52 @@ test('알림 endpoint SHA-256 해시(push_ep_hash) 표시·대조 전용: 64-hex
   assert.doesNotMatch(detailBad, /알림해시/);
   assert.doesNotMatch(detailBad, /<img src=x>/);
 });
+
+test('Jev A안 개편 & Gemini 4 Helium(medium): 채증의도/구매직전보호/IP신뢰등급 표시 및 원단어 매칭표 동기화', () => {
+  const ctx = makeSandbox({
+    window: {},
+    ME: { role: 'owner' },
+    SETTINGS: {},
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    trafficNet6Of: () => '',
+  });
+  const htmlProtected = ctx.jevWatch6ProbsHtml({
+    fits: 0.62,
+    hunter_prob: 0.15,
+    deep_recon_prob: 0.22,
+    evidence_vs_pre_purchase_prob: 0.14,
+    local_patient_prob: 0.88,
+    pre_purchase_protected: true,
+    geo_reliability: 'low_mobile_cgnat',
+    intensity: 1.05,
+    suspect_type_probs: { hostile_reporter_or_ex_staff: 0.2, organic_competitor_spy: 0.5, periodic_monitor: 0.3 },
+  });
+  assert.match(htmlProtected, /채증의도 14%/);
+  assert.match(htmlProtected, /구매직전 보호/);
+  assert.match(htmlProtected, /모바일기지국\(위치오차\)/);
+
+  const htmlRisky = ctx.jevWatch6ProbsHtml({
+    fits: 0.91,
+    evidence_vs_pre_purchase_prob: 0.89,
+    pre_purchase_protected: false,
+    geo_reliability: 'untrusted_vpn_dc',
+    intensity: 2.6,
+  });
+  assert.match(htmlRisky, /채증의도 89%/);
+  assert.doesNotMatch(htmlRisky, /구매직전 보호/);
+  assert.match(htmlRisky, /VPN·DC\(신뢰낮음\)/);
+
+  const ug = vm.runInContext('TRAFFIC_USAGE_GUIDE_DATA', ctx);
+  assert.ok(Array.isArray(ug.glossary) && ug.glossary.length >= 18);
+  assert.match(JSON.stringify(ug.principles), /gemini-4-helium/);
+  assert.match(JSON.stringify(ug.principles), /7문항/);
+  assert.match(JSON.stringify(ug.changelog), /gemini-4-helium/);
+  assert.match(ctx.trafficUsageGuideBodyHtml('glossary', 'nplace'), /네이버 지도\(플레이스\) 유입/);
+  assert.match(ctx.trafficUsageGuideBodyHtml('glossary', 'geo_reliability'), /IP 위치 신뢰도 등급/);
+  assert.match(ctx.trafficUsageGuideBodyHtml('glossary', 'evidence_vs_pre_purchase_check'), /Q4 구매 직전/);
+  assert.match(ctx.trafficUsageGuideBodyHtml('glossary', 'samsung_noise_filtered'), /삼성 인터넷 노이즈/);
+  assert.equal(ug.inflow_channels.filter(x => x.exempt).length, 8);
+  assert.equal(ug.inflow_channels.filter(x => !x.exempt).length, 8);
+  assert.equal(ug.fingerprint_catalog.length, 19);
+  assert.match(html, /data-ug-sec="glossary"|'glossary','용어 매칭'/);
+});
