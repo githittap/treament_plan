@@ -4787,3 +4787,154 @@ test('T4 검색어 표시·연동: 255자 절단 복구·n_query 우선·카드/
   assert.equal(ug.inflow_channels.filter(x => !x.exempt).length, 8);
   assert.equal(ug.fingerprint_catalog.length, 19);
 });
+
+test('Sol R3 회귀(B10~B12): 자동차단 엄격 불리언 파싱·Clarity 프로젝트 격리·최신 모바일 기기/통신망 표시', async () => {
+  // B10: "false"/"0"/"no"/"off" 문자열 입력 시 읽기·검증·체크박스·저장 모두 enabled:false 유지
+  for (const falsy of ['false', 'FALSE', '0', 'no', 'off', '', false, 0, null]) {
+    const ctxB10 = makeSandbox({ window: {}, SETTINGS: { 'visitor_watch.config': JSON.stringify({ auto_ban: { enabled: falsy } }) } });
+    const cfg = ctxB10.jevWatchConfig(ctxB10.SETTINGS);
+    assert.equal(cfg.auto_ban.enabled, false, `jevWatchConfig should parse ${JSON.stringify(falsy)} as false`);
+    const v = ctxB10.jevWatchValidateConfig({ ...cfg, auto_ban: { ...cfg.auto_ban, enabled: falsy } });
+    assert.equal(v.ok, true);
+    assert.equal(v.config.auto_ban.enabled, false, `jevWatchValidateConfig should parse ${JSON.stringify(falsy)} as false`);
+    const panelHtml = ctxB10.jevWatchPanelHtml({ report: null, config: cfg, isOwner: true });
+    assert.doesNotMatch(panelHtml, /id="jevWatchAutoBanOn"[^>]*checked/, `checkbox must be unchecked for ${JSON.stringify(falsy)}`);
+  }
+  const trueCfgCtx = makeSandbox({ window: {} });
+  assert.equal(trueCfgCtx.jevWatchConfig({ 'visitor_watch.config': JSON.stringify({ auto_ban: { enabled: 'true' } }) }).auto_ban.enabled, true);
+  assert.equal(trueCfgCtx.jevWatchConfig({ 'visitor_watch.config': JSON.stringify({ auto_ban: { enabled: true } }) }).auto_ban.enabled, true);
+  assert.equal(trueCfgCtx.jevWatchConfig({ 'visitor_watch.config': JSON.stringify({ auto_ban: { enabled: 1 } }) }).auto_ban.enabled, true);
+
+  let savedCfgRaw = null;
+  const strFalseRaw = JSON.stringify({ version: 1, auto_ban: { enabled: 'false' } });
+  const saveCtx = makeSandbox({
+    window: { _jevWatchConfigLoadedExists: true, _jevWatchConfigLoadedRaw: strFalseRaw },
+    ME: { role: 'owner' },
+    SETTINGS: { 'visitor_watch.config': strFalseRaw },
+    setStatus() {},
+    document: { querySelector: () => null },
+    sb: {
+      from() {
+        return {
+          select() { return this; },
+          eq() { return this; },
+          limit() { return Promise.resolve({ data: [{ key: 'visitor_watch.config', value: strFalseRaw }], error: null }); },
+          update(row) { savedCfgRaw = row.value; return { eq() { return { eq() { return { select() { return Promise.resolve({ data: [{ key: 'visitor_watch.config' }], error: null }); } }; } }; } }; },
+        };
+      },
+    },
+  });
+  const fakeHost = {
+    querySelectorAll: (sel) => (sel === '#jevWatchRegionRows [data-jw-row]' ? [{
+      getAttribute: (k) => (k === 'data-jw-id' ? 'asan' : null),
+      querySelector: (s) => ({ '.jw-reg-on': { checked: true }, '.jw-reg-ko': { value: '아산시' }, '.jw-reg-aliases': { value: '아산, asan' } }[s] || null),
+    }] : []),
+    querySelector: (sel) => (sel === '#jevWatchSaveMsg' ? { textContent: '' } : null),
+  };
+  await saveCtx.saveJevWatchConfig(fakeHost);
+  assert.ok(savedCfgRaw, 'saveJevWatchConfig should write config');
+  assert.equal(JSON.parse(savedCfgRaw).auto_ban.enabled, false);
+  // Also test checked:false DOM checkbox path and string "false" base when checkbox absent
+  let savedCfgRaw2 = null;
+  const saveCtx2 = makeSandbox({
+    window: { _jevWatchConfigLoadedExists: true, _jevWatchConfigLoadedRaw: strFalseRaw },
+    ME: { role: 'owner' },
+    SETTINGS: { 'visitor_watch.config': strFalseRaw },
+    setStatus() {},
+    document: { querySelector: () => null },
+    sb: {
+      from() {
+        return {
+          select() { return this; },
+          eq() { return this; },
+          limit() { return Promise.resolve({ data: [{ key: 'visitor_watch.config', value: strFalseRaw }], error: null }); },
+          update(row) { savedCfgRaw2 = row.value; return { eq() { return { eq() { return { select() { return Promise.resolve({ data: [{ key: 'visitor_watch.config' }], error: null }); } }; } }; } }; },
+        };
+      },
+    },
+  });
+  const fakeHostChecked = {
+    querySelectorAll: fakeHost.querySelectorAll,
+    querySelector: (sel) => {
+      if (sel === '#jevWatchAutoBanOn') return { checked: false };
+      if (sel === '#jevWatchSaveMsg') return { textContent: '' };
+      return null;
+    },
+  };
+  await saveCtx2.saveJevWatchConfig(fakeHostChecked);
+  assert.ok(savedCfgRaw2, 'saveJevWatchConfig (checkbox path) should write config');
+  assert.equal(JSON.parse(savedCfgRaw2).auto_ban.enabled, false);
+
+  // B11: 같은 과거 IP에서 homepage와 landing의 clarity_id 문자열이 같아도 랜딩 방문 1회·25초만 포함
+  const ctxB11 = makeSandbox({ window: {} });
+  const relB11 = ctxB11.jevWatchBuildReentryRelation({
+    item: {
+      ip: '106.101.44.250',
+      last_seen: '2026-12-29T04:00:00Z',
+      clarity_id: 'dup_cid_99',
+      clarity_player_url: 'https://clarity.microsoft.com/player/ztdr9m0tp8/dup_cid_99/sess_lp',
+      banned_device_reentry: true,
+      reentry_after_ban: true,
+      matched_banned_ips: ['106.101.43.250'],
+      matched_banned_details: [{
+        ip: '106.101.43.250',
+        source: 'auto_ban',
+        banned_at: '2026-12-28T00:00:00Z',
+        after_ban: true,
+        matched_by: ['clarity_id'],
+        matched_keys: { vids: [], fp2s: [], fp3s: [], clarity_ids: ['dup_cid_99'] },
+      }],
+    },
+    labelMap: new Map(),
+    settings: {},
+    mkFeed: {},
+    priorEventsCache: {
+      '106.101.43.250|2026-12-28T00:00:00Z': {
+        status: 'ready',
+        rows: [
+          { ip: '106.101.43.250', session_id: 'hp_s1', created_at: '2026-12-27T01:00:00Z', ad: 'homepage', event_type: 'page_view', stay_sec: 10, detail: { site: 'homepage', clarity_id: 'dup_cid_99', path: '/' } },
+          { ip: '106.101.43.250', session_id: 'lp_s1', created_at: '2026-12-27T03:00:00Z', ad: 'landing', event_type: 'page_view', stay_sec: 25, detail: { site: 'landing', clarity_id: 'dup_cid_99', path: '/implant' } },
+        ],
+      },
+    },
+  });
+  assert.equal(relB11.priors[0].prior_visits_30d, 1);
+  assert.equal(relB11.priors[0].prior_dwell_sec, 25);
+
+  // B12: hr.html 표·상세·재접속 요약이 device_type/isp_type 대신 last_device_type/last_isp_type 우선 표시
+  const ctxB12 = makeSandbox({ window: {} });
+  const mixedItem = {
+    cluster_id: 'ip:211.10.70.1',
+    action: 'immediate_alert',
+    ip: '223.39.10.2',
+    ips: ['223.39.10.2', '211.10.70.1'],
+    vids: ['v_b12'],
+    cities: ['Asan'],
+    country: 'KR',
+    device_type: 'desktop',
+    isp_type: 'kr_wired_broadband',
+    last_device_type: 'mobile',
+    last_isp_type: 'kr_mobile_carrier',
+    last_is_mobile: true,
+    traffic_source: 'organic',
+    last_seen: '2026-12-29T04:00:00Z',
+    visits_30d: 4,
+    section_count: 2,
+    total_dwell_sec: 50,
+    banned_device_reentry: true,
+    reentry_after_ban: true,
+    matched_banned_ips: ['106.101.43.250'],
+    matched_banned_details: [{ ip: '106.101.43.250', source: 'auto_ban', banned_at: '2026-12-28T00:00:00Z', after_ban: true }],
+  };
+  const b12Panel = ctxB12.jevWatchPanelHtml({
+    report: { generated_at: '2026-12-29T05:00:00+09:00', summary: { total_clusters: 1, candidates: 1, immediate_count: 1, digest_count: 0, dropped_count: 0 }, items: [mixedItem] },
+    config: ctxB12.jevWatchConfig({}),
+    isOwner: true,
+  });
+  assert.match(b12Panel, /모바일/);
+  assert.match(b12Panel, /모바일 통신사|국내 모바일/);
+  assert.doesNotMatch(b12Panel, /223\.39\.10\.2[\s\S]{0,400}유선 인터넷/);
+  const b12Rel = ctxB12.jevWatchBuildReentryRelation({ item: mixedItem, labelMap: new Map(), settings: {}, mkFeed: {}, priorEventsCache: {} });
+  assert.equal(b12Rel.step3.device, '모바일');
+  assert.match(b12Rel.step3.isp, /모바일/);
+});

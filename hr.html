@@ -10668,6 +10668,16 @@ function jevWatchSlugId(label,existingIds){
   while(existingIds&&existingIds.has(id)){id=`${base}_${n}`;n++;}
   return id;
 }
+function jevWatchStrictBool(val,def=false){
+  if(typeof val==='boolean')return val;
+  if(typeof val==='number'&&Number.isFinite(val))return val===1;
+  if(typeof val==='string'){
+    const s=val.trim().toLowerCase();
+    if(s==='true'||s==='1'||s==='yes'||s==='on')return true;
+    if(s==='false'||s==='0'||s==='no'||s==='off'||s==='')return false;
+  }
+  return Boolean(def);
+}
 function jevWatchConfig(settingsObj,opts){
   const def=JEV_WATCH_DEFAULT_CONFIG;
   let parsed=null;
@@ -10697,7 +10707,7 @@ function jevWatchConfig(settingsObj,opts){
     auto_ban:{
       ...def.auto_ban,
       ...abIn,
-      enabled:Boolean(abIn.enabled),
+      enabled:jevWatchStrictBool(abIn.enabled,false),
       reentry_2track_enabled:abIn.reentry_2track_enabled!==false
     },
     messages:{...def.messages,...mIn}
@@ -10728,7 +10738,7 @@ function jevWatchValidateConfig(cfg){
       version:1,
       target_regions:normRegions,
       thresholds:{...t,fits_high:Number(fitsHigh.toFixed(2)),fits_low:Number(fitsLow.toFixed(2)),intensity_high:Number(intHigh.toFixed(2)),intensity_low:Number((t.intensity_low!=null?Number(t.intensity_low):1.0).toFixed(2))},
-      auto_ban:(cfg&&cfg.auto_ban&&typeof cfg.auto_ban==='object')?{...cfg.auto_ban,enabled:Boolean(cfg.auto_ban.enabled),reentry_2track_enabled:cfg.auto_ban.reentry_2track_enabled!==false,visits_30d_min:Math.max(2,Number(cfg.auto_ban.visits_30d_min)||5),sections_30d_min:Math.max(1,Number(cfg.auto_ban.sections_30d_min)||3),visits_30d_require_sensitive:cfg.auto_ban.visits_30d_require_sensitive!==false,days_7d_min:Math.max(2,Number(cfg.auto_ban.days_7d_min)||3),days_7d_min_visits_per_day:Math.max(1,Number(cfg.auto_ban.days_7d_min_visits_per_day)||2),days_7d_require_sensitive:cfg.auto_ban.days_7d_require_sensitive===true,ctrl_window_scope:String(cfg.auto_ban.ctrl_window_scope||'session'),ctrl_warn_only_zoom_and_input:cfg.auto_ban.ctrl_warn_only_zoom_and_input!==false,fp4_strict_auto_reban_enabled:cfg.auto_ban.fp4_strict_auto_reban_enabled===true,exemption_override_policy:String(cfg.auto_ban.exemption_override_policy||'allow_critical_only'),max_per_run:Math.max(1,Number(cfg.auto_ban.max_per_run)||10)}:{enabled:false,reentry_2track_enabled:true,visits_30d_min:5,sections_30d_min:3,visits_30d_require_sensitive:true,days_7d_min:3,days_7d_min_visits_per_day:2,days_7d_require_sensitive:false,ctrl_window_scope:'session',ctrl_warn_only_zoom_and_input:true,fp4_strict_auto_reban_enabled:false,exemption_override_policy:'allow_critical_only',max_per_run:10},
+      auto_ban:(cfg&&cfg.auto_ban&&typeof cfg.auto_ban==='object')?{...cfg.auto_ban,enabled:jevWatchStrictBool(cfg.auto_ban.enabled,false),reentry_2track_enabled:cfg.auto_ban.reentry_2track_enabled!==false,visits_30d_min:Math.max(2,Number(cfg.auto_ban.visits_30d_min)||5),sections_30d_min:Math.max(1,Number(cfg.auto_ban.sections_30d_min)||3),visits_30d_require_sensitive:cfg.auto_ban.visits_30d_require_sensitive!==false,days_7d_min:Math.max(2,Number(cfg.auto_ban.days_7d_min)||3),days_7d_min_visits_per_day:Math.max(1,Number(cfg.auto_ban.days_7d_min_visits_per_day)||2),days_7d_require_sensitive:cfg.auto_ban.days_7d_require_sensitive===true,ctrl_window_scope:String(cfg.auto_ban.ctrl_window_scope||'session'),ctrl_warn_only_zoom_and_input:cfg.auto_ban.ctrl_warn_only_zoom_and_input!==false,fp4_strict_auto_reban_enabled:cfg.auto_ban.fp4_strict_auto_reban_enabled===true,exemption_override_policy:String(cfg.auto_ban.exemption_override_policy||'allow_critical_only'),max_per_run:Math.max(1,Number(cfg.auto_ban.max_per_run)||10)}:{enabled:false,reentry_2track_enabled:true,visits_30d_min:5,sections_30d_min:3,visits_30d_require_sensitive:true,days_7d_min:3,days_7d_min_visits_per_day:2,days_7d_require_sensitive:false,ctrl_window_scope:'session',ctrl_warn_only_zoom_and_input:true,fp4_strict_auto_reban_enabled:false,exemption_override_policy:'allow_critical_only',max_per_run:10},
       messages:msgs
     }
   };
@@ -11620,6 +11630,39 @@ function jevWatchEnsureReentryPriors(item,opts){
   });
   return Promise.all(promises);
 }
+function jevWatchClarityProjKey(rowOrItem){
+  if(!rowOrItem||typeof rowOrItem!=='object')return '';
+  const projMap=(typeof TRAFFIC_CLARITY_PROJECTS==='object'&&TRAFFIC_CLARITY_PROJECTS)?TRAFFIC_CLARITY_PROJECTS:{homepage:'ztdrdbe1m8',landing:'ztdr9m0tp8'};
+  const rd=(rowOrItem.detail&&typeof rowOrItem.detail==='object')?rowOrItem.detail:{};
+  const urls=[rowOrItem.clarity_player_url,rowOrItem.prior_clarity_player_url,rowOrItem.clarity_recordings_url,rd.clarity_player_url];
+  for(const u of urls){
+    if(typeof u==='string'&&u){
+      const m=u.match(/^https:\/\/clarity\.microsoft\.com\/(?:player|projects\/view)\/([A-Za-z0-9_-]{4,32})\//i);
+      if(m)return m[1].toLowerCase();
+    }
+  }
+  const explicit=String(rowOrItem.clarity_project||rd.clarity_project||'').trim().toLowerCase();
+  if(explicit)return explicit;
+  const dsite=String(rd.origin_key||rd.site||rowOrItem.origin_key||rowOrItem.site||'').trim().toLowerCase();
+  const ad=String(rowOrItem.ad||'').trim().toLowerCase();
+  let site='';
+  if(dsite==='tistory'||dsite==='bio'||dsite==='relay'||dsite==='homepage'||dsite==='landing'||dsite==='implant'||dsite==='ortho')site=dsite;
+  else if(dsite)site=dsite;
+  else if(ad==='tistory'||ad==='bio'||ad==='relay'||ad==='homepage')site=ad;
+  else if(ad==='ortho'||ad==='implant'||ad==='landing')site=ad;
+  else if(ad)site='implant';
+  else if(Array.isArray(rowOrItem.sites)&&rowOrItem.sites.length===1)site=String(rowOrItem.sites[0]||'').trim().toLowerCase();
+  if(!site)return '';
+  if(site==='homepage')return String(projMap.homepage||'ztdrdbe1m8').toLowerCase();
+  if(site==='landing'||site==='implant'||site==='ortho')return String(projMap.landing||'ztdr9m0tp8').toLowerCase();
+  return 'site:'+site;
+}
+function jevWatchCidScopeKey(proj,cid){
+  const c=String(cid||'').trim();
+  if(!c)return '';
+  if(c.includes(':'))return c;
+  return `${String(proj||'').trim().toLowerCase()}:${c}`;
+}
 function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEventsCache}={}){
   if(!item||typeof item!=='object')return null;
   const effSettings=(settings&&typeof settings==='object')?settings:(typeof SETTINGS==='object'&&SETTINGS?SETTINGS:null);
@@ -11677,9 +11720,19 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
 
   const infoGlobal=typeof trafficReentryInfo==='function'?trafficReentryInfo(item,labelMap):{isReentry:true,afterBan:Boolean(item.reentry_after_ban),bannedAt:''};
   const priors=[];
+  const itemCidProj=jevWatchClarityProjKey(item);
   const seenClarityIds=new Set();
-  if(item.clarity_id)seenClarityIds.add(String(item.clarity_id).trim());
-  (Array.isArray(sharedCluesIn.clarity_ids)?sharedCluesIn.clarity_ids:[]).forEach(c=>{if(c)seenClarityIds.add(String(c).trim());});
+  const seenClarityProjIds=new Set();
+  if(item.clarity_id){
+    const ic=String(item.clarity_id).trim();
+    if(ic){seenClarityIds.add(ic);seenClarityProjIds.add(jevWatchCidScopeKey(itemCidProj,ic));}
+  }
+  (Array.isArray(sharedCluesIn.clarity_ids)?sharedCluesIn.clarity_ids:[]).forEach(c=>{
+    const sc=String(c||'').trim();
+    if(!sc)return;
+    seenClarityIds.add(sc.includes(':')?sc.split(':').pop():sc);
+    seenClarityProjIds.add(jevWatchCidScopeKey(itemCidProj,sc));
+  });
   const seenMkFps=new Set((Array.isArray(sharedCluesIn.mk_fps)?sharedCluesIn.mk_fps:[]).map(x=>String(x||'').trim()).filter(Boolean));
 
   orderedRawIps.forEach(nip=>{
@@ -11718,10 +11771,12 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
       ...currentFp3s,
       ...(Array.isArray(detMk.fp3s)?detMk.fp3s:[])
     ].map(x=>String(x||'').trim()).filter(x=>/^[A-Za-z0-9_-]{4,64}$/.test(x)))):[];
+    const detProj=jevWatchClarityProjKey(det)||jevWatchClarityProjKey(archIpHit)||'';
+    const priorCidProj=detProj||itemCidProj;
     const priorCids=new Set([
-      ...seenClarityIds,
-      ...(Array.isArray(detMk.clarity_ids)?detMk.clarity_ids:[])
-    ].map(x=>String(x||'').trim()).filter(Boolean));
+      ...seenClarityProjIds,
+      ...(Array.isArray(detMk.clarity_ids)?detMk.clarity_ids:[]).map(x=>jevWatchCidScopeKey(priorCidProj,x))
+    ].filter(Boolean));
     const hasIdentityClues=Boolean(priorClueVids.size||priorFp2s.length||priorFp3s.length||priorCids.size);
     const matchedPriorRows=hasIdentityClues
       ?preBanRows.filter(r=>{
@@ -11730,10 +11785,11 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
         const rFp2=typeof rd.device_fp_v2==='string'?rd.device_fp_v2.trim():'';
         const rFp3=typeof rd.device_fp_v3==='string'?rd.device_fp_v3.trim():'';
         const rCid=typeof rd.clarity_id==='string'?rd.clarity_id.trim():'';
+        const rCidKey=rCid?jevWatchCidScopeKey(jevWatchClarityProjKey(r),rCid):'';
         if(rVid&&priorClueVids.has(rVid))return true;
         if(allowFp2&&rFp2&&priorFp2s.includes(rFp2))return true;
         if(allowFp3&&rFp3&&priorFp3s.includes(rFp3))return true;
-        if(rCid&&priorCids.has(rCid))return true;
+        if(rCidKey&&priorCids.has(rCidKey))return true;
         return false;
       })
       :preBanRows;
@@ -11758,7 +11814,15 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
     const pClarity=hasReadyCache
       ?String((priorVisits[0]&&priorVisits[0].cid)||'').trim()
       :String(det.prior_clarity_id||(archIpHit&&archIpHit.clarity_id)||(priorVisits[0]&&priorVisits[0].cid)||'').trim();
-    if(pClarity&&item.clarity_id&&pClarity===String(item.clarity_id).trim())seenClarityIds.add(pClarity);
+    const pClarityRow=hasReadyCache&&pClarity
+      ?(effectivePriorRows.find(r=>r&&r.detail&&typeof r.detail.clarity_id==='string'&&r.detail.clarity_id.trim()===pClarity)||null)
+      :null;
+    const pClarityProj=hasReadyCache?jevWatchClarityProjKey(pClarityRow):detProj;
+    const pClaritySame=Boolean(
+      pClarity&&item.clarity_id&&pClarity===String(item.clarity_id).trim()
+      &&((!pClarityProj&&!itemCidProj)||pClarityProj===itemCidProj)
+    );
+    if(pClaritySame)seenClarityIds.add(pClarity);
     const pClarityUrl=String(det.prior_clarity_player_url||(archIpHit&&archIpHit.clarity_player_url)||'').trim();
 
     const firstVisit=priorVisits.length?priorVisits[0]:null;
@@ -11838,7 +11902,7 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
     else if(!allowFp2)matchedBySet.delete('fp2');
     if(allowFp3&&priorHasFp3)matchedBySet.add('fp3');
     else if(!allowFp3)matchedBySet.delete('fp3');
-    if(pClarity&&item.clarity_id&&pClarity===String(item.clarity_id).trim())matchedBySet.add('clarity_id');
+    if(pClaritySame)matchedBySet.add('clarity_id');
     if(mkMatches.some(s=>s.fp&&curMkFps.has(String(s.fp).trim())))matchedBySet.add('mkstat_fp');
 
     const sourcesSet=new Set(Array.isArray(det.data_sources)?det.data_sources:[]);
@@ -12024,7 +12088,7 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
       sourceLabel:'Jev 리포트(현재)',
       ip:currentIp||'-',
       clueText:clueNames.join(', ')||'차단 기기 재접속',
-      summary:`현재 재접속 (${jevKoLoc(item.cities,item.country)} · ${jevKoDevice(item.device_type)} · ${jevKoChannel(item.traffic_source)})`
+      summary:`현재 재접속 (${jevKoLoc(item.cities,item.country)} · ${jevKoDevice(item.last_device_type||item.device_type)} · ${jevKoChannel(item.traffic_source)})`
     });
   }
   linkedRecords.sort((a,b)=>{
@@ -12072,8 +12136,8 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
     at:String(item.last_seen||''),
     ip:currentIp||'-',
     loc:jevKoLoc(item.cities,item.country),
-    device:jevKoDevice(item.device_type),
-    isp:jevKoIsp(item.isp_type),
+    device:jevKoDevice(item.last_device_type||item.device_type),
+    isp:jevKoIsp(item.last_isp_type||item.isp_type),
     channel:jevKoChannel(item.traffic_source),
     vidStatus,
     vids:currentVids,
@@ -12264,7 +12328,7 @@ function jevWatchDetailHtml({item,mkFeed,isOwner,labelMap,rowKey,settings,priorE
     ${headAdviceHtml}
     ${headReentrySub}
     ${headClicksHtml}
-    <div class="sub">${esc(jevKoLoc(item.cities,item.country))} · ${esc(jevKoDevice(item.device_type))}${jevKoIsp(item.isp_type)?` · ${esc(jevKoIsp(item.isp_type))}`:''}${item.first_inflow_channel?` · <span class="jw-ch-tag jw-ch-org">${esc(jevKoInflowChannel(item.first_inflow_channel))}${item.first_ref_host?` (${esc(item.first_ref_host)})`:''}</span>`:(item.traffic_source?` · <span class="jw-ch-tag ${jevKoChannelCls(item.traffic_source)}" title="${esc(jevKoChannelTip(item.traffic_source))}">${esc(jevKoChannel(item.traffic_source))}</span>`:'')}${item.browser_lang?` · 기기 언어 ${esc(item.browser_lang.toLowerCase().startsWith('ko')?'한국어':'외국어('+item.browser_lang+')')}`:''} · 30일 ${Number(item.visits_30d||0)}회 · ${esc(jevWatchFmtDwell(item.total_dwell_sec||0))}</div>
+    <div class="sub">${esc(jevKoLoc(item.cities,item.country))} · ${esc(jevKoDevice(item.last_device_type||item.device_type))}${jevKoIsp(item.last_isp_type||item.isp_type)?` · ${esc(jevKoIsp(item.last_isp_type||item.isp_type))}`:''}${item.first_inflow_channel?` · <span class="jw-ch-tag jw-ch-org">${esc(jevKoInflowChannel(item.first_inflow_channel))}${item.first_ref_host?` (${esc(item.first_ref_host)})`:''}</span>`:(item.traffic_source?` · <span class="jw-ch-tag ${jevKoChannelCls(item.traffic_source)}" title="${esc(jevKoChannelTip(item.traffic_source))}">${esc(jevKoChannel(item.traffic_source))}</span>`:'')}${item.browser_lang?` · 기기 언어 ${esc(item.browser_lang.toLowerCase().startsWith('ko')?'한국어':'외국어('+item.browser_lang+')')}`:''} · 30일 ${Number(item.visits_30d||0)}회 · ${esc(jevWatchFmtDwell(item.total_dwell_sec||0))}</div>
     <div class="sub">${jevWatchScoreSummaryHtml(item,{mode:'inline'})}</div>
   </div>`;
   const secLine=jevWatchRenderSectionsHtml(item);
@@ -12730,7 +12794,7 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
     const rowReviewOnlySub=jevWatchReviewOnlyBadgesHtml(it);
     return `<tr class="jw-row${isActive?' jw-active':''}" data-jw-rowkey="${esc(rk)}" onclick="jevWatchSelectRow('${jevJsArg(rk)}',event)">
       <td>${actBadge} ${typeBadge}${seenBadge}${v3Primary?`<div style="font-size:11.5px;font-weight:700;color:#ffd666;margin-top:3px">${esc(v3Primary)}</div>`:''}<div>${v5Badges} ${lblBadge}</div></td>
-      <td><b class="jw-ip">${esc(ip||it.cluster_id||'-')}</b>${extraIps}${lblMemoSub}${rowKwSub}${rowClicksSub}${rowReviewOnlySub}${reentrySub}<div class="sub">${esc(jevKoLoc(it.cities,it.country))} · ${esc(jevKoDevice(it.device_type))}${jevKoIsp(it.isp_type)?` · ${esc(jevKoIsp(it.isp_type))}`:''}${it.first_inflow_channel?` · <span class="jw-ch-tag jw-ch-org">${esc(jevKoInflowChannel(it.first_inflow_channel))}</span>`:(it.traffic_source?` · <span class="jw-ch-tag ${jevKoChannelCls(it.traffic_source)}" title="${esc(jevKoChannelTip(it.traffic_source))}">${esc(jevKoChannel(it.traffic_source))}</span>`:'')}${fp2Tag?`<span title="${esc(fp2Tag.replace(/^ · /,''))}"> · 🧬</span>`:''}</div>${feedPreview}${rowDetailsFold}</td>
+      <td><b class="jw-ip">${esc(ip||it.cluster_id||'-')}</b>${extraIps}${lblMemoSub}${rowKwSub}${rowClicksSub}${rowReviewOnlySub}${reentrySub}<div class="sub">${esc(jevKoLoc(it.cities,it.country))} · ${esc(jevKoDevice(it.last_device_type||it.device_type))}${jevKoIsp(it.last_isp_type||it.isp_type)?` · ${esc(jevKoIsp(it.last_isp_type||it.isp_type))}`:''}${it.first_inflow_channel?` · <span class="jw-ch-tag jw-ch-org">${esc(jevKoInflowChannel(it.first_inflow_channel))}</span>`:(it.traffic_source?` · <span class="jw-ch-tag ${jevKoChannelCls(it.traffic_source)}" title="${esc(jevKoChannelTip(it.traffic_source))}">${esc(jevKoChannel(it.traffic_source))}</span>`:'')}${fp2Tag?`<span title="${esc(fp2Tag.replace(/^ · /,''))}"> · 🧬</span>`:''}</div>${feedPreview}${rowDetailsFold}</td>
       <td title="최근 30일 방문 횟수(30분 이상 간격 기준) / 최근 90일 탐색 구역·체류·행동 누적"><b>30일 ${Number(it.visits_30d||0)}회</b> / ${Number(it.section_count||0)}구역<div class="sub">${esc(jevWatchFmtDwell(it.total_dwell_sec||0))} · ${esc(jevKoArea(it.service_area_match))}${densitySub}</div></td>
       <td class="jw-score-cell">${jevWatchScoreSummaryHtml(it,{mode:'table_jw'})}${v3Probs?`<div class="chips" style="margin-top:3px;gap:2px">${v3Probs}</div>`:''}</td>
       <td style="white-space:nowrap"><div class="chips">${btns.join('')||'<span class="sub">-</span>'}</div></td>
@@ -12805,7 +12869,7 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap,mkFeed}={}){
       <label class="sub">요약 심각도 하한 <input type="number" step="0.1" min="0" max="2.5" id="jevWatchIntensityLow" value="${esc(cfg.thresholds.intensity_low!=null?cfg.thresholds.intensity_low:1.0)}" style="width:74px"></label>
     </div>
     <div class="rowflex" style="gap:10px;align-items:center;margin:8px 0;padding:8px 10px;background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:8px;flex-wrap:wrap">
-      <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="jevWatchAutoBanOn" ${cfg.auto_ban&&cfg.auto_ban.enabled?'checked':''}> <b>⚡ 자동 BAN 가동</b></label>
+      <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="jevWatchAutoBanOn" ${cfg.auto_ban&&jevWatchStrictBool(cfg.auto_ban.enabled,false)?'checked':''}> <b>⚡ 자동 BAN 가동</b></label>
       <label class="sub">30일 <input type="number" min="2" max="50" id="jevWatchAb30" value="${esc((cfg.auto_ban&&cfg.auto_ban.visits_30d_min)||5)}" style="width:52px"> 회+ &amp; <input type="number" min="1" max="20" id="jevWatchAbSec" value="${esc((cfg.auto_ban&&cfg.auto_ban.sections_30d_min)||3)}" style="width:52px"> 구역+</label>
       <label class="sub">또는 7일 하루 <input type="number" min="1" max="10" id="jevWatchAbVpd7" value="${esc((cfg.auto_ban&&cfg.auto_ban.days_7d_min_visits_per_day)||2)}" style="width:44px"> 회+ × <input type="number" min="2" max="7" id="jevWatchAbDays7" value="${esc((cfg.auto_ban&&cfg.auto_ban.days_7d_min)||3)}" style="width:44px"> 일+</label>
       <label class="sub" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="jevWatchAbReqSens30" ${!(cfg.auto_ban&&cfg.auto_ban.visits_30d_require_sensitive===false)?'checked':''}> 30일 민감구역 필수</label>
@@ -13525,7 +13589,7 @@ function trafficCalResultsBodyHtml({report,labelMap,isOwner}={}){
       const rowKey=typeof jevWatchRowKeyOf==='function'?jevWatchRowKeyOf(it):('ip:'+nip);
       const tLast=trafficCalKstDate(it.last_seen)+' '+trafficCalKstTime(it.last_seen);
       const locTxt=Array.isArray(it.cities)&&it.cities.length?it.cities.slice(0,2).map(c=>typeof jevKoCity==='function'?jevKoCity(c):c).join(', '):(typeof jevKoLoc==='function'?jevKoLoc('',it.country):'');
-      const devTxt=typeof jevKoDevice==='function'?jevKoDevice(it.device_type):String(it.device_type||'');
+      const devTxt=typeof jevKoDevice==='function'?jevKoDevice(it.last_device_type||it.device_type):String(it.last_device_type||it.device_type||'');
       const secs=Array.isArray(it.sections_viewed)?it.sections_viewed:[];
       const secChips=secs.slice(0,4).map(p=>`<span class="mini" style="font-size:10.5px">${esc(typeof jevWatchSectionMeta==='function'?jevWatchSectionMeta(p).label:p)}</span>`).join(' ');
       const extraIps=Array.isArray(it.ips)&&it.ips.length>1?` <span class="sub">+${it.ips.length-1}</span>`:'';
@@ -14293,7 +14357,7 @@ function trafficMemoDbCollectRows({labelRows,ipLocMap,report,settings,sessions}=
       ||(rep?jevKoLoc(rep.cities,rep.country):'')
       ||(arch?jevKoLoc(arch.cities,arch.country):'')
       ||(sess?trafficFormatLoc(sess.city,sess.country):'');
-    const dev=(rep&&rep.device_type)?jevKoDevice(rep.device_type):((arch&&arch.device_type)?jevKoDevice(arch.device_type):'');
+    const dev=(rep&&(rep.last_device_type||rep.device_type))?jevKoDevice(rep.last_device_type||rep.device_type):((arch&&arch.device_type)?jevKoDevice(arch.device_type):'');
     const lastAt=(rep&&rep.last_seen)||(sess&&sess.lastAt)||'';
     const visits30=rep?Number(rep.visits_30d||0):(arch?Number(arch.visits_30d||0):(sess?Number(sess.visitCount||1):0));
     const playerUrl=(rep&&rep.clarity_player_url)||(arch&&arch.clarity_player_url)||'';
@@ -14939,7 +15003,7 @@ function banArchiveRowsForExport(items){
       isDerivedRow?(it.key||it.vid||it.fp2||it.fp3||''):(it.ip||''),
       isVidRow?'브라우저':(isFp2Row?'정밀지문v2':(isFp3Row?'정밀지문v3':('IPv'+(it.ip_version||(String(it.ip||'').includes(':')?6:4))))),
       jevKoLoc(it.cities,it.country),
-      jevKoDevice(it.device_type||''),
+      jevKoDevice(it.last_device_type||it.device_type||''),
       jevKoChannel(it.traffic_source||''),
       it.visits_30d!=null?it.visits_30d:'',
       it.total_dwell_sec!=null?it.total_dwell_sec:'',
@@ -15167,7 +15231,7 @@ async function saveJevWatchConfig(root){
     },
     auto_ban:{
       ...((base&&base.auto_ban&&typeof base.auto_ban==='object')?base.auto_ban:{}),
-      enabled:abOnEl?Boolean(abOnEl.checked):Boolean(base.auto_ban&&base.auto_ban.enabled),
+      enabled:abOnEl?Boolean(abOnEl.checked):jevWatchStrictBool(base.auto_ban&&base.auto_ban.enabled,false),
       reentry_2track_enabled:re2El?Boolean(re2El.checked):!(base.auto_ban&&base.auto_ban.reentry_2track_enabled===false),
       visits_30d_min:ab30El?Math.max(2,Number(ab30El.value)||5):((base.auto_ban&&base.auto_ban.visits_30d_min)||5),
       sections_30d_min:abSecEl?Math.max(1,Number(abSecEl.value)||3):((base.auto_ban&&base.auto_ban.sections_30d_min)||3),
