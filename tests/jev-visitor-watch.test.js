@@ -4584,7 +4584,7 @@ test('T4 3차 v3: ban_archive 출처 매핑·캘린더 위험경고 필터·메�
   assert.equal(ctx.jevWatchSourceLabel('andong_unconditional'), '자동 차단 (안동 무조건)');
   assert.equal(ctx.jevWatchSourceLabel('ctrl_3strike'), '자동 차단 (Ctrl 3진 아웃)');
   assert.equal(ctx.jevWatchSourceLabel('fp4_strict_reban'), '자동 재차단 (초정밀 지문 일치)');
-  assert.equal(ctx.jevWatchSourceLabel('cookie_recovery_reban'), '자동 재차단 (쿠키삭제 복구)');
+  assert.equal(ctx.jevWatchSourceLabel('cookie_recovery_reban'), '자동 재차단 (브라우저 표식 복구)');
   assert.notEqual(ctx.jevWatchSourceLabel(null, { memo: '원장 핵심9건 차단(2026-12-24)' }), '차단 출처 미확인');
   assert.notEqual(ctx.jevWatchSourceLabel('', { memo: '날짜조회 차단 (2026-12-20)' }), '차단 출처 미확인');
   assert.notEqual(ctx.jevWatchSourceLabel(undefined, { memo: '원장 12-18 지시 영구 차단' }), '차단 출처 미확인');

@@ -10296,8 +10296,8 @@ const JEV_TRIGGER_META_MAP={
   capture_risk_signal:{label:'채증 위험신호',badgeText:'⚠️ 채증 위험신호',desc:'우클릭 2회 이상·복사·인쇄 등 채증 위험 신호가 누적됨'},
   kr_vpn_detected:{label:'한국어 VPN 감지',badgeText:'🚨 한국어 VPN',desc:'외국어 기기·iCloud 비공개 릴레이가 아닌 한국어 방문자의 VPN 접속이 감지됨'},
   andong_unconditional:{label:'안동 무조건 차단',badgeText:'🚨 안동 차단',desc:'안동 지역은 5G·LTE 모바일·와이파이 무관 무조건 차단됨'},
-  fp4_strict_banned_match:{label:'초정밀 지문 차단기기 일치',badgeText:'🚨 초정밀 지문 일치',desc:'4세대 초정밀 기기지문(fp4_strict)이 기존 차단 기기와 일치함'},
-  cookie_recovery_detected:{label:'쿠키삭제 후 복구 감지',badgeText:'⚠️ 쿠키삭제 복구',desc:'쿠키 삭제 후 v6 저장소 또는 브라우저 캐시(ETag)로 복구됨'}
+  fp4_strict_banned_match:{label:'초정밀 지문 일치(검토)',badgeText:'🔎 초정밀 지문 일치(검토)',desc:'4세대 초정밀 기기지문(fp4_strict)이 기존 차단 기기와 일치함(공유 여부·재방문 시각 검토 대상)'},
+  cookie_recovery_detected:{label:'브라우저 표식 복구 확인',badgeText:'⚠️ 브라우저 표식 복구',desc:'동일 방문 내 저장소 재발급과 캐시 표식(ETag) 복구가 함께 확인됨(의도적 삭제로 자동 단정하지 않음)'}
 };
 function jevWatchTriggerMeta(code){
   const k=String(code||'').trim();
@@ -10321,7 +10321,7 @@ function jevWatchSourceLabel(src,row){
     kr_vpn_instant:'자동 차단 (한국어 VPN 즉시)',
     ctrl_3strike:'자동 차단 (Ctrl 3진 아웃)',
     fp4_strict_reban:'자동 재차단 (초정밀 지문 일치)',
-    cookie_recovery_reban:'자동 재차단 (쿠키삭제 복구)'
+    cookie_recovery_reban:'자동 재차단 (브라우저 표식 복구)'
   };
   if(k&&Object.prototype.hasOwnProperty.call(map,k))return map[k];
   if((!k||k==='null'||k==='undefined')&&row&&typeof row==='object'){
@@ -10376,8 +10376,8 @@ function jevWatchWarningBadgesHtml(it){
   if(it.mobile_region_ref_label)pushBadge(it.mobile_region_ref_label,'b mid');
   if(!Array.isArray(it.warning_badges)||!it.warning_badges.length){
     if(it.kr_vpn_detected)pushBadge('🚨 한국어 VPN 접속 감지','b no');
-    if(it.fp4_strict_banned_match)pushBadge('🚨 초정밀 지문 차단기기 일치','b no');
-    if(it.cookie_recovery_detected)pushBadge('⚠️ 쿠키삭제 후 복구 감지','b wait');
+    if(it.fp4_strict_banned_match)pushBadge('🔎 초정밀 지문 일치(검토 대상)','b wait');
+    if(it.cookie_recovery_detected)pushBadge('⚠️ 브라우저 표식 복구 확인','b wait');
     const cn=Number(it.ctrl_count||0);
     if(cn>=3)pushBadge(`🚨 단축키 3진 아웃 (Ctrl ${cn}회)`,'b no');
     else if(cn>=1)pushBadge(`⚠️ 단축키 경고 (Ctrl ${cn}회)`,'b wait');
@@ -10426,8 +10426,8 @@ function jevWatchRuleLabel(rule){
     andong_unconditional:'안동 지역 무조건 차단(모바일·와이파이 무관)',
     andong_jev_plan_a:'안동 즉시 차단(A안)',
     ctrl_3strike:'Ctrl + 다른 키 3진 아웃 즉시 차단',
-    fp4_strict_reban:'유선 PC 초정밀 지문 차단기기 일치 재차단',
-    cookie_recovery_reban:'유선 PC 쿠키삭제 후 복구+재접속 재차단'
+    fp4_strict_reban:'유선 PC 초정밀 지문 차단 시각 이후 비공유 재접속 재차단',
+    cookie_recovery_reban:'유선 PC 브라우저 표식 복구+차단 시각 이후 재접속 재차단'
   })[k]||(k?'규칙 기록':'');
 }
 function jevWatchBanTrackLabel(track){
@@ -10639,7 +10639,7 @@ const JEV_WATCH_DEFAULT_CONFIG={
   version:1,
   target_regions:JEV_WATCH_DEFAULT_REGIONS,
   thresholds:{fits_high:0.70,fits_low:0.30,intensity_high:2.0,periodic_monthly_visits:4,deep_recon_sections:3,out_desktop_min_visits:2,out_desktop_min_sections:2,out_desktop_min_dwell_sec:20,lookback_days:90,recent_days:30},
-  auto_ban:{enabled:false,reentry_2track_enabled:true,visits_30d_min:5,sections_30d_min:3,days_7d_min:3,days_7d_min_visits_per_day:2,days_7d_require_sensitive:false,max_per_run:15},
+  auto_ban:{enabled:false,reentry_2track_enabled:true,visits_30d_min:5,sections_30d_min:3,visits_30d_require_sensitive:true,days_7d_min:3,days_7d_min_visits_per_day:2,days_7d_require_sensitive:false,ctrl_window_scope:'session',ctrl_warn_only_zoom_and_input:true,fp4_strict_auto_reban_enabled:false,exemption_override_policy:'allow_critical_only',max_per_run:10},
   messages:{immediate_title:'🚨 [방문자 감시관] 신고수집·퇴사자·경쟁 정탐 의심 감지',digest_title:'📋 [방문자 감시관] 21:00 일일 요약',hub_url:'https://jung-plant.com/hr.html#traffic',footer_guide:'자동 차단 없음 — 관제 화면에서 원장 확인 후 1클릭 처리'}
 };
 function jevJsArg(v){
@@ -10720,7 +10720,7 @@ function jevWatchValidateConfig(cfg){
       version:1,
       target_regions:normRegions,
       thresholds:{...t,fits_high:Number(fitsHigh.toFixed(2)),fits_low:Number(fitsLow.toFixed(2)),intensity_high:Number(intHigh.toFixed(2)),intensity_low:Number((t.intensity_low!=null?Number(t.intensity_low):1.0).toFixed(2))},
-      auto_ban:(cfg&&cfg.auto_ban&&typeof cfg.auto_ban==='object')?{...cfg.auto_ban,enabled:Boolean(cfg.auto_ban.enabled),reentry_2track_enabled:cfg.auto_ban.reentry_2track_enabled!==false,visits_30d_min:Math.max(2,Number(cfg.auto_ban.visits_30d_min)||5),sections_30d_min:Math.max(1,Number(cfg.auto_ban.sections_30d_min)||3),days_7d_min:Math.max(2,Number(cfg.auto_ban.days_7d_min)||3),days_7d_min_visits_per_day:Math.max(1,Number(cfg.auto_ban.days_7d_min_visits_per_day)||2),days_7d_require_sensitive:cfg.auto_ban.days_7d_require_sensitive===true,max_per_run:Math.max(1,Number(cfg.auto_ban.max_per_run)||15)}:{enabled:false,reentry_2track_enabled:true,visits_30d_min:5,sections_30d_min:3,days_7d_min:3,days_7d_min_visits_per_day:2,days_7d_require_sensitive:false,max_per_run:15},
+      auto_ban:(cfg&&cfg.auto_ban&&typeof cfg.auto_ban==='object')?{...cfg.auto_ban,enabled:Boolean(cfg.auto_ban.enabled),reentry_2track_enabled:cfg.auto_ban.reentry_2track_enabled!==false,visits_30d_min:Math.max(2,Number(cfg.auto_ban.visits_30d_min)||5),sections_30d_min:Math.max(1,Number(cfg.auto_ban.sections_30d_min)||3),visits_30d_require_sensitive:cfg.auto_ban.visits_30d_require_sensitive!==false,days_7d_min:Math.max(2,Number(cfg.auto_ban.days_7d_min)||3),days_7d_min_visits_per_day:Math.max(1,Number(cfg.auto_ban.days_7d_min_visits_per_day)||2),days_7d_require_sensitive:cfg.auto_ban.days_7d_require_sensitive===true,ctrl_window_scope:String(cfg.auto_ban.ctrl_window_scope||'session'),ctrl_warn_only_zoom_and_input:cfg.auto_ban.ctrl_warn_only_zoom_and_input!==false,fp4_strict_auto_reban_enabled:cfg.auto_ban.fp4_strict_auto_reban_enabled===true,exemption_override_policy:String(cfg.auto_ban.exemption_override_policy||'allow_critical_only'),max_per_run:Math.max(1,Number(cfg.auto_ban.max_per_run)||10)}:{enabled:false,reentry_2track_enabled:true,visits_30d_min:5,sections_30d_min:3,visits_30d_require_sensitive:true,days_7d_min:3,days_7d_min_visits_per_day:2,days_7d_require_sensitive:false,ctrl_window_scope:'session',ctrl_warn_only_zoom_and_input:true,fp4_strict_auto_reban_enabled:false,exemption_override_policy:'allow_critical_only',max_per_run:10},
       messages:msgs
     }
   };
@@ -12519,8 +12519,11 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap,mkFeed}={}){
       <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="jevWatchAutoBanOn" ${cfg.auto_ban&&cfg.auto_ban.enabled?'checked':''}> <b>⚡ 자동 BAN 가동</b></label>
       <label class="sub">30일 <input type="number" min="2" max="50" id="jevWatchAb30" value="${esc((cfg.auto_ban&&cfg.auto_ban.visits_30d_min)||5)}" style="width:52px"> 회+ &amp; <input type="number" min="1" max="20" id="jevWatchAbSec" value="${esc((cfg.auto_ban&&cfg.auto_ban.sections_30d_min)||3)}" style="width:52px"> 구역+</label>
       <label class="sub">또는 7일 하루 <input type="number" min="1" max="10" id="jevWatchAbVpd7" value="${esc((cfg.auto_ban&&cfg.auto_ban.days_7d_min_visits_per_day)||2)}" style="width:44px"> 회+ × <input type="number" min="2" max="7" id="jevWatchAbDays7" value="${esc((cfg.auto_ban&&cfg.auto_ban.days_7d_min)||3)}" style="width:44px"> 일+</label>
-      <label class="sub" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="jevWatchAbReqSens" ${cfg.auto_ban&&cfg.auto_ban.days_7d_require_sensitive===true?'checked':''}> 민감구역 필수</label>
-      <span class="sub">(v3 기본: 7일 하루2회×3일 민감구역 필수 해제 · 한국어 VPN 1회·안동 무조건·Ctrl 3진 아웃·유선 PC fp4_strict/쿠키복구 즉시 반영 · 외국어기기/iCloud/병원/복구/문의/면제부 8종 보호)</span>
+      <label class="sub" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="jevWatchAbReqSens30" ${!(cfg.auto_ban&&cfg.auto_ban.visits_30d_require_sensitive===false)?'checked':''}> 30일 민감구역 필수</label>
+      <label class="sub" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="jevWatchAbReqSens" ${cfg.auto_ban&&cfg.auto_ban.days_7d_require_sensitive===true?'checked':''}> 7일 민감구역 필수</label>
+      <label class="sub" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="jevWatchCtrlWarnZoom" ${!(cfg.auto_ban&&cfg.auto_ban.ctrl_warn_only_zoom_and_input===false)?'checked':''}> Ctrl 확대·입력창 경고만</label>
+      <label class="sub" style="display:flex;align-items:center;gap:4px"><input type="checkbox" id="jevWatchFp4Auto" ${cfg.auto_ban&&cfg.auto_ban.fp4_strict_auto_reban_enabled===true?'checked':''}> 초정밀 지문 자동 재차단</label>
+      <span class="sub">(v3 보완: 7일/30일 민감구역 독립 분리 · Ctrl 현재 방문 단위·보조키 제외 · 모바일은 기기 표식 전용 보호 · 실행 상한 10건 CF 정합 · DB 설정 미확인 시 자동 차단 보류)</span>
     </div>
     <div class="rowflex" style="gap:10px;align-items:center;margin:8px 0;padding:8px 10px;background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:8px;flex-wrap:wrap">
       <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="jevWatchReentry2TrackOn" ${!(cfg.auto_ban&&cfg.auto_ban.reentry_2track_enabled===false)?'checked':''}> <b>🛡️ 차단 후 재접속 2트랙 자동 차단</b></label>
@@ -13773,10 +13776,10 @@ function openTrafficGuideModal(){
 const TRAFFIC_USAGE_GUIDE_DATA={
   updated_at:'2026-12-29',
   principles:[
-    {title:'v3 통합 차단 원칙',desc:'7일 중 하루 2회 이상 방문한 날이 3일 이상(최소 6회)이고 면제부 8종이 아니면 민감구역 열람 여부와 무관하게 즉시 자동 차단합니다. (days_7d_require_sensitive=false)'},
-    {title:'러시아어 전환 우회 차단 & VPN 가드',desc:'휴대폰 자체 언어(browser_lang)가 비한국어일 때만 외국어 기기 면제를 허용합니다. 한국어 방문자의 VPN 접속은 1회 즉시 자동 차단(외국어 기기·iCloud 비공개 릴레이 예외)하며, 안동 지역은 모바일·와이파이 무관 무조건 차단합니다.'},
-    {title:'단축키 3진 아웃 & 채증 위험신호',desc:'화면 확대(Ctrl +/-)를 포함한 모든 Ctrl+다른 키 조합을 감지해 1~2회는 경고 딱지, 3회째는 즉시 자동 차단합니다. 우클릭 2회+·복사·인쇄도 위험신호로 누적합니다.'},
-    {title:'초정밀 지문 · 쿠키삭제 복구',desc:'4세대 초정밀 지문(fp4_strict)이 차단 기기와 일치하거나 쿠키 삭제 후 v6 저장소/ETag 복구가 감지되면 즉시 위험경고 딱지를 붙이고, 유선 PC면 자동 재차단·모바일이면 LLM 2차 시간순 조언으로 넘깁니다.'},
+    {title:'v3 통합 차단 원칙 (보완 수리)',desc:'7일 규칙(days_7d_require_sensitive=false)과 30일 규칙(visits_30d_require_sensitive=true)을 독립 분리하고, 동일 기간 구역·30분 공백 세션을 집계합니다. 실행 상한은 CF 안전밸브와 동일하게 10건입니다.'},
+    {title:'러시아어 전환 우회 차단 & VPN 가드',desc:'휴대폰 자체 언어(browser_lang)가 비한국어일 때만 외국어 기기 면제를 허용합니다. 안동·VPN 판정은 현재 접속 IP·시각과 일치할 때만 적용하며, 모바일은 통신사 공용 IP 대신 기기 표식(vid:)만 분리 조치합니다.'},
+    {title:'단축키 3진 아웃 & 채증 위험신호',desc:'Ctrl 횟수는 현재 방문 단위로 초기화되고 보조키(Shift/Alt/Control 등)는 제외합니다. 화면확대(Ctrl +/-)·입력창 편집은 기본 경고만 기록하며(설정 플래그 분리), 우클릭 2회+·복사·인쇄도 위험신호로 누적합니다.'},
+    {title:'초정밀 지문 · 브라우저 표식 복구 확인',desc:'초정밀 지문(fp4_strict)은 차단 시각 이후 접속·공유 여부를 확인해 기본 검토 대상으로 분리합니다. 동일 방문 내 저장소 재발급과 캐시(ETag) 복구가 함께 확인되면 「브라우저 표식 복구 확인」으로 표시합니다.'},
     {title:'Jev 정예 3유형 + LLM 2차 조언',desc:'신고·퇴사자 채증형 / 경쟁·대행사 정탐형 / 주기적 반복 감시형 3유형과 Noul 4문항+Score 1문항을 1회 병렬 호출하고, 애매한 위험 건은 시간순 쉬운 한글 스토리로 요약해 원장 텔레그램에 보냅니다.'},
     {title:'면제부(+1) · 원장 전용 열람',desc:'면제부 O 8종(임플란트·교정 랜딩, AI추천, 당근마켓, 네이버 카페, 티스토리, 외국어기기, SNS)은 보호되며, 검색 3종·유료광고 일반·네이버 지도·네이버 블로그·직접 접속은 면제부 X입니다. 이 사용법 모달은 원장 전용입니다.'}
   ],
@@ -14842,6 +14845,9 @@ async function saveJevWatchConfig(root){
   const abDays7El=host.querySelector('#jevWatchAbDays7');
   const abVpd7El=host.querySelector('#jevWatchAbVpd7');
   const abReqSensEl=host.querySelector('#jevWatchAbReqSens');
+  const abReqSens30El=host.querySelector('#jevWatchAbReqSens30');
+  const abCtrlWarnEl=host.querySelector('#jevWatchCtrlWarnZoom');
+  const abFp4AutoEl=host.querySelector('#jevWatchFp4Auto');
   const miEl=host.querySelector('#jevWatchMsgImmediate');
   const mdEl=host.querySelector('#jevWatchMsgDigest');
   const next={
@@ -14860,10 +14866,15 @@ async function saveJevWatchConfig(root){
       reentry_2track_enabled:re2El?Boolean(re2El.checked):!(base.auto_ban&&base.auto_ban.reentry_2track_enabled===false),
       visits_30d_min:ab30El?Math.max(2,Number(ab30El.value)||5):((base.auto_ban&&base.auto_ban.visits_30d_min)||5),
       sections_30d_min:abSecEl?Math.max(1,Number(abSecEl.value)||3):((base.auto_ban&&base.auto_ban.sections_30d_min)||3),
+      visits_30d_require_sensitive:abReqSens30El?Boolean(abReqSens30El.checked):!(base.auto_ban&&base.auto_ban.visits_30d_require_sensitive===false),
       days_7d_min:abDays7El?Math.max(2,Number(abDays7El.value)||3):((base.auto_ban&&base.auto_ban.days_7d_min)||3),
       days_7d_min_visits_per_day:abVpd7El?Math.max(1,Number(abVpd7El.value)||2):((base.auto_ban&&base.auto_ban.days_7d_min_visits_per_day)||2),
       days_7d_require_sensitive:abReqSensEl?Boolean(abReqSensEl.checked):Boolean(base.auto_ban&&base.auto_ban.days_7d_require_sensitive===true),
-      max_per_run:(base.auto_ban&&base.auto_ban.max_per_run)||15
+      ctrl_window_scope:(base.auto_ban&&base.auto_ban.ctrl_window_scope)||'session',
+      ctrl_warn_only_zoom_and_input:abCtrlWarnEl?Boolean(abCtrlWarnEl.checked):!(base.auto_ban&&base.auto_ban.ctrl_warn_only_zoom_and_input===false),
+      fp4_strict_auto_reban_enabled:abFp4AutoEl?Boolean(abFp4AutoEl.checked):Boolean(base.auto_ban&&base.auto_ban.fp4_strict_auto_reban_enabled===true),
+      exemption_override_policy:(base.auto_ban&&base.auto_ban.exemption_override_policy)||'allow_critical_only',
+      max_per_run:(base.auto_ban&&base.auto_ban.max_per_run)||10
     },
     messages:{
       ...base.messages,
