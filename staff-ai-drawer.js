@@ -2,7 +2,7 @@
    - 공개 GitHub 저장소 보호 원칙: 병원 매뉴얼 원문·연락처·퀴즈·API 키를 코드에 넣지 않음.
    - 모든 매뉴얼·설정·퀴즈·빈칸 장부는 Supabase RLS 보호 표에서 로그인 직원 JWT로 읽음.
    - 기공차트(ledger)·교정보드(ortho_cases)는 외부 AI 서버로 절대 보내지 않고 로그인 직원 권한으로 직접 조회함.
-   - hr.html은 헤더 버튼 #staffAiBtn, <script src="staff-ai-drawer.js?v=2026122401">, onAuthed()의 StaffAiDrawer.init()만 연결함.
+   - hr.html은 헤더 버튼 #staffAiBtn, <script src="staff-ai-drawer.js?v=2026122801">, onAuthed()의 StaffAiDrawer.init()만 연결함.
    © 2026 Jung · 아산정플란트치과 */
 (function (root) {
   'use strict';
@@ -381,6 +381,18 @@
     return { cls: 'sai-badge-man', label: t.badge_manual || '🟢 우리 병원 매뉴얼' };
   }
 
+  function saiResolveUiLabels(uiTexts) {
+    const t = uiTexts && typeof uiTexts === 'object' ? uiTexts : {};
+    const title = (typeof t.drawer_title === 'string' && t.drawer_title.trim()) ? t.drawer_title.trim() : '정플비서';
+    const fabLabel = (typeof t.fab_label === 'string' && t.fab_label.trim()) ? t.fab_label.trim() : '🤖 정플비서';
+    return {
+      title: title,
+      fabLabel: fabLabel,
+      fabAriaLabel: title + ' 열기',
+      drawerAriaLabel: '직원 허브 ' + title
+    };
+  }
+
   function saiStatusPillClass(status) {
     const s = String(status || '');
     if (s.indexOf('완료') !== -1 || s.indexOf('장착') !== -1) return 'green';
@@ -537,11 +549,11 @@
     const wrap = document.createElement('div');
     wrap.id = 'saiRoot';
     wrap.innerHTML = [
-      '<button type="button" class="sai-fab" id="saiFab" aria-label="AI 도우미 열기">🤖 AI 도우미</button>',
+      '<button type="button" class="sai-fab" id="saiFab" aria-label="정플비서 열기">🤖 정플비서</button>',
       '<div class="sai-backdrop" id="saiBackdrop"></div>',
-      '<aside class="sai-drawer" id="saiDrawer" role="dialog" aria-label="직원 허브 AI 도우미" aria-hidden="true">',
+      '<aside class="sai-drawer" id="saiDrawer" role="dialog" aria-label="직원 허브 정플비서" aria-hidden="true">',
       '  <div class="sai-head">',
-      '    <div class="sai-head-ttl"><span>🤖</span><span id="saiDrawerTitle">AI 도우미</span></div>',
+      '    <div class="sai-head-ttl"><span>🤖</span><span id="saiDrawerTitle">정플비서</span></div>',
       '    <div class="sai-head-act">',
       '      <button type="button" class="sai-ibtn" id="saiRefreshBtn" title="최신 매뉴얼·설정 다시 읽기">↻</button>',
       '      <button type="button" class="sai-ibtn" id="saiWideBtn" aria-pressed="false">넓게 보기</button>',
@@ -840,7 +852,15 @@
 
   function renderHeaderChips() {
     const ui = state.settings.ui_texts || {};
-    els.title.textContent = ui.drawer_title || 'AI 도우미';
+    const labels = saiResolveUiLabels(ui);
+    els.title.textContent = labels.title;
+    if (els.fab) {
+      els.fab.textContent = labels.fabLabel;
+      els.fab.setAttribute('aria-label', labels.fabAriaLabel);
+    }
+    if (els.drawer) els.drawer.setAttribute('aria-label', labels.drawerAriaLabel);
+    const hdrBtn = document.getElementById('staffAiBtn');
+    if (hdrBtn) hdrBtn.textContent = labels.fabLabel;
     els.deptChip.textContent = '부서: ' + state.dept;
     const modelId = state.settings.model_id || 'deepseek-flash';
     const hasProxy = Boolean(saiSafeProxyUrl(state.settings.proxy_url));

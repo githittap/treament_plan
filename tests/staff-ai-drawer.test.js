@@ -22,17 +22,48 @@ function loadDrawerPure() {
     this.api = {
       saiEsc, saiSafeUrl, saiSafeProxyUrl, saiMaskPii, saiIsLabBoardQuery, saiIsOrthoBoardQuery, saiIsProsthoQuery,
       saiIsSensitiveQuery, saiResolveDept, saiCanAdmin, saiCanUse, saiIsOwner, saiSearchChunks, saiSearchSlides,
-      saiMapLedgerRows, saiMapOrthoRows, saiBuildReminderText, saiPromptsForDept, saiBadgeMeta
+      saiMapLedgerRows, saiMapOrthoRows, saiBuildReminderText, saiPromptsForDept, saiBadgeMeta, saiResolveUiLabels
     };`,
     ctx
   );
   return ctx.api;
 }
 
-test('hr.html에 AI 도우미 2차 서랍 진입점·스크립트·init이 정확히 연결된다', () => {
-  assert.match(hrSrc, /id="staffAiBtn"/);
-  assert.match(hrSrc, /<script src="staff-ai-drawer\.js\?v=2026122401"><\/script>/);
+test('hr.html에 AI 도우미 2차 서랍(정플비서) 진입점·스크립트·init이 정확히 연결되고 기존 AI 도우미 탭은 유지된다', () => {
+  assert.match(hrSrc, /id="staffAiBtn"[^>]*>🤖 정플비서<\/button>/);
+  assert.match(hrSrc, /<script src="staff-ai-drawer\.js\?v=2026122801"><\/script>/);
   assert.match(hrSrc, /StaffAiDrawer\.init\(\{sb,me:ME,settings:SETTINGS/);
+  assert.match(hrSrc, /\{key:'ai',\s*label:'🤖 AI 도우미',roles:\['staff','manager','chief','owner'\]\}/);
+});
+
+test('정플비서 이름 통일: 기본 마크업·폴백·ui.fab_label·aria-label 반영', () => {
+  const a = loadDrawerPure();
+  assert.match(drawerSrc, /id="saiFab" aria-label="정플비서 열기">🤖 정플비서<\/button>/);
+  assert.match(drawerSrc, /id="saiDrawer" role="dialog" aria-label="직원 허브 정플비서"/);
+  assert.match(drawerSrc, /<span id="saiDrawerTitle">정플비서<\/span>/);
+  assert.match(drawerSrc, /els\.fab\.textContent = labels\.fabLabel/);
+  assert.match(drawerSrc, /els\.fab\.setAttribute\('aria-label', labels\.fabAriaLabel\)/);
+  assert.match(drawerSrc, /els\.drawer\.setAttribute\('aria-label', labels\.drawerAriaLabel\)/);
+  assert.match(drawerSrc, /hdrBtn\.textContent = labels\.fabLabel/);
+
+  assert.deepEqual({ ...a.saiResolveUiLabels({}) }, {
+    title: '정플비서',
+    fabLabel: '🤖 정플비서',
+    fabAriaLabel: '정플비서 열기',
+    drawerAriaLabel: '직원 허브 정플비서',
+  });
+  assert.deepEqual({ ...a.saiResolveUiLabels({ drawer_title: '  ', fab_label: '' }) }, {
+    title: '정플비서',
+    fabLabel: '🤖 정플비서',
+    fabAriaLabel: '정플비서 열기',
+    drawerAriaLabel: '직원 허브 정플비서',
+  });
+  assert.deepEqual({ ...a.saiResolveUiLabels({ drawer_title: '매뉴얼 비서', fab_label: '✨ 매뉴얼 비서' }) }, {
+    title: '매뉴얼 비서',
+    fabLabel: '✨ 매뉴얼 비서',
+    fabAriaLabel: '매뉴얼 비서 열기',
+    drawerAriaLabel: '직원 허브 매뉴얼 비서',
+  });
 });
 
 test('공개 저장소 변경 파일 전체에 내부 사설 IP·전화번호·비밀키·서비스롤 키가 없다', () => {
