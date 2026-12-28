@@ -4652,3 +4652,134 @@ test('T4 3차 v3: ban_archive 출처 매핑·캘린더 위험경고 필터·메�
   assert.match(JSON.stringify(ug.principles), /days_7d_require_sensitive=false/);
   assert.match(JSON.stringify(ug.changelog), /T4 3차 v3 통합 완료/);
 });
+
+test('T4 검색어 표시·연동: 255자 절단 복구·n_query 우선·카드/상세/차단이력/달력/설명서 칩 표시', () => {
+  const ctx = makeSandbox({
+    window: {
+      _jevWatchFilter: 'all',
+      _jevWatchSort: 'recent',
+      _jevWatchMkState: {
+        days: 7,
+        sessionsByDays: {
+          7: [{
+            mk_id: 'mk-search-1',
+            ip: '1.214.242.74',
+            legacy_vid: 'v_kw1',
+            last_dt: '2026-12-23 08:36:10',
+            first_dt: '2026-12-23 08:35:00',
+            events: 5,
+            channel: 'paid_search',
+            entry_path: '/doctor.php',
+            doc_ref: 'https://pcmap.place.naver.com/hospital/1234/home?n_query=%EC%8B%A0%EC%B0%BD%EC%B9%98%EA%B3%BC&searchText=%EC%8B%A0%EC%B0%BD%2',
+            click_ids: { n_media: '27758', utm_term: '아산정플란트치과' },
+            top_clicks: [],
+          }],
+          90: [{
+            mk_id: 'mk-search-1',
+            ip: '1.214.242.74',
+            legacy_vid: 'v_kw1',
+            last_dt: '2026-12-23 08:36:10',
+            first_dt: '2026-12-23 08:35:00',
+            events: 5,
+            channel: 'paid_search',
+            entry_path: '/doctor.php',
+            doc_ref: 'https://pcmap.place.naver.com/hospital/1234/home?n_query=%EC%8B%A0%EC%B0%BD%EC%B9%98%EA%B3%BC&searchText=%EC%8B%A0%EC%B0%BD%2',
+            click_ids: { n_media: '27758' },
+            top_clicks: [],
+          }],
+        },
+        selectedRowKey: 'ip:1.214.242.74',
+        selectedMkIdByRow: {},
+        evById: {},
+        evBusy: {},
+        errDays: {},
+        loadingDays: {},
+        fetchedAt: { 7: Date.now() },
+      },
+      _trafficCalState: {
+        month: '2026-12', start: '2026-12-23', end: '2026-12-23', mode: 'all', query: '', expandedIp: '',
+        dayCounts: { '2026-12-23': 1 }, dayIps: {}, dayBlockedIps: {}, dayHome403: {},
+        loadedHome403Months: {}, loadingHome403Months: {}, loadedMonths: { '2026-12': true }, loadingMonths: {},
+        allRows: [], allKey: '2026-12-23_2026-12-23', allLoading: false, allError: '',
+      },
+    },
+    ME: { role: 'owner' },
+    SETTINGS: {},
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    trafficNet6Of: () => '',
+  });
+
+  // 1) 실측 255자 절단(searchText=%2) + n_query 우선 선택 + 브랜드 구분
+  const r1 = ctx.jevWatchExtractSearchKeywords({
+    urls: ['https://pcmap.place.naver.com/hospital/1/home?n_query=%EC%8B%A0%EC%B0%BD%EC%B9%98%EA%B3%BC&searchText=%EC%8B%A0%EC%B0%BD%2'],
+  });
+  assert.equal(r1.keyword_kind, 'general_local');
+  assert.deepEqual(Array.from(r1.keywords), ['신창치과']);
+
+  const r2 = ctx.jevWatchExtractSearchKeywords({
+    urls: ['https://pcmap.place.naver.com/hospital/list?searchText=%EC%8B%A0%EC%B0%BD%EC%B9'],
+  });
+  assert.deepEqual(Array.from(r2.keywords), ['신창']);
+  assert.ok(!r2.keywords[0].includes('\ufffd'));
+
+  const r3 = ctx.jevWatchExtractSearchKeywords({
+    urls: ['https://lp.jung-plant.com/?utm_term=%EC%95%84%EC%82%B0%EC%A0%95%ED%94%8C%EB%9E%80%ED%8A%B8%EC%B9%98%EA%B3%BC'],
+  });
+  assert.equal(r3.keyword_kind, 'brand_direct');
+  assert.deepEqual(Array.from(r3.keywords), ['아산정플란트치과']);
+
+  const rHidden = ctx.jevWatchExtractSearchKeywords({
+    mkstatSessions: [{ doc_ref: 'https://search.naver.com/', referer: 'https://www.google.com/', entry_path: '/' }],
+  });
+  assert.equal(rHidden.keyword_kind, 'none');
+  assert.equal(rHidden.keywords.length, 0);
+
+  // 2) 의심 감시 카드·상세 이력 패널에 검색어 칩 표시
+  const repHtml = ctx.jevWatchPanelHtml({
+    report: {
+      generated_at: '2026-12-29T04:40:00+09:00',
+      summary: { total_clusters: 1, candidates: 1, immediate_count: 0, digest_count: 1, dropped_count: 0 },
+      items: [{
+        cluster_id: 'ip:1.214.242.74', action: 'daily_digest', ip: '1.214.242.74', ips: ['1.214.242.74'],
+        vids: ['v_kw1'], cities: ['Asan'], country: 'KR', device_type: 'desktop',
+        last_seen: '2026-12-23T08:36:10+09:00', visits_30d: 1, section_count: 1, total_dwell_sec: 60,
+      }],
+    },
+    config: ctx.jevWatchConfig({}),
+    isOwner: true,
+    mkFeed: ctx.window._jevWatchMkState,
+  });
+  assert.match(repHtml, /🟢 검색어: 신창치과 \(일반 검색\)/);
+  assert.match(repHtml, /🔎 검색어: 아산정플란트치과 \(병원명 직접\)/);
+
+  // 3) 차단 목록 상세 이력 타임라인(landing_events 기반) 검색어 칩 표시
+  const grouped = ctx.banGroupLandingRowsToVisits([{
+    session_id: 's1', created_at: '2026-12-23T00:00:00Z', country: 'KR', city: 'Asan',
+    user_agent: 'Mozilla/5.0', ad: 'homepage', event_type: 'page_view',
+    detail: { doc_ref: 'https://pcmap.place.naver.com/?searchText=%EC%95%84%EC%82%B0+%EC%B9%98%EA%B3%BC' },
+    stay_sec: 30, click_ids: { n_query: '아산 치과' },
+  }]);
+  const drawerHtml = ctx.banHistoryDrawerHtml({
+    ip: '1.214.242.74',
+    snapshot: { search_keywords: ['아산정플란트'], visits_30d: 2, total_dwell_sec: 30 },
+    visits: grouped,
+    loading: false,
+    error: '',
+    isOwner: true,
+  });
+  assert.match(drawerHtml, /🔎 검색어: 아산정플란트 \(병원명 직접\)/);
+  assert.match(drawerHtml, /🟢 검색어: 아산 치과 \(일반 검색\)/);
+
+  // 4) 달력 mkstat 원시 세션 병합 화면 검색어 칩 표시
+  const calHtml = ctx.trafficCalResultsBodyHtml({ report: { items: [] }, labelMap: new Map(), isOwner: true });
+  assert.match(calHtml, /🟢 검색어: 신창치과 \(일반 검색\)/);
+
+  // 5) 용어·사용설명서 및 원장 전용 사용법 모달 동기화 확인
+  assert.match(ctx.trafficGuideBodyHtml('검색어'), /PC 네이버 지도\(searchText\)/);
+  assert.match(ctx.trafficGuideBodyHtml('검색어'), /네이버·구글·다음 일반 검색/);
+  assert.match(ctx.trafficUsageGuideBodyHtml('all', 'searchText'), /포털 정책상 검색어를 숨깁니다/);
+  const ug = vm.runInContext('TRAFFIC_USAGE_GUIDE_DATA', ctx);
+  assert.equal(ug.inflow_channels.filter(x => x.exempt).length, 8);
+  assert.equal(ug.inflow_channels.filter(x => !x.exempt).length, 8);
+  assert.equal(ug.fingerprint_catalog.length, 19);
+});
