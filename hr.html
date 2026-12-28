@@ -268,6 +268,26 @@ tr.new td{background:var(--mint-dk)}
 .modal h3{font-size:16px;margin-bottom:12px;display:flex;align-items:center;gap:8px}
 .modal .x{margin-left:auto;background:none;border:none;color:var(--gray);font-size:20px}
 .mask.hgbp-alert{background:rgba(12,22,32,.94)} /* 휴진 안내·월말 입력 창: 닫아야 허브가 보임(원장 11-28) */
+.mask.gr-alert-mask{z-index:82;align-items:center;padding:16px}
+.gr-alert-modal{max-height:min(88vh,760px);overflow-y:auto;box-shadow:0 18px 48px rgba(0,0,0,.6);border-color:rgba(255,123,118,.48)}
+.gr-alert-modal:focus{outline:none}.gr-alert-modal:focus-visible{outline:2px solid var(--mint,#2fd9c4);outline-offset:2px}
+.gr-alert-count{font-size:12px;font-weight:700;color:var(--gray);margin-left:2px}
+.gr-alert-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px}
+.gr-alert-pill{display:inline-flex;align-items:center;gap:4px;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:700;border:1px solid var(--line);background:var(--panel);color:var(--ink)}
+.gr-alert-pill.is-danger{background:rgba(255,90,82,.16);border-color:rgba(255,90,82,.55);color:#ffd4d2}
+.gr-alert-pill.is-warn{background:rgba(234,179,8,.14);border-color:rgba(234,179,8,.45);color:#ffe8a3}
+.gr-alert-pill.is-code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.03em;color:var(--mint,#2fd9c4)}
+.gr-alert-notice{margin:0 0 12px;padding:10px 12px;border-radius:10px;border-left:4px solid var(--gold,#e6b84d);background:rgba(234,179,8,.1);color:var(--ink);font-size:13px;line-height:1.55;font-weight:700}
+.gr-alert-sec{margin:0 0 11px}
+.gr-alert-label{font-size:11.5px;font-weight:700;color:var(--gray);margin-bottom:4px}
+.gr-alert-box{padding:10px 12px;border-radius:9px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:13.5px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;word-break:break-word}
+.gr-alert-box.is-empty{color:var(--gray);font-style:italic}
+.gr-alert-box.is-draft{border-color:rgba(47,217,196,.35);background:rgba(21,111,114,.14)}
+.gr-alert-note{width:100%;box-sizing:border-box;padding:9px 11px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);font-size:13px}
+.gr-alert-actions{display:flex;justify-content:flex-end;margin-top:12px}
+.gr-alert-ack-btn{min-height:38px;padding:8px 18px;font-size:13.5px;font-weight:800}
+.gr-alert-msg{margin-top:8px;font-size:12.5px;line-height:1.45;color:#ff9c9e;overflow-wrap:anywhere}
+@media(max-width:640px){.mask.gr-alert-mask{padding:10px;align-items:flex-end}.gr-alert-modal{width:100%;max-height:86vh;margin-bottom:0;border-radius:16px 16px 12px 12px;padding:16px}.gr-alert-ack-btn{width:100%;min-height:42px}}
 .hgbp-notice-list{margin:8px 0 12px 20px;line-height:1.9;font-size:15px}
 .hgbp-prop{margin:8px 0;padding:8px 10px;border:1px solid var(--green,#1a8f6a);border-radius:8px;font-size:13px;line-height:1.6}.hgbp-prop .rowflex{gap:6px;align-items:center}.hgbp-prop-list{max-height:50vh;overflow:auto} /* 구글 반영 제안(원장 12-05 노션 1204-01) · 날짜가 많아도 전부 보이게(창 안에서 내림) */
 .appstamp{display:inline-block;border:2px solid #c0392b;color:#c0392b;border-radius:8px;padding:4px 8px;font-size:11px;font-weight:800;line-height:1.2;text-align:center;transform:rotate(-8deg)}
@@ -5127,6 +5147,178 @@ async function holidayGbpPropDecide(decision){
   const m=document.getElementById('hgbpPropMsg');if(m)m.textContent=text;
   if(holidayGbpMaskOpen('hgbpEditMask')){await renderHolidayGbpCard(document.getElementById('hgbpBox'));const m2=document.getElementById('hgbpMsg');if(m2)m2.textContent=text;}
 }
+
+/* ── 구글 리뷰 확인 필요 팝업(매니저·실장·원장 · 현장 확인함 전용 · 답글 게시/수정 UI 없음) ── */
+/* google-review-alert:test-start */
+const GR_ALERT_ROLES=['manager','chief','owner'];
+const GR_ALERT_TYPE_LABELS={type1_short:'짧은 긍정',type2_kindness:'친절 언급',type3_access:'접근성·시설',type4_implant:'임플란트·치료',type5_complaint:'불만 리뷰',edited:'수정된 리뷰'};
+const GR_ALERT_LANG_LABELS={ko:'한국어',ru:'러시아어',en:'영어',zh:'중국어',vi:'베트남어',ja:'일본어',uz:'우즈베크어',mn:'몽골어',th:'태국어'};
+let GR_ALERT_QUEUE=[],GR_ALERT_OPEN=false,GR_ALERT_BUSY=false,GR_ALERT_CHECKED=false,GR_ALERT_KEY_BOUND=false,GR_ALERT_RETURN_FOCUS=null,GR_ALERT_TOTAL=0,GR_ALERT_DONE=0;
+function canViewGoogleReviewAlerts(){
+  return Boolean(typeof ME!=='undefined'&&ME&&ME.id&&ME.approved===true&&GR_ALERT_ROLES.includes(ME.role));
+}
+function googleReviewTypeLabel(type){
+  const k=String(type||'').trim();
+  return Object.prototype.hasOwnProperty.call(GR_ALERT_TYPE_LABELS,k)?GR_ALERT_TYPE_LABELS[k]:'기타 리뷰';
+}
+function googleReviewStarsInfo(rating){
+  const n=Number(rating);
+  if(!Number.isFinite(n)||n<1||n>5)return {text:'별점 미확인',cls:'is-warn'};
+  const r=Math.round(n);
+  return {text:`${'★'.repeat(r)}${'☆'.repeat(5-r)} ${r}점`,cls:r<=3?'is-danger':''};
+}
+function googleReviewLangLabel(lang){
+  const k=String(lang||'').trim().toLowerCase();
+  if(!k||k==='ko')return '';
+  return `외국어 · ${Object.prototype.hasOwnProperty.call(GR_ALERT_LANG_LABELS,k)?GR_ALERT_LANG_LABELS[k]:k.toUpperCase()}`;
+}
+function googleReviewAlertHtml(row,step,total){
+  const r=row||{};
+  const stars=googleReviewStarsInfo(r.star_rating);
+  const typeLabel=googleReviewTypeLabel(r.review_type);
+  const isDangerType=r.is_complaint===true||r.review_type==='type5_complaint';
+  const extraComplaint=(r.is_complaint===true&&r.review_type!=='type5_complaint')?`<span class="gr-alert-pill is-danger">${esc(hubT('gr_alert.complaint_badge','불만 감지'))}</span>`:'';
+  const langLabel=googleReviewLangLabel(r.detected_language);
+  const langPill=langLabel?`<span class="gr-alert-pill is-warn">${esc(langLabel)}</span>`:'';
+  const snippetRaw=typeof r.temp_review_snippet==='string'?r.temp_review_snippet.trim():'';
+  const draftRaw=typeof r.draft_reply_text==='string'?r.draft_reply_text.trim():'';
+  const codeText=String(r.short_code||'').trim()||'-';
+  const counterText=total>1?` <span class="gr-alert-count">(${step}/${total})</span>`:'';
+  return `<div class="modal gr-alert-modal" id="grAlertDialog" role="alertdialog" aria-modal="true" aria-labelledby="grAlertTitle" tabindex="-1">`+
+    `<h3><span id="grAlertTitle">${esc(hubT('gr_alert.title','⚠️ 확인 필요 구글 리뷰'))}${counterText}</span><button type="button" class="x" id="grAlertClose" aria-label="${esc(hubT('gr_alert.close','닫기'))}" onclick="closeGoogleReviewAlert()">✕</button></h3>`+
+    `<div class="gr-alert-meta">`+
+      `<span class="gr-alert-pill ${stars.cls}">${esc(stars.text)}</span>`+
+      `<span class="gr-alert-pill ${isDangerType?'is-danger':'is-warn'}">${esc(typeLabel)}</span>`+
+      extraComplaint+
+      `<span class="gr-alert-pill is-code">${esc(hubT('gr_alert.code','코드 {code}',{code:codeText}))}</span>`+
+      langPill+
+    `</div>`+
+    `<div class="gr-alert-notice">${esc(hubT('gr_alert.owner_only_notice','최종 답글 게시 권한은 원장 전용입니다. 현장 상황 파악 후 확인 버튼을 눌러 주세요.'))}</div>`+
+    `<div class="gr-alert-sec"><div class="gr-alert-label">${esc(hubT('gr_alert.snippet_label','리뷰 내용 (임시 보관)'))}</div><div class="gr-alert-box${snippetRaw?'':' is-empty'}">${esc(snippetRaw||hubT('gr_alert.snippet_empty','임시 보관된 리뷰 본문이 없습니다. 구글 비즈니스 프로필 또는 단축 코드로 확인해 주세요.'))}</div></div>`+
+    `<div class="gr-alert-sec"><div class="gr-alert-label">${esc(hubT('gr_alert.draft_label','AI 답글 초안 1안 (읽기 전용 · 수정/게시 불가)'))}</div><div class="gr-alert-box is-draft${draftRaw?'':' is-empty'}">${esc(draftRaw||hubT('gr_alert.draft_empty','준비된 AI 답글 초안이 없습니다.'))}</div></div>`+
+    `<div class="gr-alert-sec"><label class="gr-alert-label" for="grAlertNote" style="display:block">${esc(hubT('gr_alert.note_label','현장 확인 메모 (선택)'))}</label><input type="text" id="grAlertNote" class="gr-alert-note" maxlength="500" autocomplete="off" placeholder="${esc(hubT('gr_alert.note_placeholder','예: 원장님 보고 완료 · 진료 기록 확인'))}"></div>`+
+    `<div class="gr-alert-msg" id="grAlertMsg" role="alert" hidden></div>`+
+    `<div class="gr-alert-actions"><button type="button" class="mini stamp gr-alert-ack-btn" id="grAlertAckBtn" onclick="googleReviewAlertAck()">${esc(hubT('gr_alert.ack_btn','현장 확인함'))}</button></div>`+
+  `</div>`;
+}
+function grAlertOtherTopOverlayOpen(){
+  const hs=document.getElementById('hubSearchMask');
+  if(hs&&hs.classList&&hs.classList.contains('show'))return true;
+  const sm=document.getElementById('saiSlideMask');
+  if(sm&&sm.classList&&sm.classList.contains('open'))return true;
+  return false;
+}
+function grAlertKeydown(e){
+  if(!GR_ALERT_OPEN||!e)return;
+  if(e.isComposing||e.keyCode===229)return;
+  if(String(e.key||'')!=='Escape')return;
+  if(grAlertOtherTopOverlayOpen())return;
+  e.preventDefault();
+  if(typeof e.stopPropagation==='function')e.stopPropagation();
+  if(typeof e.stopImmediatePropagation==='function')e.stopImmediatePropagation();
+  closeGoogleReviewAlert();
+}
+function googleReviewAlertBindKeys(){
+  if(GR_ALERT_KEY_BOUND||typeof document==='undefined'||typeof document.addEventListener!=='function')return;
+  document.addEventListener('keydown',grAlertKeydown,true);
+  GR_ALERT_KEY_BOUND=true;
+}
+function closeGoogleReviewAlert(){
+  const mask=document.getElementById('googleReviewAlertMask');
+  if(mask&&mask.classList)mask.classList.remove('show');
+  const wasOpen=GR_ALERT_OPEN;
+  GR_ALERT_OPEN=false;
+  const prev=GR_ALERT_RETURN_FOCUS;
+  GR_ALERT_RETURN_FOCUS=null;
+  if(wasOpen&&prev&&typeof prev.focus==='function'){
+    try{prev.focus();}catch(_){}
+  }
+}
+function renderGoogleReviewAlert(){
+  if(!GR_ALERT_QUEUE.length){closeGoogleReviewAlert();return;}
+  googleReviewAlertBindKeys();
+  let mask=document.getElementById('googleReviewAlertMask');
+  if(!mask){
+    mask=document.createElement('div');
+    mask.className='mask hgbp-alert gr-alert-mask';
+    mask.id='googleReviewAlertMask';
+    document.body.appendChild(mask);
+  }
+  if(!GR_ALERT_OPEN&&typeof document!=='undefined'&&document.activeElement&&document.activeElement!==document.body){
+    GR_ALERT_RETURN_FOCUS=document.activeElement;
+  }
+  const cur=GR_ALERT_QUEUE[0];
+  const step=Math.min(GR_ALERT_TOTAL||GR_ALERT_QUEUE.length,GR_ALERT_DONE+1);
+  const total=Math.max(step,GR_ALERT_TOTAL||GR_ALERT_QUEUE.length);
+  mask.innerHTML=googleReviewAlertHtml(cur,step,total);
+  mask.classList.add('show');
+  GR_ALERT_OPEN=true;
+  const dlg=document.getElementById('grAlertDialog');
+  if(dlg&&typeof dlg.focus==='function'){try{dlg.focus();}catch(_){}}
+}
+async function googleReviewAlertAck(){
+  if(GR_ALERT_BUSY||!canViewGoogleReviewAlerts()||!GR_ALERT_QUEUE.length)return;
+  const cur=GR_ALERT_QUEUE[0];
+  const msg=document.getElementById('grAlertMsg');
+  const btn=document.getElementById('grAlertAckBtn');
+  const noteEl=document.getElementById('grAlertNote');
+  const setErr=t=>{if(msg){msg.textContent=t;msg.hidden=!t;}if(typeof setStatus==='function')setStatus('error');};
+  const note=noteEl?String(noteEl.value||'').trim():'';
+  if(note.length>500){setErr(hubT('gr_alert.note_too_long','확인 메모는 500자 이내로 입력해 주세요.'));return;}
+  if(typeof sb==='undefined'||!sb||typeof sb.rpc!=='function'||!sb.auth||typeof sb.auth.getSession!=='function'){
+    setErr(hubT('gr_alert.auth_error','로그인 상태를 확인하지 못했습니다. 새로고침 후 다시 시도해 주세요.'));return;
+  }
+  GR_ALERT_BUSY=true;
+  if(btn)btn.disabled=true;
+  if(msg){msg.textContent='';msg.hidden=true;}
+  let error=null;
+  try{
+    const {data:sessionData,error:sessionError}=await sb.auth.getSession();
+    if(sessionError||!sessionData?.session?.access_token){
+      error={message:hubT('gr_alert.auth_expired','로그인 세션이 만료되었습니다. 다시 로그인해 주세요.')};
+    }else{
+      const res=await sb.rpc('google_review_manager_ack',{p_id:cur.id,p_note:note||null});
+      error=res&&res.error||null;
+    }
+  }catch(e){error=e;}finally{
+    GR_ALERT_BUSY=false;
+    if(btn)btn.disabled=false;
+  }
+  if(error){
+    setErr(hubT('gr_alert.ack_err','확인 처리하지 못했습니다: {msg}',{msg:String(error.message||hubT('lvs.unknown_error','알 수 없는 오류'))}));
+    return;
+  }
+  GR_ALERT_QUEUE.shift();
+  GR_ALERT_DONE++;
+  if(typeof setStatus==='function')setStatus('saved');
+  if(GR_ALERT_QUEUE.length)renderGoogleReviewAlert();
+  else closeGoogleReviewAlert();
+}
+function googleReviewAlertBlocked(){
+  if(typeof holidayGbpMaskOpen!=='function')return false;
+  return holidayGbpMaskOpen('hgbpNoticeMask')||holidayGbpMaskOpen('hgbpRemindMask')||holidayGbpMaskOpen('hgbpPropMask')||holidayGbpMaskOpen('hgbpEditMask');
+}
+async function maybeShowGoogleReviewAlerts(){
+  try{
+    if(GR_ALERT_CHECKED||!canViewGoogleReviewAlerts())return;
+    if(typeof sb==='undefined'||!sb||typeof sb.rpc!=='function'||!sb.auth||typeof sb.auth.getSession!=='function')return;
+    const {data:sessionData,error:sessionError}=await sb.auth.getSession();
+    if(sessionError||!sessionData?.session?.access_token)return;
+    GR_ALERT_CHECKED=true;
+    if(typeof holidayGbpWaitIntro==='function'&&!(await holidayGbpWaitIntro()))return;
+    for(let i=0;i<600&&googleReviewAlertBlocked();i++)await new Promise(r=>setTimeout(r,1000));
+    if(googleReviewAlertBlocked()||!canViewGoogleReviewAlerts())return;
+    const {data:s2,error:e2}=await sb.auth.getSession();
+    if(e2||!s2?.session?.access_token)return;
+    const {data,error}=await sb.rpc('google_review_pending_alerts');
+    if(error||!Array.isArray(data)||!data.length)return;
+    GR_ALERT_QUEUE=data.slice();
+    GR_ALERT_TOTAL=GR_ALERT_QUEUE.length;
+    GR_ALERT_DONE=0;
+    renderGoogleReviewAlert();
+  }catch(e){console.warn('google review alert',e);}
+}
+/* google-review-alert:test-end */
 
 /* ── 온보딩 ── */
 /* onboarding-guide:test-start */
@@ -15441,6 +15633,7 @@ async function onAuthed(session){
       if(typeof maybeShowHolidayGbpReminder==='function')maybeShowHolidayGbpReminder(); /* 월말 휴진·단축 입력 알림(안내 창 뒤 · 기다리지 않음) */
       if(typeof holidayGbpOpenFromUrl==='function')holidayGbpOpenFromUrl(); /* ?open=hgbp → 휴진·단축 창의 구글 반영 기록 바로 열기 */
       if(typeof maybeShowHolidayGbpProposal==='function')maybeShowHolidayGbpProposal(); /* 구글 반영 제안(원장·실장·매니저 · 안내·월말 창 뒤 · 원장 12-05) */
+      if(typeof maybeShowGoogleReviewAlerts==='function')maybeShowGoogleReviewAlerts(); /* 구글 확인 필요 리뷰 팝업(원장·실장·매니저 · 현장 확인함 전용 · 원장 게시 전용) */
       if(typeof HubUpdates!=='undefined')HubUpdates.start({sb,me:ME}); /* 업데이트 내역 단추(원장·매니저) */
       if(typeof StaffAiDrawer!=='undefined')StaffAiDrawer.init({sb,me:ME,settings:SETTINGS,onOpenTool:code=>openToolFromHeader(code)}); /* AI 도우미 2차 서랍 */
       // 결재선 표시(비동기)
