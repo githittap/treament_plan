@@ -269,7 +269,7 @@ test('원장이 탭·묶음 이름을 고치면 그 이름으로 보이고, 표�
 
 test('⚙️ 허브 설정 탭: 원장 전용 묶음에 계정·권한 다음으로 들어가고, 원장만 보인다(직원에게 강제로 열어 줘도 안 보임)',()=>{
   const o=menuHarness({role:'owner',tab:'owner'});
-  assert.deepEqual(clone(o.ctx.MENU.find(e=>e.key==='g-owner').children),['owner','hubset','aicost','pay','actlog']);
+  assert.deepEqual(clone(o.ctx.MENU.find(e=>e.key==='g-owner').children),['owner','hubset','traffic','aicost','pay','actlog']);
   const hub=clone(o.ctx.TABS.find(t=>t.key==='hubset'));
   assert.deepEqual(hub,{key:'hubset',label:'⚙️ 허브 설정',roles:['owner']});
   assert.ok(o.ctx.visibleTabKeys().has('hubset'));
@@ -288,7 +288,7 @@ test('⚙️ 허브 설정 탭: 원장 전용 묶음에 계정·권한 다음으
   assert.equal(st.ctx.visibleTabKeys().has('owner'),false);
   assert.match(hr,/else if\(TAB==='hubset'\)\{if\(window\.HubUi\)await window\.HubUi\.renderSettings\(m,\{sb,me:ME\}\)/);
   assert.match(hr,/<script src="hub-texts\.js\?v=\d+"><\/script>\s*<script src="hub-activity\.js\?v=\d+"><\/script>\s*<script src="security-pledge\.js\?v=[0-9a-z]+"><\/script>\s*<script src="wage-hourly\.js\?v=\d+"><\/script>\s*<script src="spend-cycle\.js\?v=\d+"><\/script>\s*<script src="spend-cycle-ui\.js\?v=\d+"><\/script>\s*<script>\s*\/\* ═+ 설정 ═+/,'hub-texts.js와 시급제는 main 스크립트보다 먼저 불러옴');
-  assert.match(hr,/<script src="ai-assistants\.js\?v=2026101110"><\/script>/,'AI 도우미 스크립트 번호(10-02 원장요청 5건에서 2026100106 → 2026100221)');
+  assert.match(hr,/<script src="ai-assistants\.js\?v=2026122803"><\/script>/,'AI 도우미 스크립트 번호');
 });
 
 test('가입 안내 글: 기본은 지금과 같은 글, 원장이 고치면 그 글(복사되는 글)',()=>{
@@ -400,12 +400,12 @@ test('화면: 원장에게는 「📝 글 고치기 · 🔢 숫자·기준 · �
   const n=(sec.match(/data-hub-text-save="\d+"/g)||[]).length;
 const leaveManagerTextCount=35,leaveYearEarnedTextCount=14,leaveEditTextCount=22;
   const dentwebInboxTextCount=4,dentwebMarketingTextCount=5,depSearchTextCount=19,bookingMailTextCount=20,overtimeReasonTextCount=11,holidayGbpTextCount=64+11+1+32,/* +32 = 구글 반영 제안 창·카드 안내·승인자 이름(2026-12-05 · Sol 1·2차 고침으로 23→32) */noticeAudienceTextCount=2,/* 휴진 안내 창·입력 창 단추 12개 추가 − 「다 넣었음」 1개 삭제(2026-11-28) */reviewSmsHelpTextCount=1,attRuleTextCount=41+16,attCloseBtnRemoved=1; // 2026-11-27 근무조·관리자 표시·월 마감 결재 글 41개 추가 · 옛 「이번 달 확정」 단추 글(att.close.btn) 1개 삭제 · 근태 규칙 2·3차 글 16개 추가(수기 연장 안내·배지 2 · 근무표 요약·자동 OFF·월간 공표·연차 겹침 14)
-  assert.equal(n,2052+leaveManagerTextCount+leaveYearEarnedTextCount+leaveEditTextCount+dentwebInboxTextCount+dentwebMarketingTextCount+depSearchTextCount+bookingMailTextCount+overtimeReasonTextCount+holidayGbpTextCount+noticeAudienceTextCount+reviewSmsHelpTextCount+attRuleTextCount-attCloseBtnRemoved+164+1/*12-04 수기 승인 단추(세 명 같은 「승인」)*/+2/*12-16 새 버전 알림 띠 글·단추*/+5/*12-04 근무표 저장하기 글*/-2/*12-04 안 쓰게 된 실장 승인·원장 확정 단추 글*/,'기존 글과 덴트웹·입금 검색·예약메일·연장 사유·병원 휴진 단축·리뷰 요청 안내 문구에 저장 단추가 있음');
+  assert.equal(n,2052+leaveManagerTextCount+leaveYearEarnedTextCount+leaveEditTextCount+dentwebInboxTextCount+dentwebMarketingTextCount+depSearchTextCount+bookingMailTextCount+overtimeReasonTextCount+holidayGbpTextCount+noticeAudienceTextCount+reviewSmsHelpTextCount+attRuleTextCount-attCloseBtnRemoved+164+1/*12-04 수기 승인 단추(세 명 같은 「승인」)*/+2/*12-16 새 버전 알림 띠 글·단추*/+5/*12-04 근무표 저장하기 글*/-2/*12-04 안 쓰게 된 실장 승인·원장 확정 단추 글*/+13/*12-23 문의함 기각·다시 열기·일괄 기각*/+1/*12-28 휴진 월말 알림 그만보기*/+3/*12-28 휴진 월말 상단 띠·전 직원 완료 오류*/+2/*12-28 방문자 관제 탭 이름·사용법*/+1/*12-28 매직인포 사용법*/,'기존 글과 덴트웹·입금 검색·예약메일·연장 사유·병원 휴진 단축·리뷰 요청·문의함 기각·방문자 관제·매직인포 안내 문구에 저장 단추가 있음');
   assert.deepEqual(clone(helpers().hubTextDefs().filter(d=>d.key.startsWith('mdeck.')).map(d=>d.key)),[
     'title','hint','search','cat_all','view','edit','new','empty','loading','error','private','back','popup_blocked'
   ].map(k=>'mdeck.'+k),'업무매뉴얼 화면 글 13개가 모두 글 고치기 목록에 있음');
   for(const key of ['tools.card.manual_deck.title','tools.card.manual_deck.desc','contract.m_update_zero','contract.m_status_unknown'])assert.ok(helpers().hubTextDefByKey(key),key);
-  assert.equal(helpers().hubTextDefs().filter(d=>d.key.startsWith('help.')).length,55,'탭 사용법 글 55개도 함께 유지됨(11-27 리뷰 요청 +1)');
+  assert.equal(helpers().hubTextDefs().filter(d=>d.key.startsWith('help.')).length,57,'탭 사용법 글 57개도 함께 유지됨(11-27 리뷰 요청 +1 · 12-28 방문자 관제·매직인포 +2)');
   assert.equal((sec.match(/data-hub-text-reset="\d+"/g)||[]).length,n);
   assert.match(sec,/고친 것 1개/);assert.match(sec,/<span class="b ok">고침<\/span>/);
   assert.match(sec,/이름표: tab\.home/);
@@ -459,7 +459,7 @@ test('화면: 🔢 숫자·기준 — 근태 기준 7개, 잘못된 값은 DB �
   await t.render({id:'o1',role:'owner'});
   await t.click('[hub-subtab]=settings');
   const sec=t.section.innerHTML;
-  assert.equal((sec.match(/data-hub-set-save="\d+"/g)||[]).length,6+7+5+2+4+1+8+1+1+6+1+7+3+11+1+1+5+3+4+2+2+1); // +1 = 다음 달 일정 입력 시 월말 알림 숨김(2026-12-28) // +2 = 구글 반영 제안 창·승인하는 사람 2(2026-12-05) // +2 = 휴진·단축 진료 안내 창 켬/끔·띄우는 기간(2026-11-28) // +4 = 휴게시간 점심·저녁 시작·끝(2026-11-27 2차) // +3 = 근무조별 지각 기준 A·B·C(2026-11-27) // +5 = 연장 사유 필수 직무별 켬/끔(2026-11-26)
+  assert.equal((sec.match(/data-hub-set-save="\d+"/g)||[]).length,6+7+5+2+4+1+8+1+1+6+1+7+3+11+1+1+5+3+4+2+2+1+1); // +1 = 월말 알림 상단 띠 모드(2026-12-28) // +1 = 다음 달 일정 입력 시 월말 알림 숨김(2026-12-28) // +2 = 구글 반영 제안 창·승인하는 사람 2(2026-12-05) // +2 = 휴진·단축 진료 안내 창 켬/끔·띄우는 기간(2026-11-28) // +4 = 휴게시간 점심·저녁 시작·끝(2026-11-27 2차) // +3 = 근무조별 지각 기준 A·B·C(2026-11-27) // +5 = 연장 사유 필수 직무별 켬/끔(2026-11-26)
   assert.match(sec,/id="hubSetIn_0" type="time" value="09:50"/,'지금 값(표에서 읽음)');
   assert.match(sec,/처음 값 09:40/);
   assert.match(sec,/<span id="hubSetBadge_0"><span class="b ok">고침<\/span><\/span>/);
@@ -488,7 +488,7 @@ test('화면: 📋 목록 — 코드는 회색(못 고침), 이름만 고침, �
   await t.click('[hub-subtab]=lists');
   let sec=t.section.innerHTML;
   assert.match(sec,/직원 부서/);
-  assert.equal((sec.match(/<span class="hub-code">/g)||[]).length,5+4+6+3+4+4+7+7+3+8+7+6+5+32+3,'기본 코드 수(기존 목록 + B2 소명 종류 3)');
+  assert.equal((sec.match(/<span class="hub-code">/g)||[]).length,5+4+6+3+4+4+7+7+3+8+7+6+5+32+3+1,'기본 코드 수(기존 목록 + B2 소명 종류 3 + 문의함 기각됨 1)');
   assert.match(sec,/<span class="hub-code">데스크<\/span><input id="hubLstLbl_0_1" type="text" maxlength="20" value="데스크"/);
   assert.equal((sec.match(/data-hub-list-del=/g)||[]).length,0,'기본 항목은 뺄 수 없음');
   assert.match(sec,/data-hub-list-add="0"/);
