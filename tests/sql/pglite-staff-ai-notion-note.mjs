@@ -1,0 +1,306 @@
+// 정플비서 노션 지식노트 DB 마이그레이션(db/staff_ai_notion_note_20261229.sql) PGlite 검증
+// 검증 항목:
+//   - 재적용 안전(idempotent) 및 익명 source_kind CHECK 교체(manual_deck 제약 보존)
+//   - 6역할(owner, chief, manager, 일치 부서 staff, 타 부서 staff, deputy) x 4종 visibility_scope 매트릭스 SELECT 검증
+//   - 특히 chief가 owner_only_private(published=true/false 모두) 못 읽음, staff가 manager_chief_only 못 읽음,
+//     타 부서 staff/미배정 staff가 dept_only 못 읽음, 빈 allowed_depts/알 수 없는 부서 fail-closed 확인
+//   - job_group/dept 정규화 매칭(기공팀↔기공실, 기타+desk↔데스크, 기타+sterilization_admin↔상담·운영) 확인
+//   - published=false 차단 (owner/chief 예외 보존, 단 chief도 owner_only_private는 차단)
+//   - 미승인·퇴사·차단·비로그인 전면 차단
+//   - 기존 4종 source_kind(seed_manual, manual_deck, workdoc, slide_meta) 회귀 확인
+//   - (source_kind, source_id) 부분 유니크 인덱스 중복 차단 + upsert 동작 + 타 source_kind 비영향 확인
+//   - 롤백 안전 장치(notion_note 행 존재 시 중단) + 정리 후 깨끗한 원복 + 재적용 왕복 검증
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
+
+const packageRoot = process.env.PGLITE_PACKAGE_ROOT || 'Z:/09_claude-output/_tmp/pglite-0.5.8/node_modules/@electric-sql/pglite';
+if (!fs.existsSync(path.join(packageRoot, 'dist/index.js'))) {
+  console.log('PGLITE_SKIP: PGLITE_PACKAGE_ROOT 미설정');
+  process.exit(0);
+}
+
+const { PGlite } = await import(pathToFileURL(path.join(packageRoot, 'dist/index.js')).href);
+const db = new PGlite();
+const query = sql => db.query(sql).then(r => r.rows);
+
+const baseMigration = fs.readFileSync(path.resolve('db/staff_ai_assistant_v2_20261224.sql'), 'utf8');
+const migration = fs.readFileSync(path.resolve('db/staff_ai_notion_note_20261229.sql'), 'utf8');
+const rollback = fs.readFileSync(path.resolve('db/staff_ai_notion_note_20261229_rollback.sql'), 'utf8');
+
+const U = {
+  owner: '10000000-0000-4000-8000-000000000001',
+  chief: '10000000-0000-4000-8000-000000000002',
+  manager: '10000000-0000-4000-8000-000000000003',
+  managerDesk: '10000000-0000-4000-8000-000000000004',
+  staffClinic: '10000000-0000-4000-8000-000000000005',
+  staffDesk: '10000000-0000-4000-8000-000000000006',
+  staffLab: '10000000-0000-4000-8000-000000000007',
+  staffOtherDesk: '10000000-0000-4000-8000-000000000008',
+  staffAdmin: '10000000-0000-4000-8000-000000000009',
+  staffNoDept: '10000000-0000-4000-8000-000000000010',
+  deputy: '10000000-0000-4000-8000-000000000011',
+  pending: '10000000-0000-4000-8000-000000000012',
+  inactive: '10000000-0000-4000-8000-000000000013',
+  blocked: '10000000-0000-4000-8000-000000000014',
+  nobody: '10000000-0000-4000-8000-000000000099'
+};
+const DECK_PUB = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const DECK_PRIV = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+const prelude = `
+create role anon;
+create role authenticated;
+create schema auth;
+create or replace function auth.uid() returns uuid language sql stable as $$
+  select nullif(current_setting('app.test_uid', true), '')::uuid
+$$;
+create table public.profiles (
+  user_id uuid primary key,
+  name text not null,
+  role text not null,
+  dept text,
+  job_group text,
+  active boolean not null default true,
+  approved boolean not null default true,
+  account_access_status text not null default '활성'
+);
+create or replace function public.employee_hub_access_allowed() returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (
+    select 1 from public.profiles p
+    where p.user_id = auth.uid()
+      and p.active and p.approved
+      and p.account_access_status = '활성'
+  )
+$$;
+create or replace function public.my_role() returns text
+language sql stable security definer set search_path = '' as $$
+  select case
+    when public.employee_hub_access_allowed() then coalesce((select p.role from public.profiles p where p.user_id = auth.uid()), 'staff')
+    else 'pending'
+  end
+$$;
+create table public.manual_decks (
+  id uuid primary key default gen_random_uuid(),
+  title text not null default '',
+  category text,
+  deck jsonb not null default '{"meta":{"title":""},"slides":[]}'::jsonb,
+  published boolean not null default false,
+  sort int not null default 0,
+  updated_by uuid,
+  updated_at timestamptz not null default now()
+);
+create table public.app_settings (
+  key text primary key,
+  value text not null,
+  label text,
+  updated_at timestamptz default now()
+);
+create publication supabase_realtime;
+grant usage on schema auth to authenticated;
+grant execute on function auth.uid(), public.employee_hub_access_allowed(), public.my_role() to authenticated;
+grant select on public.profiles to authenticated;
+grant select, insert, update, delete on public.manual_decks, public.app_settings to authenticated;
+`;
+
+async function as(uid) {
+  await query(`select set_config('app.test_uid', '${uid}', false)`);
+}
+async function visibleIds(sourceFilter) {
+  const rows = await query(`select id from public.staff_ai_manual_chunks where ${sourceFilter} order by id`);
+  return rows.map(r => r.id);
+}
+
+let checks = 0;
+try {
+  await db.exec(prelude);
+  await query(`insert into public.profiles values
+    ('${U.owner}','정원장','owner',null,null,true,true,'활성'),
+    ('${U.chief}','박실장','chief','진료실','clinical_consult',true,true,'활성'),
+    ('${U.manager}','김매니저','manager','기타','sterilization_admin',true,true,'활성'),
+    ('${U.managerDesk}','최매니저','manager','데스크','desk',true,true,'활성'),
+    ('${U.staffClinic}','진료직원','staff','진료실','clinical_consult',true,true,'활성'),
+    ('${U.staffDesk}','데스크직원','staff','데스크','desk',true,true,'활성'),
+    ('${U.staffLab}','기공직원','staff','기공팀','lab',true,true,'활성'),
+    ('${U.staffOtherDesk}','기타데스크','staff','기타','desk',true,true,'활성'),
+    ('${U.staffAdmin}','기타행정','staff','기타','sterilization_admin',true,true,'활성'),
+    ('${U.staffNoDept}','미배정직원','staff',null,null,true,true,'활성'),
+    ('${U.deputy}','대리자','deputy','외부',null,true,true,'활성'),
+    ('${U.pending}','미승인','staff','진료실','clinical_consult',true,false,'활성'),
+    ('${U.inactive}','퇴사자','staff','진료실','clinical_consult',false,true,'활성'),
+    ('${U.blocked}','차단자','staff','진료실','clinical_consult',true,true,'차단')`);
+
+  await query(`insert into public.manual_decks(id, title, category, deck, published) values
+    ('${DECK_PUB}', '공개 매뉴얼 덱', '진료실', '{"meta":{"title":"공개"},"slides":[{"type":"statement","title":"안내","lines":[{"text":"본문"}]}]}'::jsonb, true),
+    ('${DECK_PRIV}', '비공개 매뉴얼 덱', '기공실', '{"meta":{"title":"비공개"},"slides":[{"type":"statement","title":"초안","lines":[{"text":"비밀"}]}]}'::jsonb, false)`);
+  await query(`insert into public.app_settings(key, value) values
+    ('cards.work_materials', '[{"category":"진료실","title":"진료 전용 업무링크","description":"진료실 전용","depts":["진료실"],"manual":true,"url":"https://jung-plant.com/clinic"},{"category":"공통","title":"공용 업무링크","description":"전 직원","depts":[],"manual":false,"url":"https://jung-plant.com/common"}]')`);
+
+  // 기반 v2 마이그레이션 적용 + 기존 4종 행 삽입
+  await db.exec(baseMigration);
+  await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title, body, published) values
+    ('seed:1', 'seed_manual', 's1', '기존 공개 시드', '본문', true),
+    ('seed:2', 'seed_manual', 's1', '기존 비공개 시드(동일 source_id 허용)', '비밀', false),
+    ('slide:1', 'slide_meta', 'sl1', '기존 슬라이드 메타', '본문', true)`);
+
+  // 신규 마이그레이션 x2 (재적용 안전 검증)
+  await db.exec(migration);
+  await db.exec(migration);
+  checks++;
+
+  // 기존 행 visibility_scope 기본값 확인 + 제약 검증
+  const baseRows = await query(`select id, source_kind, visibility_scope from public.staff_ai_manual_chunks where source_kind <> 'notion_note' order by id`);
+  assert.ok(baseRows.length >= 6);
+  assert.ok(baseRows.every(r => r.visibility_scope === 'public_all'));
+  const conNames = (await query(`select conname from pg_constraint where conrelid='public.staff_ai_manual_chunks'::regclass and contype='c' order by conname`)).map(r => r.conname);
+  assert.ok(conNames.includes('staff_ai_chunks_manual_deck_id_chk'), 'manual_deck 제약 보존 필수');
+  assert.ok(conNames.includes('staff_ai_manual_chunks_source_kind_check'));
+  assert.ok(conNames.includes('staff_ai_chunks_visibility_scope_chk'));
+  checks += 4;
+
+  // 잘못된 source_kind / visibility_scope 차단
+  let badKindErr = '';
+  try { await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title) values ('bad:1', 'unknown_kind', 'x', 'bad')`); } catch (e) { badKindErr = String(e); }
+  assert.match(badKindErr, /staff_ai_manual_chunks_source_kind_check/);
+  let badScopeErr = '';
+  try { await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title, visibility_scope) values ('nn:bad', 'notion_note', 'bad', 'bad', 'everyone')`); } catch (e) { badScopeErr = String(e); }
+  assert.match(badScopeErr, /staff_ai_chunks_visibility_scope_chk/);
+  checks += 2;
+
+  // notion_note 테스트 행 삽입 (4종 scope + published true/false + 복수/개별/빈/미지 부서)
+  await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, dept, title, body, allowed_depts, visibility_scope, published) values
+    ('notion_note:pub',         'notion_note', 'p-pub',         '공통',      '전직원 공개 노트',      '공개 본문', '{}',                          'public_all',         true),
+    ('notion_note:pub_unpub',   'notion_note', 'p-pub-unpub',   '공통',      '전직원 미게시 노트',    '초안',      '{}',                          'public_all',         false),
+    ('notion_note:dept_cli',    'notion_note', 'p-dept-cli',    '진료실',    '진료실 전용 노트',      '체어',      ARRAY['진료실'],               'dept_only',          true),
+    ('notion_note:dept_desk',   'notion_note', 'p-dept-desk',   '데스크',    '데스크 전용 노트',      '수납',      ARRAY['데스크'],               'dept_only',          true),
+    ('notion_note:dept_multi',  'notion_note', 'p-dept-multi',  '진료실',    '진료실+기공실 노트',    '협업',      ARRAY['진료실','기공실'],      'dept_only',          true),
+    ('notion_note:dept_ops',    'notion_note', 'p-dept-ops',    '상담·운영', '상담·운영 전용 노트',   '행정',      ARRAY['상담·운영'],            'dept_only',          true),
+    ('notion_note:dept_hr',     'notion_note', 'p-dept-hr',     '인사·규정', '인사·규정 전용 노트',   '규정',      ARRAY['인사·규정'],            'dept_only',          true),
+    ('notion_note:dept_empty',  'notion_note', 'p-dept-empty',  '공통',      '빈 부서 fail-closed',   '차단',      '{}',                          'dept_only',          true),
+    ('notion_note:dept_unk',    'notion_note', 'p-dept-unk',    '공통',      '미지 부서 fail-closed', '차단',      ARRAY['알수없는부서'],         'dept_only',          true),
+    ('notion_note:dept_unpub',  'notion_note', 'p-dept-unpub',  '진료실',    '진료실 미게시 노트',    '초안',      ARRAY['진료실'],               'dept_only',          false),
+    ('notion_note:mgr',         'notion_note', 'p-mgr',         '인사·규정', '원장·실장 노트',        '경영',      '{}',                          'manager_chief_only', true),
+    ('notion_note:mgr_unpub',   'notion_note', 'p-mgr-unpub',   '인사·규정', '원장·실장 미게시 노트', '초안',      '{}',                          'manager_chief_only', false),
+    ('notion_note:owner_pub',   'notion_note', 'p-owner-pub',   '공통',      '원장 전용(pub=true)',   '비밀1',     '{}',                          'owner_only_private', true),
+    ('notion_note:owner_unpub', 'notion_note', 'p-owner-unpub', '공통',      '원장 전용(pub=false)',  '비밀2',     '{}',                          'owner_only_private', false)`);
+  checks++;
+
+  // 부분 유니크 인덱스 검증: notion_note 중복 source_id 차단 + upsert 성공
+  let dupErr = '';
+  try {
+    await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title, visibility_scope) values ('notion_note:pub-dup', 'notion_note', 'p-pub', '중복 테스트', 'owner_only_private')`);
+  } catch (e) { dupErr = String(e); }
+  assert.match(dupErr, /staff_ai_chunks_notion_source_uniq/);
+  await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title, visibility_scope, published)
+    values ('notion_note:pub', 'notion_note', 'p-pub', '전직원 공개 노트(갱신)', 'public_all', true)
+    on conflict (source_kind, source_id) where source_kind = 'notion_note'
+    do update set title = excluded.title`);
+  assert.equal((await query(`select title from public.staff_ai_manual_chunks where source_kind='notion_note' and source_id='p-pub'`))[0].title, '전직원 공개 노트(갱신)');
+  checks += 2;
+
+  // authenticated 전환 후 6역할+세부 케이스 × 4종 visibility_scope 매트릭스 검증
+  await db.exec('set role authenticated');
+
+  const matrix = [
+    // 1. owner: 14건 전체
+    ['owner', [
+      'notion_note:dept_cli', 'notion_note:dept_desk', 'notion_note:dept_empty', 'notion_note:dept_hr',
+      'notion_note:dept_multi', 'notion_note:dept_ops', 'notion_note:dept_unk', 'notion_note:dept_unpub',
+      'notion_note:mgr', 'notion_note:mgr_unpub', 'notion_note:owner_pub', 'notion_note:owner_unpub',
+      'notion_note:pub', 'notion_note:pub_unpub'
+    ]],
+    // 2. chief: owner_only_private 2건(pub=true/false) 반드시 차단! 나머지 12건 허용
+    ['chief', [
+      'notion_note:dept_cli', 'notion_note:dept_desk', 'notion_note:dept_empty', 'notion_note:dept_hr',
+      'notion_note:dept_multi', 'notion_note:dept_ops', 'notion_note:dept_unk', 'notion_note:dept_unpub',
+      'notion_note:mgr', 'notion_note:mgr_unpub',
+      'notion_note:pub', 'notion_note:pub_unpub'
+    ]],
+    // 3. manager(기타+sterilization_admin): public_all(pub) + manager_chief_only(pub) + 상담·운영(pub)
+    ['manager', ['notion_note:dept_ops', 'notion_note:mgr', 'notion_note:pub']],
+    // 4. manager(데스크+desk): public_all(pub) + manager_chief_only(pub) + 데스크(pub)
+    ['managerDesk', ['notion_note:dept_desk', 'notion_note:mgr', 'notion_note:pub']],
+    // 5. staff(진료실+clinical_consult): public_all(pub) + 진료실 + 진료실+기공실
+    ['staffClinic', ['notion_note:dept_cli', 'notion_note:dept_multi', 'notion_note:pub']],
+    // 6. staff(데스크+desk): public_all(pub) + 데스크
+    ['staffDesk', ['notion_note:dept_desk', 'notion_note:pub']],
+    // 7. staff(기공팀+lab): 기공실 매핑 -> 진료실+기공실
+    ['staffLab', ['notion_note:dept_multi', 'notion_note:pub']],
+    // 8. staff(기타+desk): job_group 매핑 -> 데스크
+    ['staffOtherDesk', ['notion_note:dept_desk', 'notion_note:pub']],
+    // 9. staff(기타+sterilization_admin): job_group 매핑 -> 상담·운영
+    ['staffAdmin', ['notion_note:dept_ops', 'notion_note:pub']],
+    // 10. staff(미배정): public_all(pub)만
+    ['staffNoDept', ['notion_note:pub']],
+    // 11. deputy / pending / inactive / blocked / nobody: 전면 0건
+    ['deputy', []],
+    ['pending', []],
+    ['inactive', []],
+    ['blocked', []],
+    ['nobody', []]
+  ];
+
+  for (const [who, expected] of matrix) {
+    await as(U[who]);
+    const actual = await visibleIds(`source_kind = 'notion_note'`);
+    assert.deepEqual(actual, expected, `${who} notion_note RLS mismatch`);
+    checks++;
+  }
+
+  // 기존 4종 source_kind 회귀 검증
+  await as(U.staffClinic);
+  const clinicLegacy = await visibleIds(`source_kind <> 'notion_note'`);
+  assert.ok(clinicLegacy.includes(`manual_deck:${DECK_PUB}`));
+  assert.ok(!clinicLegacy.includes(`manual_deck:${DECK_PRIV}`));
+  assert.ok(clinicLegacy.includes('seed:1'));
+  assert.ok(!clinicLegacy.includes('seed:2'));
+  assert.ok(clinicLegacy.includes('slide:1'));
+  assert.ok((await query(`select 1 from public.staff_ai_manual_chunks where source_kind='workdoc' and title='진료 전용 업무링크'`)).length === 1);
+  assert.ok((await query(`select 1 from public.staff_ai_manual_chunks where source_kind='workdoc' and title='공용 업무링크'`)).length === 1);
+  await as(U.staffDesk);
+  assert.ok((await query(`select 1 from public.staff_ai_manual_chunks where source_kind='workdoc' and title='진료 전용 업무링크'`)).length === 0);
+  assert.ok((await query(`select 1 from public.staff_ai_manual_chunks where source_kind='workdoc' and title='공용 업무링크'`)).length === 1);
+  await as(U.chief);
+  const chiefLegacy = await visibleIds(`source_kind <> 'notion_note'`);
+  assert.ok(chiefLegacy.includes(`manual_deck:${DECK_PRIV}`));
+  assert.ok(chiefLegacy.includes('seed:2'));
+  await as(U.deputy);
+  assert.equal((await visibleIds(`true`)).length, 0);
+  checks += 4;
+
+  // 롤백 안전 장치: notion_note 행 존재 시 중단
+  await db.exec('reset role');
+  let blockedErr = '';
+  try { await db.exec(rollback); } catch (e) { blockedErr = String(e); }
+  assert.match(blockedErr, /notion_note rows exist/);
+  await db.exec('rollback');
+  assert.equal((await query(`select count(*)::int n from public.staff_ai_manual_chunks where source_kind='notion_note'`))[0].n, 14);
+  checks += 2;
+
+  // notion_note 비운 후 롤백 원복 검증 + 재적용 왕복
+  await query(`delete from public.staff_ai_manual_chunks where source_kind = 'notion_note'`);
+  await db.exec(rollback);
+  const afterRollbackCols = (await query(`select column_name from information_schema.columns where table_schema='public' and table_name='staff_ai_manual_chunks' and column_name='visibility_scope'`)).length;
+  assert.equal(afterRollbackCols, 0);
+  const afterRollbackIdx = (await query(`select indexname from pg_indexes where schemaname='public' and tablename='staff_ai_manual_chunks' and indexname='staff_ai_chunks_notion_source_uniq'`)).length;
+  assert.equal(afterRollbackIdx, 0);
+  const afterRollbackFn = (await query(`select proname from pg_proc where proname='staff_ai_notion_dept_visible_to_me'`)).length;
+  assert.equal(afterRollbackFn, 0);
+  const afterRollbackExisting = (await query(`select count(*)::int n from public.staff_ai_manual_chunks`)).map(r => r.n)[0];
+  assert.ok(afterRollbackExisting >= 6, '롤백 후 기존 4종 행 무손상');
+  let postRollbackKindErr = '';
+  try { await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title) values ('notion_note:x', 'notion_note', 'x', '차단')`); } catch (e) { postRollbackKindErr = String(e); }
+  assert.match(postRollbackKindErr, /staff_ai_manual_chunks_source_kind_check/);
+
+  // 재적용 왕복
+  await db.exec(migration);
+  const reappliedCols = (await query(`select column_name from information_schema.columns where table_schema='public' and table_name='staff_ai_manual_chunks' and column_name='visibility_scope'`)).length;
+  assert.equal(reappliedCols, 1);
+  checks += 6;
+
+  console.log(`PGLITE_STAFF_AI_NOTION_NOTE_PASS: ${checks} checks (6역할+세부부서x4스코프 RLS·chief차단·부분유니크·기존4종회귀·롤백왕복)`);
+} finally {
+  await db.close();
+}
