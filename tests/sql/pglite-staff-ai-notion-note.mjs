@@ -28,6 +28,8 @@ const query = sql => db.query(sql).then(r => r.rows);
 const baseMigration = fs.readFileSync(path.resolve('db/staff_ai_assistant_v2_20261224.sql'), 'utf8');
 const migration = fs.readFileSync(path.resolve('db/staff_ai_notion_note_20261229.sql'), 'utf8');
 const rollback = fs.readFileSync(path.resolve('db/staff_ai_notion_note_20261229_rollback.sql'), 'utf8');
+const writeGuardMigration = fs.readFileSync(path.resolve('db/staff_ai_notion_note_write_guard_20261229.sql'), 'utf8');
+const writeGuardRollback = fs.readFileSync(path.resolve('db/staff_ai_notion_note_write_guard_20261229_rollback.sql'), 'utf8');
 
 const U = {
   owner: '10000000-0000-4000-8000-000000000001',
@@ -145,10 +147,37 @@ try {
     ('seed:2', 'seed_manual', 's1', '기존 비공개 시드(동일 source_id 허용)', '비밀', false),
     ('slide:1', 'slide_meta', 'sl1', '기존 슬라이드 메타', '본문', true)`);
 
-  // 신규 마이그레이션 x2 (재적용 안전 검증)
+  // 신규 마이그레이션 + 쓰기 보강 마이그레이션 x2 (재적용 안전 검증)
   await db.exec(migration);
   await db.exec(migration);
+  await db.exec(writeGuardMigration);
+  await db.exec(writeGuardMigration);
   checks++;
+
+  // 기본값 안전장치 트리거 검증 (컬럼 default 없음 + 누락 시 notion_note=owner_only_private, 그 외=public_all)
+  const visCol = (await query(`select column_default, is_nullable from information_schema.columns where table_schema='public' and table_name='staff_ai_manual_chunks' and column_name='visibility_scope'`))[0];
+  assert.equal(visCol.column_default, null);
+  assert.equal(visCol.is_nullable, 'NO');
+  await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title) values ('notion_note:def_priv', 'notion_note', 'p-def-priv', '누락 기본값 노트')`);
+  assert.equal((await query(`select visibility_scope from public.staff_ai_manual_chunks where id='notion_note:def_priv'`))[0].visibility_scope, 'owner_only_private');
+  await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title, visibility_scope) values ('notion_note:def_pub', 'notion_note', 'p-def-pub', '명시 공개 노트', 'public_all')`);
+  assert.equal((await query(`select visibility_scope from public.staff_ai_manual_chunks where id='notion_note:def_pub'`))[0].visibility_scope, 'public_all');
+  await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title) values ('seed:def_pub', 'seed_manual', 's-def', '누락 기본값 시드')`);
+  assert.equal((await query(`select visibility_scope from public.staff_ai_manual_chunks where id='seed:def_pub'`))[0].visibility_scope, 'public_all');
+  // 기존 동기화 트리거(manual_decks / app_settings workdocs) 정상 동작 + public_all 확인
+  const DECK_TRIG = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+  await query(`insert into public.manual_decks(id, title, category, deck, published) values ('${DECK_TRIG}', '동기화 시험 덱', '진료실', '{"meta":{"title":"동기화"},"slides":[]}'::jsonb, true)`);
+  assert.equal((await query(`select visibility_scope from public.staff_ai_manual_chunks where id='manual_deck:${DECK_TRIG}'`))[0].visibility_scope, 'public_all');
+  await query(`update public.app_settings set value = value where key = 'cards.work_materials'`);
+  const workdocScopes = await query(`select distinct visibility_scope from public.staff_ai_manual_chunks where source_kind='workdoc'`);
+  assert.deepEqual(workdocScopes.map(r => r.visibility_scope), ['public_all']);
+  // UPDATE로 NULL 넣기 차단
+  let nullErr = '';
+  try { await query(`update public.staff_ai_manual_chunks set visibility_scope = null where id='seed:def_pub'`); } catch (e) { nullErr = String(e); }
+  assert.match(nullErr, /null value in column "visibility_scope"|violates not-null constraint/i);
+  await query(`delete from public.staff_ai_manual_chunks where id in ('notion_note:def_priv', 'notion_note:def_pub', 'seed:def_pub')`);
+  await query(`delete from public.manual_decks where id = '${DECK_TRIG}'`);
+  checks += 7;
 
   // 기존 행 visibility_scope 기본값 확인 + 제약 검증
   const baseRows = await query(`select id, source_kind, visibility_scope from public.staff_ai_manual_chunks where source_kind <> 'notion_note' order by id`);
@@ -270,6 +299,61 @@ try {
   assert.equal((await visibleIds(`true`)).length, 0);
   checks += 4;
 
+  // 쓰기 RLS 검증 (insert / update / delete)
+  // 1) chief: owner_only_private 삽입(명시/생략)·수정(진입/이탈)·삭제 모두 차단, 일반 행은 허용
+  await as(U.chief);
+  let chiefInsErr = '';
+  try {
+    await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title, visibility_scope) values ('notion_note:chief_priv', 'notion_note', 'p-chief-priv', '위조 비밀', 'owner_only_private')`);
+  } catch (e) { chiefInsErr = String(e); }
+  assert.match(chiefInsErr, /row-level security/i);
+  let chiefOmitErr = '';
+  try {
+    await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title) values ('notion_note:chief_omit', 'notion_note', 'p-chief-omit', '생략 위조')`);
+  } catch (e) { chiefOmitErr = String(e); }
+  assert.match(chiefOmitErr, /row-level security/i);
+  assert.equal((await query(`update public.staff_ai_manual_chunks set title='변조시도' where id='notion_note:owner_pub' returning id`)).length, 0);
+  let chiefEscErr = '';
+  try {
+    await query(`update public.staff_ai_manual_chunks set visibility_scope='owner_only_private' where id='notion_note:pub'`);
+  } catch (e) { chiefEscErr = String(e); }
+  assert.match(chiefEscErr, /row-level security/i);
+  // chief가 무조건 DELETE해도 owner_only_private는 잔존해야 함
+  await query(`delete from public.staff_ai_manual_chunks where source_kind = 'notion_note' and id in ('notion_note:owner_pub', 'notion_note:owner_unpub')`);
+  await db.exec('reset role');
+  assert.equal((await query(`select count(*)::int n from public.staff_ai_manual_chunks where id in ('notion_note:owner_pub', 'notion_note:owner_unpub')`))[0].n, 2);
+  // chief 일반 쓰기(seed_manual 및 public_all notion_note) 허용
+  await db.exec('set role authenticated');
+  await as(U.chief);
+  await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title) values ('seed:chief_ok', 'seed_manual', 's-chief', '실장 시드')`);
+  await query(`update public.staff_ai_manual_chunks set title='실장 시드 수정' where id='seed:chief_ok'`);
+  await query(`delete from public.staff_ai_manual_chunks where id='seed:chief_ok'`);
+  await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title, visibility_scope) values ('notion_note:chief_pub_ok', 'notion_note', 'p-chief-pub-ok', '실장 공개노트', 'public_all')`);
+  await query(`update public.staff_ai_manual_chunks set title='실장 공개노트 수정' where id='notion_note:chief_pub_ok'`);
+  await query(`delete from public.staff_ai_manual_chunks where id='notion_note:chief_pub_ok'`);
+  checks += 7;
+
+  // 2) owner: owner_only_private notion_note(생략 포함) 삽입·수정·삭제 모두 허용
+  await as(U.owner);
+  await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title) values ('notion_note:owner_crud', 'notion_note', 'p-owner-crud', '원장CRUD')`);
+  assert.equal((await query(`select visibility_scope from public.staff_ai_manual_chunks where id='notion_note:owner_crud'`))[0].visibility_scope, 'owner_only_private');
+  await query(`update public.staff_ai_manual_chunks set title='원장CRUD수정' where id='notion_note:owner_crud'`);
+  await query(`delete from public.staff_ai_manual_chunks where id='notion_note:owner_crud'`);
+  checks += 2;
+
+  // 3) manager, staffClinic, deputy: 쓰기 전면 차단
+  for (const who of ['manager', 'staffClinic', 'deputy']) {
+    await as(U[who]);
+    let wErr = '';
+    try {
+      await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title, visibility_scope) values ('notion_note:deny_${who}', 'notion_note', 'p-deny-${who}', '차단', 'public_all')`);
+    } catch (e) { wErr = String(e); }
+    assert.match(wErr, /row-level security/i, `${who} INSERT 차단 실패`);
+    assert.equal((await query(`update public.staff_ai_manual_chunks set title='해킹' where id='notion_note:pub' returning id`)).length, 0);
+    assert.equal((await query(`delete from public.staff_ai_manual_chunks where id='notion_note:pub' returning id`)).length, 0);
+  }
+  checks += 3;
+
   // 롤백 안전 장치: notion_note 행 존재 시 중단
   await db.exec('reset role');
   let blockedErr = '';
@@ -279,8 +363,16 @@ try {
   assert.equal((await query(`select count(*)::int n from public.staff_ai_manual_chunks where source_kind='notion_note'`))[0].n, 14);
   checks += 2;
 
-  // notion_note 비운 후 롤백 원복 검증 + 재적용 왕복
+  // notion_note 비운 후 writeGuardRollback + 기존 rollback 원복 검증 + 재적용 왕복
   await query(`delete from public.staff_ai_manual_chunks where source_kind = 'notion_note'`);
+  await db.exec(writeGuardRollback);
+  const wgTrigCnt = (await query(`select count(*)::int n from pg_trigger where tgrelid='public.staff_ai_manual_chunks'::regclass and tgname='staff_ai_chunks_visibility_default'`))[0].n;
+  assert.equal(wgTrigCnt, 0);
+  const wgFnCnt = (await query(`select count(*)::int n from pg_proc where proname='staff_ai_chunks_visibility_default'`))[0].n;
+  assert.equal(wgFnCnt, 0);
+  const wgDef = (await query(`select column_default from information_schema.columns where table_schema='public' and table_name='staff_ai_manual_chunks' and column_name='visibility_scope'`))[0].column_default;
+  assert.match(String(wgDef), /public_all/);
+
   await db.exec(rollback);
   const afterRollbackCols = (await query(`select column_name from information_schema.columns where table_schema='public' and table_name='staff_ai_manual_chunks' and column_name='visibility_scope'`)).length;
   assert.equal(afterRollbackCols, 0);
@@ -296,11 +388,14 @@ try {
 
   // 재적용 왕복
   await db.exec(migration);
+  await db.exec(writeGuardMigration);
   const reappliedCols = (await query(`select column_name from information_schema.columns where table_schema='public' and table_name='staff_ai_manual_chunks' and column_name='visibility_scope'`)).length;
   assert.equal(reappliedCols, 1);
-  checks += 6;
+  const reappliedTrig = (await query(`select count(*)::int n from pg_trigger where tgrelid='public.staff_ai_manual_chunks'::regclass and tgname='staff_ai_chunks_visibility_default'`))[0].n;
+  assert.equal(reappliedTrig, 1);
+  checks += 10;
 
-  console.log(`PGLITE_STAFF_AI_NOTION_NOTE_PASS: ${checks} checks (6역할+세부부서x4스코프 RLS·chief차단·부분유니크·기존4종회귀·롤백왕복)`);
+  console.log(`PGLITE_STAFF_AI_NOTION_NOTE_PASS: ${checks} checks (6역할+세부부서x4스코프 RLS·쓰기차단·기본값트리거·부분유니크·기존4종회귀·롤백왕복)`);
 } finally {
   await db.close();
 }
