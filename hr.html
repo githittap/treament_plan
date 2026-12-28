@@ -10378,6 +10378,7 @@ function jevWatchWarningBadgesHtml(it){
     pushBadge(s,cls);
   });
   if(it.mobile_region_ref_label)pushBadge(it.mobile_region_ref_label,'b mid');
+  if(it.andong_legacy_skip)pushBadge('🛡️ 안동 기존 예외(자동 차단 제외)','b ok');
   if(!Array.isArray(it.warning_badges)||!it.warning_badges.length){
     if(it.kr_vpn_detected)pushBadge('🚨 한국어 VPN 접속 감지','b no');
     if(it.fp4_strict_banned_match)pushBadge('🔎 초정밀 지문 일치(검토 대상)','b wait');

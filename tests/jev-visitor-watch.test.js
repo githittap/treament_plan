@@ -4651,6 +4651,10 @@ test('T4 3차 v3: ban_archive 출처 매핑·캘린더 위험경고 필터·메�
   const ug = vm.runInContext('TRAFFIC_USAGE_GUIDE_DATA', ctx);
   assert.match(JSON.stringify(ug.principles), /days_7d_require_sensitive=false/);
   assert.match(JSON.stringify(ug.changelog), /T4 3차 v3 통합 완료/);
+
+  // 5) Sol R1 [N2]: andong_legacy_skip 배지 렌더링 확인
+  const skipBadgeHtml = ctx.jevWatchWarningBadgesHtml({ andong_legacy_skip: true, warning_badges: [] });
+  assert.match(skipBadgeHtml, /안동 기존 예외\(자동 차단 제외\)/);
 });
 
 test('T4 검색어 표시·연동: 255자 절단 복구·n_query 우선·카드/상세/차단이력/달력/설명서 칩 표시', () => {
