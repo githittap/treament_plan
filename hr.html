@@ -5232,7 +5232,7 @@ const GR_ALERT_POLL_MS=5*60*1000;
 const GR_ALERT_RETURN_MIN_GAP_MS=15*1000;
 const GR_ALERT_TYPE_LABELS={type1_short:'짧은 긍정',type2_kindness:'친절 언급',type3_access:'접근성·시설',type4_implant:'임플란트·치료',type5_complaint:'불만 리뷰',edited:'수정된 리뷰'};
 const GR_ALERT_LANG_LABELS={ko:'한국어',ru:'러시아어',en:'영어',zh:'중국어',vi:'베트남어',ja:'일본어',uz:'우즈베크어',mn:'몽골어',th:'태국어'};
-let GR_ALERT_QUEUE=[],GR_ALERT_OPEN=false,GR_ALERT_BUSY=false,GR_ALERT_CHECKED=false,GR_ALERT_KEY_BOUND=false,GR_ALERT_LIFECYCLE_BOUND=false,GR_ALERT_FETCHING=false,GR_ALERT_LAST_FETCH_AT=0,GR_ALERT_POLL_TIMER=null,GR_ALERT_SEQ=0,GR_ALERT_RETURN_FOCUS=null,GR_ALERT_TOTAL=0,GR_ALERT_DONE=0;
+let GR_ALERT_QUEUE=[],GR_ALERT_OPEN=false,GR_ALERT_BUSY=false,GR_ALERT_CHECKED=false,GR_ALERT_KEY_BOUND=false,GR_ALERT_LIFECYCLE_BOUND=false,GR_ALERT_FETCHING=false,GR_ALERT_FETCH_SEQ=0,GR_ALERT_LAST_FETCH_AT=0,GR_ALERT_POLL_TIMER=null,GR_ALERT_SEQ=0,GR_ALERT_RETURN_FOCUS=null,GR_ALERT_TOTAL=0,GR_ALERT_DONE=0;
 const GR_ALERT_DISMISSED_IDS=new Set();
 function canViewGoogleReviewAlerts(){
   return Boolean(typeof ME!=='undefined'&&ME&&ME.id&&ME.approved===true&&GR_ALERT_ROLES.includes(ME.role));
@@ -5337,19 +5337,40 @@ function googleReviewAlertBindKeys(){
   document.addEventListener('keydown',grAlertKeydown,true);
   GR_ALERT_KEY_BOUND=true;
 }
+function grAlertFocusInside(){
+  if(typeof document==='undefined')return false;
+  const active=document.activeElement;
+  const mask=document.getElementById('googleReviewAlertMask');
+  return Boolean(active&&mask&&typeof mask.contains==='function'&&mask.contains(active));
+}
+function grAlertShouldAutoFocus(reason){
+  if(reason==='manual')return true;
+  if(grAlertOtherTopOverlayOpen())return false;
+  if(typeof document==='undefined')return true;
+  const active=document.activeElement;
+  if(!active||active===document.body)return true;
+  if(grAlertFocusInside())return true;
+  const tag=String(active.tagName||'').toUpperCase();
+  if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||active.isContentEditable)return false;
+  if(typeof active.closest==='function'&&active.closest('.mask.show'))return false;
+  return true;
+}
 function closeGoogleReviewAlert(opts){
   const recordDismiss=!(opts&&opts.keepDismissed===false);
   if(recordDismiss){
     for(const item of GR_ALERT_QUEUE){if(item&&item.id)GR_ALERT_DISMISSED_IDS.add(item.id);}
   }
   const mask=document.getElementById('googleReviewAlertMask');
+  const active=typeof document!=='undefined'?document.activeElement:null;
+  const focusInside=!active||active===document.body||(mask&&typeof mask.contains==='function'?mask.contains(active):true);
   if(mask&&mask.classList)mask.classList.remove('show');
   const wasOpen=GR_ALERT_OPEN;
   GR_ALERT_OPEN=false;
   syncGoogleReviewAlertBadge();
   const prev=GR_ALERT_RETURN_FOCUS;
   GR_ALERT_RETURN_FOCUS=null;
-  if(wasOpen&&prev&&typeof prev.focus==='function'){
+  const prevConnected=prev&&prev.isConnected!==false;
+  if(wasOpen&&prevConnected&&focusInside&&typeof prev.focus==='function'){
     try{prev.focus();}catch(_){}
   }
 }
@@ -5361,17 +5382,19 @@ function openGoogleReviewAlerts(){
       const dlg=document.getElementById('grAlertDialog');
       if(dlg&&typeof dlg.focus==='function'){try{dlg.focus();}catch(_){}}
       syncGoogleReviewAlertBadge();
-      return;
+    }else{
+      GR_ALERT_TOTAL=GR_ALERT_QUEUE.length;
+      GR_ALERT_DONE=0;
+      renderGoogleReviewAlert({focus:true});
     }
-    GR_ALERT_TOTAL=GR_ALERT_QUEUE.length;
-    GR_ALERT_DONE=0;
-    renderGoogleReviewAlert();
+    refreshGoogleReviewAlerts({reason:'manual',force:true});
     return;
   }
   refreshGoogleReviewAlerts({reason:'manual',force:true});
 }
-function renderGoogleReviewAlert(){
+function renderGoogleReviewAlert(opts){
   if(!GR_ALERT_QUEUE.length){closeGoogleReviewAlert({keepDismissed:false});return;}
+  const shouldFocus=!(opts&&opts.focus===false);
   googleReviewAlertBindKeys();
   let mask=document.getElementById('googleReviewAlertMask');
   if(!mask){
@@ -5380,7 +5403,7 @@ function renderGoogleReviewAlert(){
     mask.id='googleReviewAlertMask';
     document.body.appendChild(mask);
   }
-  if(!GR_ALERT_OPEN&&typeof document!=='undefined'&&document.activeElement&&document.activeElement!==document.body){
+  if(shouldFocus&&!GR_ALERT_OPEN&&typeof document!=='undefined'&&document.activeElement&&document.activeElement!==document.body){
     GR_ALERT_RETURN_FOCUS=document.activeElement;
   }
   const cur=GR_ALERT_QUEUE[0];
@@ -5390,8 +5413,10 @@ function renderGoogleReviewAlert(){
   mask.classList.add('show');
   GR_ALERT_OPEN=true;
   syncGoogleReviewAlertBadge();
-  const dlg=document.getElementById('grAlertDialog');
-  if(dlg&&typeof dlg.focus==='function'){try{dlg.focus();}catch(_){}}
+  if(shouldFocus){
+    const dlg=document.getElementById('grAlertDialog');
+    if(dlg&&typeof dlg.focus==='function'){try{dlg.focus();}catch(_){}}
+  }
 }
 async function googleReviewAlertAck(){
   if(GR_ALERT_BUSY||!canViewGoogleReviewAlerts()||!GR_ALERT_QUEUE.length)return;
@@ -5406,6 +5431,7 @@ async function googleReviewAlertAck(){
     setErr(hubT('gr_alert.auth_error','로그인 상태를 확인하지 못했습니다. 새로고침 후 다시 시도해 주세요.'));return;
   }
   GR_ALERT_BUSY=true;
+  GR_ALERT_SEQ++;
   if(btn)btn.disabled=true;
   if(msg){msg.textContent='';msg.hidden=true;}
   let error=null;
@@ -5429,16 +5455,18 @@ async function googleReviewAlertAck(){
   GR_ALERT_QUEUE.shift();
   GR_ALERT_DONE++;
   if(typeof setStatus==='function')setStatus('saved');
-  if(GR_ALERT_QUEUE.length)renderGoogleReviewAlert();
+  if(GR_ALERT_QUEUE.length)renderGoogleReviewAlert({focus:true});
   else closeGoogleReviewAlert({keepDismissed:false});
 }
 function googleReviewAlertBlocked(){
+  if(typeof document!=='undefined'&&typeof document.getElementById==='function'&&document.getElementById('hubIntro'))return true;
   if(typeof holidayGbpMaskOpen!=='function')return false;
   return holidayGbpMaskOpen('hgbpNoticeMask')||holidayGbpMaskOpen('hgbpRemindMask')||holidayGbpMaskOpen('hgbpPropMask')||holidayGbpMaskOpen('hgbpEditMask');
 }
 async function refreshGoogleReviewAlerts(opts){
   const reason=(opts&&opts.reason)||'manual';
   const force=Boolean(opts&&opts.force);
+  let seq=0;
   try{
     if(!canViewGoogleReviewAlerts()){
       stopGoogleReviewAlertSync();
@@ -5450,22 +5478,19 @@ async function refreshGoogleReviewAlerts(opts){
     if((reason==='visibility'||reason==='focus')&&!force&&GR_ALERT_LAST_FETCH_AT>0&&(now-GR_ALERT_LAST_FETCH_AT)<GR_ALERT_RETURN_MIN_GAP_MS)return false;
     if(googleReviewAlertBlocked())return false;
     if(typeof sb==='undefined'||!sb||typeof sb.rpc!=='function'||!sb.auth||typeof sb.auth.getSession!=='function')return false;
+    GR_ALERT_FETCHING=true;
+    seq=++GR_ALERT_SEQ;
+    GR_ALERT_FETCH_SEQ=seq;
+    const uid=ME.id;
     const {data:sessionData,error:sessionError}=await sb.auth.getSession();
     if(sessionError||!sessionData?.session?.access_token)return false;
-    GR_ALERT_FETCHING=true;
-    const seq=++GR_ALERT_SEQ;
-    const uid=ME.id;
-    let data=null,error=null;
-    try{
-      const res=await sb.rpc('google_review_pending_alerts');
-      data=res&&res.data;
-      error=res&&res.error||null;
-    }finally{
-      GR_ALERT_FETCHING=false;
-      GR_ALERT_LAST_FETCH_AT=Date.now();
-    }
-    if(seq!==GR_ALERT_SEQ||!canViewGoogleReviewAlerts()||ME.id!==uid)return false;
+    if(seq!==GR_ALERT_SEQ||GR_ALERT_BUSY||!canViewGoogleReviewAlerts()||ME.id!==uid)return false;
+    const res=await sb.rpc('google_review_pending_alerts');
+    const data=res&&res.data;
+    const error=res&&res.error||null;
+    if(seq!==GR_ALERT_SEQ||GR_ALERT_BUSY||!canViewGoogleReviewAlerts()||ME.id!==uid)return false;
     if(error||!Array.isArray(data))return false;
+    GR_ALERT_LAST_FETCH_AT=Date.now();
     const rows=data.slice();
     const rowIds=new Set(rows.map(r=>r&&r.id).filter(Boolean));
     for(const oldId of [...GR_ALERT_DISMISSED_IDS]){if(!rowIds.has(oldId))GR_ALERT_DISMISSED_IDS.delete(oldId);}
@@ -5489,7 +5514,7 @@ async function refreshGoogleReviewAlerts(opts){
         GR_ALERT_QUEUE=rows;
         GR_ALERT_TOTAL=rows.length;
         GR_ALERT_DONE=0;
-        renderGoogleReviewAlert();
+        renderGoogleReviewAlert({focus:grAlertShouldAutoFocus(reason)});
       }
       return true;
     }
@@ -5499,12 +5524,17 @@ async function refreshGoogleReviewAlerts(opts){
     GR_ALERT_DONE=0;
     syncGoogleReviewAlertBadge();
     if(reason==='initial'||reason==='manual'||hasUndismissed){
-      renderGoogleReviewAlert();
+      renderGoogleReviewAlert({focus:grAlertShouldAutoFocus(reason)});
     }
     return true;
   }catch(e){
     console.warn('google review alert',e);
     return false;
+  }finally{
+    if(seq&&GR_ALERT_FETCH_SEQ===seq){
+      GR_ALERT_FETCHING=false;
+      GR_ALERT_FETCH_SEQ=0;
+    }
   }
 }
 function grAlertOnVisibility(){
@@ -5532,10 +5562,21 @@ function startGoogleReviewAlertSync(){
 }
 function stopGoogleReviewAlertSync(){
   GR_ALERT_SEQ++;
+  GR_ALERT_FETCHING=false;
+  GR_ALERT_FETCH_SEQ=0;
   if(GR_ALERT_POLL_TIMER&&typeof clearInterval==='function'){
     clearInterval(GR_ALERT_POLL_TIMER);
   }
   GR_ALERT_POLL_TIMER=null;
+  if(GR_ALERT_LIFECYCLE_BOUND){
+    if(typeof document!=='undefined'&&typeof document.removeEventListener==='function'){
+      document.removeEventListener('visibilitychange',grAlertOnVisibility);
+    }
+    if(typeof window!=='undefined'&&typeof window.removeEventListener==='function'){
+      window.removeEventListener('focus',grAlertOnFocus);
+    }
+    GR_ALERT_LIFECYCLE_BOUND=false;
+  }
   GR_ALERT_QUEUE=[];
   GR_ALERT_TOTAL=0;
   GR_ALERT_DONE=0;
@@ -5548,12 +5589,14 @@ async function maybeShowGoogleReviewAlerts(){
   try{
     if(GR_ALERT_CHECKED||!canViewGoogleReviewAlerts())return;
     if(typeof sb==='undefined'||!sb||typeof sb.rpc!=='function'||!sb.auth||typeof sb.auth.getSession!=='function')return;
+    const initSeq=GR_ALERT_SEQ;
     const {data:sessionData,error:sessionError}=await sb.auth.getSession();
-    if(sessionError||!sessionData?.session?.access_token)return;
+    if(sessionError||!sessionData?.session?.access_token||initSeq!==GR_ALERT_SEQ)return;
     GR_ALERT_CHECKED=true;
     if(typeof holidayGbpWaitIntro==='function'&&!(await holidayGbpWaitIntro()))return;
+    if(initSeq!==GR_ALERT_SEQ)return;
     for(let i=0;i<600&&googleReviewAlertBlocked();i++)await new Promise(r=>setTimeout(r,1000));
-    if(googleReviewAlertBlocked()||!canViewGoogleReviewAlerts())return;
+    if(initSeq!==GR_ALERT_SEQ||googleReviewAlertBlocked()||!canViewGoogleReviewAlerts())return;
     startGoogleReviewAlertSync();
     await refreshGoogleReviewAlerts({reason:'initial',force:true});
   }catch(e){console.warn('google review alert',e);}

@@ -113,10 +113,18 @@ function makeHarness({
     },
     createElement() { return makeEl(''); },
     getElementById: id => els[id] || null,
-    addEventListener: (t, fn, cap) => { docListeners.push({ t, fn, cap: !!cap }); }
+    addEventListener: (t, fn, cap) => { docListeners.push({ t, fn, cap: !!cap }); },
+    removeEventListener: (t, fn, cap) => {
+      const idx = docListeners.findIndex(l => l.t === t && l.fn === fn && l.cap === !!cap);
+      if (idx >= 0) docListeners.splice(idx, 1);
+    }
   };
   const win = {
-    addEventListener: (t, fn, cap) => { winListeners.push({ t, fn, cap: !!cap }); }
+    addEventListener: (t, fn, cap) => { winListeners.push({ t, fn, cap: !!cap }); },
+    removeEventListener: (t, fn, cap) => {
+      const idx = winListeners.findIndex(l => l.t === t && l.fn === fn && l.cap === !!cap);
+      if (idx >= 0) winListeners.splice(idx, 1);
+    }
   };
 
   const state = { alertsData: alertsData.slice(), alertsError, ackError };
@@ -482,8 +490,100 @@ test('실시간 재조회: 5분 주기 폴링·숨김 탭 스킵·탭 복귀 스
   assert.equal(h.els.googleReviewAlertMask.classList.contains('show'), false);
   assert.equal(h.els.grAlertBadgeBtn.hidden, true);
 
-  // 9) 로그아웃 정리(stopGoogleReviewAlertSync) -> 타이머 해제
+  // 9) 로그아웃 정리(stopGoogleReviewAlertSync) -> 타이머·이벤트 리스너 모두 해제
   h.ctx.stopGoogleReviewAlertSync();
   assert.equal(h.intervals[0].cleared, true);
   assert.deepEqual(h.calls.clearedIntervals, [h.intervals[0].id]);
+  assert.equal(h.docListeners.some(l => l.t === 'visibilitychange'), false, 'visibilitychange 리스너 해제');
+  assert.equal(h.winListeners.some(l => l.t === 'focus'), false, 'focus 리스너 해제');
+});
+
+test('경쟁 조건·포커스 안전·오류 재시도·배지 백그라운드 동기화·인트로 차단', async () => {
+  const flush = async () => {
+    for (let i = 0; i < 8; i++) await new Promise(r => setImmediate(r));
+  };
+
+  // 1) visibilitychange + focus 연속 발화 -> getSession 대기 중에도 RPC 1회만 호출(중복 차단)
+  const h1 = makeHarness({ alertsData: [] });
+  await h1.ctx.maybeShowGoogleReviewAlerts();
+  h1.advanceTime(20000);
+  const rpcBefore = h1.calls.rpc.length;
+  const pVis = h1.ctx.refreshGoogleReviewAlerts({ reason: 'visibility' });
+  const pFoc = h1.ctx.refreshGoogleReviewAlerts({ reason: 'focus' });
+  await Promise.all([pVis, pFoc]);
+  assert.equal(h1.calls.rpc.length - rpcBefore, 1, 'visibilitychange+focus 연속 발화 중복 RPC 차단');
+
+  // 2) 폴링 RPC 응답 대기 중 현장 확인함 완료 -> 뒤늦게 도착한 stale 폴링이 이미 확인한 리뷰를 재오픈하지 않음
+  const h2 = makeHarness({ alertsData: [SAMPLE_1] });
+  await h2.ctx.maybeShowGoogleReviewAlerts();
+  let releasePoll;
+  const origRpc = h2.ctx.sb.rpc;
+  h2.ctx.sb.rpc = async (name, params) => {
+    h2.calls.rpc.push({ name, params });
+    if (name === 'google_review_pending_alerts') {
+      await new Promise(r => { releasePoll = r; });
+      return { data: [SAMPLE_1], error: null };
+    }
+    if (name === 'google_review_manager_ack') {
+      return { data: { ok: true }, error: null };
+    }
+    return origRpc(name, params);
+  };
+  const inflightPoll = h2.ctx.refreshGoogleReviewAlerts({ reason: 'poll' });
+  await flush();
+  assert.equal(typeof releasePoll, 'function', '폴링 RPC 진행 중');
+  await h2.ctx.googleReviewAlertAck();
+  assert.equal(h2.els.googleReviewAlertMask.classList.contains('show'), false, '확인 직후 닫힘');
+  assert.equal(h2.els.grAlertBadgeBtn.hidden, true, '확인 직후 배지 숨김');
+  releasePoll();
+  await inflightPoll;
+  assert.equal(h2.els.googleReviewAlertMask.classList.contains('show'), false, 'stale 폴링 도착 후에도 재오픈 금지');
+  assert.equal(h2.els.grAlertBadgeBtn.hidden, true, 'stale 폴링 도착 후에도 배지 숨김 유지');
+
+  // 3) 입력창 포커스 중 백그라운드 폴링 -> 팝업 열리되 포커스 탈취 금지, 타인 확인으로 닫혀도 포커스 유지
+  const h3 = makeHarness({ alertsData: [] });
+  await h3.ctx.maybeShowGoogleReviewAlerts();
+  const typingInput = makeEl('typingInput');
+  typingInput.tagName = 'INPUT';
+  h3.doc.activeElement = typingInput;
+  h3.els.grAlertDialog._focused = false;
+  h3.state.alertsData = [SAMPLE_1];
+  await h3.ctx.refreshGoogleReviewAlerts({ reason: 'poll' });
+  assert.equal(h3.els.googleReviewAlertMask.classList.contains('show'), true, '팝업 노출');
+  assert.equal(h3.els.grAlertDialog._focused, false, '입력 중 포커스 탈취 금지');
+
+  // 4) 일시적 RPC 오류 시 LAST_FETCH_AT 미갱신 -> 15초 내 focus 복귀에서도 즉시 재시도 가능
+  const h4 = makeHarness({ alertsData: [] });
+  await h4.ctx.maybeShowGoogleReviewAlerts();
+  h4.advanceTime(20000);
+  h4.state.alertsError = { message: 'network_blip' };
+  const errRes = await h4.ctx.refreshGoogleReviewAlerts({ reason: 'visibility' });
+  assert.equal(errRes, false);
+  const callsAfterErr = h4.calls.rpc.length;
+  h4.state.alertsError = null;
+  h4.state.alertsData = [SAMPLE_1];
+  h4.advanceTime(2000); // 15초 미만이지만 직전 실패였으므로 재시도 허용
+  const retryRes = await h4.ctx.refreshGoogleReviewAlerts({ reason: 'focus' });
+  assert.equal(retryRes, true);
+  assert.equal(h4.calls.rpc.length, callsAfterErr + 1, '오류 직후 focus 즉시 재시도');
+
+  // 5) 닫아 둔 배지 클릭 시 즉시 열림 + 서버 백그라운드 재조회(타인 이미 확인 시 자동 닫힘·배지 숨김)
+  const h5 = makeHarness({ alertsData: [SAMPLE_1] });
+  await h5.ctx.maybeShowGoogleReviewAlerts();
+  h5.ctx.closeGoogleReviewAlert();
+  h5.state.alertsData = []; // 타 관리자가 이미 확인 처리
+  h5.ctx.openGoogleReviewAlerts();
+  assert.equal(h5.els.googleReviewAlertMask.classList.contains('show'), true, '배지 클릭 직후 즉시 열림');
+  await flush();
+  assert.equal(h5.els.googleReviewAlertMask.classList.contains('show'), false, '서버 동기화 후 이미 확인된 건 자동 닫힘');
+  assert.equal(h5.els.grAlertBadgeBtn.hidden, true, '서버 동기화 후 배지 자동 숨김');
+
+  // 6) #hubIntro 재열림 시 백그라운드 재조회 차단
+  const h6 = makeHarness({ alertsData: [] });
+  await h6.ctx.maybeShowGoogleReviewAlerts();
+  h6.els.hubIntro = makeEl('hubIntro');
+  assert.equal(h6.ctx.googleReviewAlertBlocked(), true, 'hubIntro 노출 중 차단');
+  const callsBeforeIntro = h6.calls.rpc.length;
+  await h6.ctx.refreshGoogleReviewAlerts({ reason: 'poll' });
+  assert.equal(h6.calls.rpc.length, callsBeforeIntro, 'hubIntro 중 폴링 스킵');
 });
