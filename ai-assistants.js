@@ -483,8 +483,8 @@ function aiProviderKeyBadge(status,id){
 const AI_MAX_IMAGES=4;
 function aiIsImageFile(file){
   if(!file)return false;
-  if(typeof file.type==='string'&&file.type.startsWith('image/'))return true;
-  return !file.type&&typeof file.name==='string'&&/\.(?:png|jpe?g|webp|gif|bmp)$/i.test(file.name);
+  if(typeof file.type==='string'&&file.type.toLowerCase().startsWith('image/'))return true;
+  return !file.type&&typeof file.name==='string'&&/\.(?:png|jpe?g|jfif|webp|gif|bmp|avif)$/i.test(file.name);
 }
 function aiExtractClipboardImages(clipboardData){
   if(!clipboardData)return [];
@@ -510,15 +510,24 @@ function aiDataTransferHasFiles(dt){
 function aiExtractDroppedImages(dataTransfer){
   if(!dataTransfer)return [];
   const out=[];
-  const files=dataTransfer.files?Array.from(dataTransfer.files):[];
-  files.forEach(function(f){if(aiIsImageFile(f))out.push(f);});
-  if(!out.length&&dataTransfer.items){
-    Array.from(dataTransfer.items).forEach(function(item){
-      if(item&&item.kind==='file'){
-        const f=typeof item.getAsFile==='function'?item.getAsFile():null;
-        if(aiIsImageFile(f))out.push(f);
-      }
-    });
+  const items=dataTransfer.items?Array.from(dataTransfer.items):[];
+  let usedItems=false;
+  items.forEach(function(item){
+    if(!item||item.kind!=='file')return;
+    if(typeof item.webkitGetAsEntry==='function'){
+      try{
+        const entry=item.webkitGetAsEntry();
+        if(entry&&entry.isDirectory){usedItems=true;return;}
+      }catch(_){}
+    }
+    if(typeof item.getAsFile==='function'){
+      usedItems=true;
+      const f=item.getAsFile();
+      if(aiIsImageFile(f))out.push(f);
+    }
+  });
+  if(!usedItems&&dataTransfer.files){
+    Array.from(dataTransfer.files).forEach(function(f){if(aiIsImageFile(f))out.push(f);});
   }
   return out;
 }
@@ -776,7 +785,7 @@ function renderAiPhotoPreviews(root){
   wrap.hidden=false;
   wrap.innerHTML=AI_IMAGES.map(function(url,idx){
     const safe=/^data:image\/(?:jpeg|png|webp);base64,/i.test(String(url||''))?escAi(url):'';
-    return '<div class="ai-photo-thumb"><img src="'+safe+'" alt="첨부 사진 '+(idx+1)+'"><button type="button" class="ai-photo-del" data-ai-photo-del="'+idx+'" aria-label="첨부 사진 '+(idx+1)+' 삭제">✕</button></div>';
+    return '<div class="ai-photo-thumb"><img src="'+safe+'" alt="첨부 사진 '+(idx+1)+'" draggable="false"><button type="button" class="ai-photo-del" data-ai-photo-del="'+idx+'" aria-label="첨부 사진 '+(idx+1)+' 삭제">✕</button></div>';
   }).join('');
   Array.prototype.forEach.call(wrap.querySelectorAll('[data-ai-photo-del]'),function(btn){
     btn.addEventListener('click',function(){
@@ -813,7 +822,7 @@ async function aiAppendImageFiles(files,root){
   if(errEl){
     if(skipped>0)errEl.textContent='사진은 최대 '+AI_MAX_IMAGES+'장까지 첨부할 수 있어요. 초과한 '+skipped+'장은 제외했어요.';
     else if(failed>0)errEl.textContent='사진 '+failed+'장을 불러오지 못했어요. 다른 이미지로 다시 시도해 주세요.';
-    else if(/^사진/.test(errEl.textContent||''))errEl.textContent='';
+    else if(/^사진/.test(errEl.textContent||'')||(added>0&&errEl.textContent===aiChatInputError('',0)))errEl.textContent='';
   }
   return added;
 }
@@ -844,6 +853,7 @@ function renderChatPanel(root){
   chatCard.addEventListener('dragenter',function(e){if(!aiDataTransferHasFiles(e&&e.dataTransfer))return;if(e&&typeof e.preventDefault==='function')e.preventDefault();setDragOver(true);});
   chatCard.addEventListener('dragover',function(e){if(!aiDataTransferHasFiles(e&&e.dataTransfer))return;if(e&&typeof e.preventDefault==='function')e.preventDefault();if(e&&e.dataTransfer)e.dataTransfer.dropEffect='copy';setDragOver(true);});
   chatCard.addEventListener('dragleave',function(e){const rel=e&&e.relatedTarget;if(rel&&typeof chatCard.contains==='function'&&chatCard.contains(rel))return;setDragOver(false);});
+  chatCard.addEventListener('dragend',function(){setDragOver(false);});
   chatCard.addEventListener('drop',async function(e){
    setDragOver(false);
    const dt=e&&e.dataTransfer;
@@ -855,7 +865,9 @@ function renderChatPanel(root){
    const nonImages=Math.max(0,total-imgs.length);
    const errEl=root.querySelector('#aiChatErr');
    if(!imgs.length){if(errEl)errEl.textContent='사진(이미지) 파일만 첨부할 수 있어요.';return;}
+   const conv=AI_CONV;
    await aiAppendImageFiles(imgs,root);
+   if(conv!==AI_CONV)return;
    if(nonImages>0&&errEl&&!errEl.textContent)errEl.textContent='사진(이미지) 외 파일 '+nonImages+'개는 제외했어요.';
   });
  }
@@ -907,7 +919,6 @@ async function sendAiMessage(){
   }
   // 그 사이 다른 대화를 열었거나 새 대화·새 요청이 생겼으면 이 응답은 버린다(다른 도우미 대화에 섞이지 않게).
   if(aiIsStaleResponse(sent,{conv:AI_CONV,req:AI_REQ}))return;
-  AI_IMAGES=[];
   AI_MESSAGES.push(reply);
   AI_SENDING=false;
   renderActiveSection();

@@ -454,7 +454,7 @@ test('v2 화면 글: 영어 안내가 없고 한국어 라벨이며, 파일 맨 
   assert.match(js,/🔎 웹검색/);
   assert.match(js,/💬 대화 시작 문장/);
   assert.notEqual(fs.readFileSync(path.join(root,'ai-assistants.js'))[0],0xEF,'맨 앞 BOM 없음');
-  assert.match(read('hr.html'),/<script src="ai-assistants\.js\?v=2026122803"><\/script>/);
+  assert.match(read('hr.html'),/<script src="ai-assistants\.js\?v=2026122804"><\/script>/);
   assert.doesNotMatch(read('hr.html'),/ai-assistants\.js\?v=20260929/);
   assert.match(js,/\.ai-card\{[^}]*color:var\(--ink\)/,'카드 기본 글자색은 --ink');
   assert.match(js,/\.ai-card-icon\{[^}]*color:var\(--ink\)/,'카드 아이콘 색은 --ink');
@@ -604,10 +604,13 @@ test('사진만 전송 허용: 빈 text 블록 제외, 1인자 오류 계약 유
   await p2;await tick();
 });
 
-test('드래그앤드롭 helper: 파일 드래그 판별과 이미지 추출(확장자 폴백 포함)',()=>{
+test('드래그앤드롭 helper: 파일 드래그 판별과 이미지 추출(확장자 폴백·대문자 MIME·폴더 제외 포함)',()=>{
   const h=helpers();
   assert.equal(h.aiIsImageFile({name:'a.png',type:'image/png'}),true);
+  assert.equal(h.aiIsImageFile({name:'a.png',type:'IMAGE/PNG'}),true,'대문자 MIME 허용');
   assert.equal(h.aiIsImageFile({name:'photo.JPG',type:''}),true,'MIME 비어 있는 이미지 확장자 폴백');
+  assert.equal(h.aiIsImageFile({name:'photo.jfif',type:''}),true,'Windows .jfif 확장자 폴백');
+  assert.equal(h.aiIsImageFile({name:'photo.avif',type:''}),true,'.avif 확장자 폴백');
   assert.equal(h.aiIsImageFile({name:'doc.pdf',type:''}),false);
   assert.equal(h.aiIsImageFile({name:'doc.pdf',type:'application/pdf'}),false);
   assert.equal(h.aiIsImageFile(null),false);
@@ -618,11 +621,17 @@ test('드래그앤드롭 helper: 파일 드래그 판별과 이미지 추출(확
   assert.equal(h.aiDataTransferHasFiles({files:[{name:'a.png',type:'image/png'}]}),true);
   assert.equal(h.aiDataTransferHasFiles(null),false);
 
-  const fPng={name:'a.png',type:'image/png'},fExt={name:'scan.webp',type:''},fPdf={name:'x.pdf',type:'application/pdf'};
+  const fPng={name:'a.png',type:'image/png'},fExt={name:'scan.webp',type:''},fPdf={name:'x.pdf',type:'application/pdf'},fDirFake={name:'backup.png',type:''};
   const got1=Array.from(h.aiExtractDroppedImages({files:[fPng,fPdf,fExt]}));
   assert.equal(got1.length,2);assert.equal(got1[0],fPng);assert.equal(got1[1],fExt);
   const got2=Array.from(h.aiExtractDroppedImages({files:[],items:[{kind:'file',type:'image/png',getAsFile:()=>fPng},{kind:'file',type:'application/pdf',getAsFile:()=>fPdf}]}));
   assert.equal(got2.length,1);assert.equal(got2[0],fPng);
+  const gotDir=Array.from(h.aiExtractDroppedImages({files:[fDirFake,fPng],items:[
+    {kind:'file',type:'',webkitGetAsEntry:()=>({isDirectory:true}),getAsFile:()=>fDirFake},
+    {kind:'file',type:'image/png',webkitGetAsEntry:()=>({isDirectory:false}),getAsFile:()=>fPng}
+  ]}));
+  assert.equal(gotDir.length,1,'확장자가 .png인 폴더도 디렉터리로 제외');
+  assert.equal(gotDir[0],fPng);
   assert.equal(h.aiExtractDroppedImages(null).length,0);
 });
 
@@ -670,9 +679,51 @@ test('화면 시험: 대화 카드 드래그앤드롭 — 강조 표시·텍스�
   await t.trigger('.ai-chat-card','drop',{target:{closest(s){return s==='.file-drop'?{}:null;}},dataTransfer:{types:['Files'],files:[{name:'dup.png',type:'image/png'}]},preventDefault(){}});
   assert.equal(t.getEl('#aiPhotoStatus').textContent,'2/4장 첨부됨');
 
-  // 추가 3장 드롭 → 총 4장까지만 누적 + 초과 1장 안내
+  // 추가 3장 드롭 → 총 4장까지만 누적 + 초과 1장 안내 + 미리보기 썸네일 draggable="false"
   await t.trigger('.ai-chat-card','drop',{dataTransfer:{types:['Files'],files:[{name:'3.jpg',type:'image/jpeg'},{name:'4.png',type:'image/png'},{name:'5.png',type:'image/png'}]},preventDefault(){}});
   assert.equal(t.getEl('#aiPhotoStatus').textContent,'4/4장 첨부됨');
   assert.match(t.getEl('#aiChatErr').textContent,/초과한 1장/);
+  assert.match(t.getEl('#aiPhotoPreviews').innerHTML,/draggable="false"/);
+  assert.equal(card.classList.contains('is-dragover'),false);
+});
+
+test('화면 시험: 전송 중 드롭 사진 보존·빈 입력 오류 자동 해제·혼합 드롭 안내·dragend 정리',async()=>{
+  const t=harness({});
+  await t.render({id:'u1',role:'staff'});
+  await t.click('[ai-open]=A');
+
+  // 1) 빈 입력 오류 상태에서 정상 사진 드롭 → 빈 입력 오류 즉시 해제
+  t.getEl('#aiInput').value='';
+  await t.click('#aiSendBtn');
+  assert.equal(t.getEl('#aiChatErr').textContent,'보낼 말을 입력하세요.');
+  await t.trigger('.ai-chat-card','drop',{dataTransfer:{types:['Files'],files:[{name:'1.png',type:'image/png'}]},preventDefault(){}});
+  assert.equal(t.getEl('#aiPhotoStatus').textContent,'1/4장 첨부됨');
+  assert.equal(t.getEl('#aiChatErr').textContent,'','사진 첨부 시 이전 빈 입력 오류가 남지 않음');
+
+  // 2) 빈 입력 오류 상태에서 혼합 드롭(사진 1 + PDF 1) → 빈 입력 오류를 지우고 비이미지 제외 안내 표시
+  await t.click('[ai-new]');
+  t.getEl('#aiInput').value='';
+  await t.click('#aiSendBtn');
+  assert.equal(t.getEl('#aiChatErr').textContent,'보낼 말을 입력하세요.');
+  await t.trigger('.ai-chat-card','drop',{dataTransfer:{types:['Files'],files:[{name:'ok.jfif',type:''},{name:'bad.pdf',type:'application/pdf'}]},preventDefault(){}});
+  assert.equal(t.getEl('#aiPhotoStatus').textContent,'1/4장 첨부됨');
+  assert.match(t.getEl('#aiChatErr').textContent,/사진\(이미지\) 외 파일 1개는 제외했어요\./);
+
+  // 3) AI 응답 대기 중(AI_SENDING===true) 드롭한 다음 메시지 사진이 응답 도착 후에도 유지됨
+  await t.click('[ai-new]');
+  t.getEl('#aiInput').value='첫 질문';
+  const sendP=t.click('#aiSendBtn');
+  await tick();
+  await t.trigger('.ai-chat-card','drop',{dataTransfer:{types:['Files'],files:[{name:'next.png',type:'image/png'}]},preventDefault(){}});
+  assert.equal(t.getEl('#aiPhotoStatus').textContent,'1/4장 첨부됨');
+  t.invokes[0].resolve({data:{ok:true,text:'첫 응답'},error:null});
+  await sendP;await tick();
+  assert.equal(t.getEl('#aiPhotoStatus').textContent,'1/4장 첨부됨','응답 도착 뒤에도 대기 중 첨부한 사진 유지');
+
+  // 4) dragend로 is-dragover 정리
+  const card=t.getEl('.ai-chat-card');
+  await t.trigger('.ai-chat-card','dragover',{dataTransfer:{types:['Files'],dropEffect:'none'},preventDefault(){}});
+  assert.equal(card.classList.contains('is-dragover'),true);
+  await t.trigger('.ai-chat-card','dragend',{});
   assert.equal(card.classList.contains('is-dragover'),false);
 });
