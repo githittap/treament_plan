@@ -6,7 +6,7 @@ function helpers(){
   assert.ok(block,'ai-assistants.js에 순수 helper 블록이 없습니다.');
   const c={};
   vm.createContext(c);
-  vm.runInContext(block+';this.h={aiRoleLabel,aiProviderLabel,aiWon,aiWonLabel,aiModelPriceLabel,aiGroupModelsByProvider,aiAssistantFormErrors,aiChatInputError,aiErrorMessage,aiAdminAssistantReady,aiUsageSummarize,aiNormalizeInvokeError,aiUnwrapInvoke,aiWriteErrorMessage,aiIsStaleResponse,aiUserChanged,aiHistoryForRequest,aiConversationTooLong,aiCostSummaryLabel,aiHelpSectionsFor,aiHelpErrorRows,AI_HELP_SECTIONS,AI_HELP_EXAMPLES,AI_ERROR_MESSAGES,aiCsvFileName,aiCsvBlocks,aiPhotoNotice,aiProviderKeyBadge,AI_MAX_IMAGES,aiIsImageFile,aiExtractClipboardImages};',c);
+  vm.runInContext(block+';this.h={aiRoleLabel,aiProviderLabel,aiWon,aiWonLabel,aiModelPriceLabel,aiGroupModelsByProvider,aiAssistantFormErrors,aiChatInputError,aiDisplayContent,aiErrorMessage,aiAdminAssistantReady,aiUsageSummarize,aiNormalizeInvokeError,aiUnwrapInvoke,aiWriteErrorMessage,aiIsStaleResponse,aiUserChanged,aiHistoryForRequest,aiConversationTooLong,aiCostSummaryLabel,aiHelpSectionsFor,aiHelpErrorRows,AI_HELP_SECTIONS,AI_HELP_EXAMPLES,AI_ERROR_MESSAGES,aiCsvFileName,aiCsvBlocks,aiPhotoNotice,aiProviderKeyBadge,AI_MAX_IMAGES,aiIsImageFile,aiExtractClipboardImages};',c);
   return c.h;
 }
 
@@ -446,7 +446,7 @@ test('v2 화면 글: 영어 안내가 없고 한국어 라벨이며, 파일 맨 
   assert.match(js,/🔎 웹검색/);
   assert.match(js,/💬 대화 시작 문장/);
   assert.notEqual(fs.readFileSync(path.join(root,'ai-assistants.js'))[0],0xEF,'맨 앞 BOM 없음');
-  assert.match(read('hr.html'),/<script src="ai-assistants\.js\?v=2026122801"><\/script>/);
+  assert.match(read('hr.html'),/<script src="ai-assistants\.js\?v=2026122802"><\/script>/);
   assert.doesNotMatch(read('hr.html'),/ai-assistants\.js\?v=20260929/);
   assert.match(js,/\.ai-card\{[^}]*color:var\(--ink\)/,'카드 기본 글자색은 --ink');
   assert.match(js,/\.ai-card-icon\{[^}]*color:var\(--ink\)/,'카드 아이콘 색은 --ink');
@@ -555,4 +555,43 @@ test('화면 시험: Ctrl+V 붙여넣기·파일 선택 누적 첨부 최대 4�
   assert.equal(t.getEl('#aiPhotoStatus').textContent,'1/4장 첨부됨');
   await t.click('[ai-new]');
   assert.equal(t.getEl('#aiPhotoStatus').textContent,'');
+});
+
+test('사진만 전송 허용: 빈 text 블록 제외, 1인자 오류 계약 유지, 말풍선에 📎 사진 N장 표기',async()=>{
+  const h=helpers();
+  assert.equal(h.aiChatInputError(''),'보낼 말을 입력하세요.');
+  assert.equal(h.aiChatInputError('   ',0),'보낼 말을 입력하세요.');
+  assert.equal(h.aiChatInputError('   ',1),'');
+  assert.equal(h.aiChatInputError('a'.repeat(8001),1),'한 번에 8,000자까지 보낼 수 있어요. 나눠서 보내 주세요.');
+  assert.equal(h.aiDisplayContent([{type:'image_url',image_url:{url:'data:image/jpeg;base64,AA=='}},{type:'image_url',image_url:{url:'data:image/jpeg;base64,BB=='}}]),'📎 사진 2장');
+  assert.equal(h.aiDisplayContent([{type:'text',text:'확인 부탁'},{type:'image_url',image_url:{url:'data:image/jpeg;base64,AA=='}}]),'확인 부탁\n📎 사진 1장');
+  assert.equal(h.aiDisplayContent([{type:'text',text:''},{type:'image_url',image_url:{url:'data:image/jpeg;base64,AA=='}}]),'📎 사진 1장');
+
+  const t=harness({});
+  await t.render({id:'u1',role:'staff'});
+  await t.click('[ai-open]=A');
+  await t.trigger('.ai-chat-card','paste',{clipboardData:{items:[{kind:'file',type:'image/png',getAsFile:()=>({type:'image/png'})},{kind:'file',type:'image/png',getAsFile:()=>({type:'image/png'})}]},preventDefault(){}});
+  t.input.value='   ';
+  const p=t.click('#aiSendBtn');
+  assert.equal(t.invokes.length,1);
+  const sentContent=t.invokes[0].args.body.messages[0].content;
+  assert.equal(sentContent.length,2,'빈 text 블록을 넣지 않고 이미지 파트만 전송');
+  assert.equal(sentContent.every(x=>x.type==='image_url'),true);
+  assert.match(t.section.innerHTML,/📎 사진 2장/,'사용자 말풍선에 사진 개수 표시');
+  t.invokes[0].resolve({data:{ok:true,text:'사진 2장 확인'},error:null});
+  await p;await tick();
+  assert.match(t.section.innerHTML,/사진 2장 확인/);
+
+  // 텍스트 + 사진 동시 전송은 text + image_url 순서 유지 및 둘 다 표시
+  await t.trigger('.ai-chat-card','paste',{clipboardData:{items:[{kind:'file',type:'image/png',getAsFile:()=>({type:'image/png'})}]},preventDefault(){}});
+  t.input.value='여기 봐주세요';
+  const p2=t.click('#aiSendBtn');
+  const sent2=t.invokes[1].args.body.messages[2].content;
+  assert.equal(sent2.length,2);
+  assert.equal(sent2[0].type,'text');
+  assert.equal(sent2[0].text,'여기 봐주세요');
+  assert.equal(sent2[1].type,'image_url');
+  assert.match(t.section.innerHTML,/여기 봐주세요[\s\S]*📎 사진 1장/);
+  t.invokes[1].resolve({data:{ok:true,text:'네'},error:null});
+  await p2;await tick();
 });

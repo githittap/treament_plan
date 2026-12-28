@@ -153,7 +153,7 @@ tr.new td{background:var(--mint-dk)}
 .contract-alert.expired,.contract-alert.urgent{border-left-color:var(--red)}
 .contract-alert.review,.contract-alert.warning{border-left-color:var(--gold)}
 .contract-alert.upcoming{border-left-color:var(--blue)}
-.inbox-missed-urgent{background:linear-gradient(90deg,#4d1313,#691b1b);border:2px solid #ff5a52;border-radius:10px;padding:12px 14px;margin:0 0 10px;color:#fff;box-shadow:0 0 0 3px rgba(255,90,82,.25);animation:inboxPulse 1.6s ease-in-out infinite}.inbox-missed-urgent-sub{font-size:12.5px;color:#ffd6d4;margin-top:3px}.inbox-missed-row td,.inbox-mobile-card.inbox-missed-row{background:rgba(255,90,82,.14)!important;border-color:rgba(255,90,82,.55)!important}#inboxGlobalMissedBanner:empty{display:none}#inboxGlobalMissedBanner:not(:empty){grid-column:1/-1;box-sizing:border-box;width:100%;max-width:1080px;margin:10px auto 0;padding:0 16px}body.hub2 :is(.hub2-sidebar,.hub2-bottom-tabs) button[data-hub2-tab="inbox"] .hub2-count{background:#d93832;color:#fff;font-weight:700;box-shadow:0 0 0 2px rgba(255,90,82,.35)}@media screen and (min-width:900px){body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > header{grid-row:1;grid-column:1/-1}body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > #inboxGlobalMissedBanner:not(:empty){grid-row:2;grid-column:1/-1}body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > .hub2-sidebar{grid-column:1}body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > #main{grid-column:2}}@keyframes inboxPulse{0%,100%{box-shadow:0 0 0 3px rgba(255,90,82,.25)}50%{box-shadow:0 0 0 6px rgba(255,90,82,.45)}}
+.inbox-missed-urgent{background:linear-gradient(90deg,#4d1313,#691b1b);border:2px solid #ff5a52;border-radius:10px;padding:12px 14px;margin:0 0 10px;color:#fff;box-shadow:0 0 0 3px rgba(255,90,82,.25);animation:inboxPulse 1.6s ease-in-out infinite}.inbox-missed-urgent-sub{font-size:12.5px;color:#ffd6d4;margin-top:3px}.inbox-missed-row td,.inbox-mobile-card.inbox-missed-row{background:rgba(255,90,82,.14)!important;border-color:rgba(255,90,82,.55)!important}#inboxGlobalMissedBanner:empty{display:none}#inboxGlobalMissedBanner:not(:empty){grid-column:1/-1;box-sizing:border-box;width:100%;max-width:1080px;margin:10px auto 0;padding:0 16px}#hgbpRemindBanner:empty{display:none}#hgbpRemindBanner:not(:empty){grid-column:1/-1;box-sizing:border-box;width:100%;max-width:1080px;margin:10px auto 0;padding:0 16px}.hgbp-remind-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 12px;background:linear-gradient(90deg,#16383a,#1b474a);border:1px solid var(--mint,#2fd9c4);border-radius:10px;padding:10px 14px;color:var(--ink,#e6f2ef);font-size:13.5px}.hgbp-remind-banner-text{min-width:0;flex:1 1 220px;line-height:1.45;font-weight:700}.hgbp-remind-banner-sub{font-size:12px;font-weight:400;color:var(--gray,#b7ccc6);margin-top:2px}.hgbp-remind-banner-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px}.hgbp-remind-banner-actions .mini{min-height:34px}.hgbp-remind-banner-err{width:100%;color:#ffb3ad;font-size:12px}body.hub2 :is(.hub2-sidebar,.hub2-bottom-tabs) button[data-hub2-tab="inbox"] .hub2-count{background:#d93832;color:#fff;font-weight:700;box-shadow:0 0 0 2px rgba(255,90,82,.35)}@media screen and (min-width:900px){body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > header{grid-row:1;grid-column:1/-1}body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > #inboxGlobalMissedBanner:not(:empty){grid-row:2;grid-column:1/-1}body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > #hgbpRemindBanner:not(:empty){grid-row:2;grid-column:1/-1}body.hub2 #app:not(:has(> #main[data-hub2-treatment])):has(> #inboxGlobalMissedBanner:not(:empty)) > #hgbpRemindBanner:not(:empty){grid-row:3;grid-column:1/-1}body.hub2 #app:not(:has(> #main[data-hub2-treatment])):has(> #inboxGlobalMissedBanner:not(:empty)):has(> #hgbpRemindBanner:not(:empty)) > :is(.hub2-sidebar,#main){grid-row:4}body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > .hub2-sidebar{grid-column:1}body.hub2 #app:not(:has(> #main[data-hub2-treatment])) > #main{grid-column:2}}@keyframes inboxPulse{0%,100%{box-shadow:0 0 0 3px rgba(255,90,82,.25)}50%{box-shadow:0 0 0 6px rgba(255,90,82,.45)}}
 .contract-day-check{display:flex;align-items:center;gap:4px;min-height:30px;padding:4px 3px;border:1px solid transparent;border-radius:6px;cursor:pointer;position:relative;z-index:1;font-size:12px;white-space:nowrap;color:var(--ink)!important}
 .contract-day-check:hover{background:var(--panel);border-color:var(--line)}
 .contract-day-check input[type=checkbox]{width:16px;height:16px;min-width:16px;margin:0;padding:0;cursor:pointer;accent-color:var(--mint)}
@@ -513,6 +513,7 @@ tr.ban-warn-row td:first-child{box-shadow:inset 3px 0 0 #faad14}
   <nav class="nav nav2" id="nav2"></nav>
 </header>
 <div id="inboxGlobalMissedBanner" aria-live="assertive"></div>
+<div id="hgbpRemindBanner" role="region" aria-label="월말 휴진·단축 진료 입력 안내"></div>
 <main id="main"></main>
 </div>
 
@@ -634,7 +635,7 @@ tr.ban-warn-row td:first-child{box-shadow:inset 3px 0 0 #faad14}
 <script src="hub-updates.js?v=2026120701"></script>
 <script src="hub-help.js?v=2026112701"></script>
 <script src="hub-shell.js?v=2026120801"></script>
-<script src="hub-texts.js?v=2026122801"></script>
+<script src="hub-texts.js?v=2026122802"></script>
 <script src="hub-activity.js?v=2026101110"></script>
 <script src="security-pledge.js?v=20261003p9d"></script>
 <script src="wage-hourly.js?v=2026101110"></script>
@@ -4353,6 +4354,7 @@ async function saveHolidayGbp(){
   if(btn)btn.disabled=false;
   if(error){setStatus('error');const m1=$('#hgbpMsg');if(m1)m1.textContent=holidayGbpErrText(holidayGbpSaveErrKey(error),error.message);return;}
   if(editDate&&!(data&&data.length)){HGBP_EDIT=null;setStatus('error');await renderHolidayGbpCard($('#hgbpBox'));const m2=$('#hgbpMsg');if(m2)m2.textContent=holidayGbpErrText('err_gone');return;} /* 0행 = 다른 사람이 먼저 바꿨거나 권한 밖 */
+  holidayGbpClearBannerForDate(r.row);
   HGBP_EDIT=null;setStatus('saved');render();renderHolidayGbpCard($('#hgbpBox'));
 }
 /* 다른 일정을 연 뒤에 도착한 이전 저장·삭제 결과: 성공이면 「저장됨」, 실패면 지금 카드 메시지 칸에 그 날짜와 함께 알림(Sol 4차 B1) */
@@ -4440,37 +4442,88 @@ function holidayGbpNextMonthRange(day){
   const ny=mo===12?y+1:y,nm=mo===12?1:mo+1,ay=nm===12?ny+1:ny,am=nm===12?1:nm+1;
   return {month:nm,from:`${ny}-${p(nm)}-01`,to:`${ay}-${p(am)}-01`};
 }
-let HGBP_REMIND_SHOWN=false,HGBP_REMIND_PENDING=false; /* HGBP_REMIND_PENDING: 월말 알림이 뜰 차례면 구글 반영 제안 창은 그 뒤에(12-05) */
+let HGBP_REMIND_SHOWN=false,HGBP_REMIND_PENDING=false,HGBP_REMIND_YM=null,HGBP_REMIND_BUSY=false; /* HGBP_REMIND_PENDING: 팝업 모드에서 월말 알림이 뜰 차례면 구글 반영 제안 창은 그 뒤에(12-05) */
+function holidayGbpRemindCloseBanner(){const host=document.getElementById('hgbpRemindBanner');if(host)host.innerHTML='';HGBP_REMIND_YM=null;}
+function holidayGbpClearBannerForDate(row){
+  if(!row||!HGBP_REMIND_YM)return;
+  if(String(row.date||'').slice(0,7)!==HGBP_REMIND_YM)return;
+  if(row.kind==='공휴일'&&!row.sync_gbp)return;
+  if(typeof hubSettingBoolean==='function'&&!hubSettingBoolean('hgbp.remind_skip_entered',true))return;
+  holidayGbpRemindCloseBanner();
+}
 async function maybeShowHolidayGbpReminder(){
   try{
     if(HGBP_REMIND_SHOWN||!canEditClinicHours())return;
     if(typeof hubSettingBoolean!=='function'||!hubSettingBoolean('hgbp.remind_on',true))return;
     const day=holidayGbpSeoulToday();if(!holidayGbpRemindDue(day))return;
     const r=holidayGbpNextMonthRange(day),ym=r.from.slice(0,7),skipKey='hgbp_remind_skip_'+ym;
-    try{if(localStorage.getItem(skipKey)==='1')return;}catch(e){}
-    HGBP_REMIND_PENDING=true;
+    let sharedDone=null,sharedFailed=false;
+    try{
+      const dRes=await sb.from('app_settings').select('value').eq('key','hgbp.remind_done_ym').maybeSingle();
+      if(dRes&&!dRes.error){sharedDone=dRes.data&&typeof dRes.data.value==='string'?dRes.data.value.trim():'';}
+      else sharedFailed=true;
+    }catch(e){sharedFailed=true;}
+    if(sharedDone===ym)return;
+    if(sharedFailed){try{if(localStorage.getItem(skipKey)==='1')return;}catch(e){}}
+    const bannerMode=hubSettingBoolean('hgbp.remind_banner_mode',true);
+    if(!bannerMode)HGBP_REMIND_PENDING=true;
     if(!(await holidayGbpWaitIntro()))return; /* 첫 화면(3D)이 닫힌 뒤에 띄움 */
-    const remBusy=()=>HGBP_NOTICE_PENDING||holidayGbpMaskOpen('hgbpNoticeMask')||holidayGbpMaskOpen('hgbpEditMask'); /* 휴진 안내 창·입력 창(안내 창의 「고치기」로 바로 열림)이 열려 있으면 닫은 뒤(Sol 3차 B17) */
-    for(let i=0;i<43200&&remBusy();i++)await new Promise(r=>setTimeout(r,1000)); /* 휴진 안내 창을 먼저 — 닫은 뒤에 띄움 */
-    if(remBusy())return; /* 12시간 넘게 안내 창이 열려 있으면 두 창을 겹쳐 띄우지 않음(Astra 12-01 B7) */
+    const remBusy=()=>HGBP_NOTICE_PENDING||holidayGbpMaskOpen('hgbpNoticeMask')||holidayGbpMaskOpen('hgbpEditMask'); /* 팝업 모드: 휴진 안내 창·입력 창이 열려 있으면 닫은 뒤(Sol 3차 B17) */
+    if(!bannerMode){
+      for(let i=0;i<43200&&remBusy();i++)await new Promise(r=>setTimeout(r,1000)); /* 휴진 안내 창을 먼저 — 닫은 뒤에 띄움 */
+      if(remBusy())return; /* 12시간 넘게 안내 창이 열려 있으면 두 창을 겹쳐 띄우지 않음(Astra 12-01 B7) */
+    }
     if(HGBP_REMIND_SHOWN)return;HGBP_REMIND_SHOWN=true;
     let count='?';
     try{const res=await sb.from('holidays').select('date',{count:'exact',head:true}).gte('date',r.from).lt('date',r.to).or('kind.neq.공휴일,sync_gbp.eq.true');if(!res.error&&typeof res.count==='number')count=res.count;}catch(e){}
     if(typeof count==='number'&&count>=1&&hubSettingBoolean('hgbp.remind_skip_entered',true))return; /* 다음 달 일정이 1건 이상 들어가 있으면 자동 숨김(원장 12-28) */
+    const dismissBtn=(typeof count!=='number'||count===0)?`<button type="button" class="mini" data-hgbp-dismiss="1" onclick="holidayGbpRemindDismiss('${esc(ym)}')">${esc(hubT('hgbp.remind_dismiss','이번 달 일정 없음(전 직원 완료)'))}</button>`:'';
+    if(bannerMode){
+      const host=document.getElementById('hgbpRemindBanner');
+      if(host){
+        HGBP_REMIND_YM=ym;
+        const pubNote=canEditPublicHolidays()?`<div class="hgbp-remind-banner-sub">${esc(hubT('hgbp.remind_public','다음 달 공휴일(예: 어린이날)이 빠져 있으면 「공휴일」로 넣어 주세요 — 원장·실장·매니저 몫입니다.'))}</div>`:'';
+        host.innerHTML=`<div class="hgbp-remind-banner" role="status"><div class="hgbp-remind-banner-text"><div>${esc(hubT('hgbp.remind_banner_line','📅 {month}월 휴진·단축 진료 입력 — 지금 {count}건',{month:r.month,count}))}</div>${pubNote}</div><div class="hgbp-remind-banner-actions"><button type="button" class="mini stamp" onclick="holidayGbpRemindGo()">${esc(hubT('hgbp.remind_go','지금 입력하기'))}</button>${dismissBtn}<button type="button" class="mini" onclick="holidayGbpRemindCloseBanner()" aria-label="${esc(hubT('hgbp.remind_banner_close','닫기'))}">✕</button></div><div class="hgbp-remind-banner-err" id="hgbpRemindMsg" role="alert" hidden></div></div>`;
+      }
+      return;
+    }
     for(let i=0;i<43200&&remBusy();i++)await new Promise(r=>setTimeout(r,1000)); /* 건수를 받는 사이 안내 창의 「고치기」로 입력 창이 열렸으면 닫은 뒤에 */
     if(remBusy())return;
     let mask=document.getElementById('hgbpRemindMask');
     if(!mask){mask=document.createElement('div');mask.className='mask hgbp-alert';mask.id='hgbpRemindMask';document.body.appendChild(mask);}
-    const dismissBtn=(typeof count!=='number'||count===0)?`<button class="mini" onclick="holidayGbpRemindDismiss('${esc(ym)}')">${esc(hubT('hgbp.remind_dismiss','이번 달 일정 없음(그만 보기)'))}</button>`:'';
+    HGBP_REMIND_YM=ym;
     mask.innerHTML=`<div class="modal" role="alertdialog" aria-modal="true"><h3><span>${esc(hubT('hgbp.remind_title','📅 {month}월 휴진·단축 진료 입력',{month:r.month}))}</span><button class="x" onclick="hide('hgbpRemindMask')">✕</button></h3>
       <p style="margin:10px 0;line-height:1.6">${esc(holidayGbpSyncLive()?hubT('hgbp.remind_body','다음 달({month}월) 병원 휴진·단축 진료 일정을 넣어 주세요. 지금 {count}건 들어가 있습니다. 「구글에 보내기」를 켠 일정은 원장·실장·매니저가 반영 제안을 승인하면 구글 특별 영업시간에 반영됩니다.',{month:r.month,count}):hubT('hgbp.remind_body_off','다음 달({month}월) 병원 휴진·단축 진료 일정을 넣어 주세요. 지금 {count}건 들어가 있습니다. 구글 자동 반영은 아직 연결 전이라 허브에 기록만 됩니다.',{month:r.month,count}))}</p>
       ${canEditPublicHolidays()?`<p class="hint" style="margin:0 0 10px">${esc(hubT('hgbp.remind_public','다음 달 공휴일(예: 어린이날)이 빠져 있으면 「공휴일」로 넣어 주세요 — 원장·실장·매니저 몫입니다.'))}</p>`:''}
-      <div class="rowflex"><button class="mini stamp" onclick="holidayGbpRemindGo()">${esc(hubT('hgbp.remind_go','지금 입력하기'))}</button>${dismissBtn}<button class="mini" onclick="hide('hgbpRemindMask')">${esc(hubT('hgbp.remind_later','닫기(다음에 허브를 열면 다시 뜸)'))}</button></div></div>`;
+      <div class="rowflex"><button class="mini stamp" onclick="holidayGbpRemindGo()">${esc(hubT('hgbp.remind_go','지금 입력하기'))}</button>${dismissBtn}<button class="mini" onclick="hide('hgbpRemindMask')">${esc(hubT('hgbp.remind_later','닫기(다음에 허브를 열면 다시 뜸)'))}</button></div>
+      <div class="hint" id="hgbpRemindMsg" role="alert" style="color:var(--red);margin-top:8px" hidden></div></div>`;
     show('hgbpRemindMask');
   }catch(e){console.warn('hgbp remind',e);}finally{HGBP_REMIND_PENDING=false;}
 }
-function holidayGbpRemindDismiss(ym){if(/^\d{4}-\d{2}$/.test(String(ym||''))){try{localStorage.setItem('hgbp_remind_skip_'+ym,'1');}catch(e){}}hide('hgbpRemindMask');}
-function holidayGbpRemindGo(){hide('hgbpRemindMask');openHolidayGbpEditor();} /* 창 안에서 바로 입력(캘린더 아래로 가지 않음) */
+async function holidayGbpRemindDismiss(ym){
+  if(HGBP_REMIND_BUSY)return;
+  const msg=document.getElementById('hgbpRemindMsg');
+  const setErr=t=>{if(msg){msg.textContent=t;msg.hidden=!t;}if(typeof setStatus==='function')setStatus('error');};
+  if(!/^\d{4}-(0[1-9]|1[0-2])$/.test(String(ym||''))){setErr(hubT('hgbp.remind_dismiss_err','완료 처리하지 못했습니다: {msg}',{msg:'날짜 형식 오류'}));return;}
+  HGBP_REMIND_BUSY=true;
+  const btns=typeof document.querySelectorAll==='function'?Array.from(document.querySelectorAll('[data-hgbp-dismiss="1"]')):[];
+  btns.forEach(b=>{b.disabled=true;});
+  if(msg){msg.textContent='';msg.hidden=true;}
+  let error=null;
+  try{
+    const res=await sb.rpc('hgbp_remind_mark_done',{p_ym:ym});
+    error=res&&res.error||null;
+  }catch(e){error=e;}finally{
+    HGBP_REMIND_BUSY=false;
+    btns.forEach(b=>{b.disabled=false;});
+  }
+  if(error){setErr(hubT('hgbp.remind_dismiss_err','완료 처리하지 못했습니다: {msg}',{msg:String(error.message||hubT('lvs.unknown_error','알 수 없는 오류'))}));return;}
+  try{localStorage.setItem('hgbp_remind_skip_'+ym,'1');}catch(e){}
+  holidayGbpRemindCloseBanner();
+  if(document.getElementById('hgbpRemindMask'))hide('hgbpRemindMask');
+  if(typeof setStatus==='function')setStatus('saved');
+}
+function holidayGbpRemindGo(){if(document.getElementById('hgbpRemindMask'))hide('hgbpRemindMask');openHolidayGbpEditor();} /* 창 안에서 바로 입력(배너 모드에서는 팝업 DOM 없음) */
 
 /* 구글 특별 영업시간 반영 제안 — 원장 12-05 노션 1204-01 「(구글 자동 스위치) 끄는 게 좋겠다, 직원허브에서 이벤트가 등록되면 자동으로 트리거」
    · 「허브에 들어오면 그걸 제안하는 팝업이 뜨고 → 거기서 승인하면 돌게」.
@@ -15030,7 +15083,7 @@ setInterval(loadSteps,1500);
 setInterval(pollInboxMissedUrgent,30000);
 setTimeout(pollInboxMissedUrgent,4000);
 </script>
-<script src="ai-assistants.js?v=2026122801"></script>
+<script src="ai-assistants.js?v=2026122802"></script>
 <script src="staff-ai-drawer.js?v=2026122801"></script>
 <script>/* 새 버전 알림(원장 12-16): 허브를 켜 둔 채 쓰는 직원 화면이 옛 판에 머물지 않게, 5분마다·화면으로 돌아올 때 hr.html 판 표시(ETag·Last-Modified)를 비교해 바뀌면 새로고침 띠를 띄움. 입력 중 글이 날아가지 않게 자동 새로고침은 하지 않음 */
 (function(){var base=null,shown=false;function sig(){return fetch(location.pathname,{method:'HEAD',cache:'no-store'}).then(function(r){return r.ok?(r.headers.get('etag')||r.headers.get('last-modified')||''):'';}).catch(function(){return '';});}

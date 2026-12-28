@@ -73,12 +73,21 @@ function aiAssistantFormErrors(form){
   return errs;
 }
 
-// 채팅 입력 검사(설계서 3-2-4: 메시지 1~8,000자).
-function aiChatInputError(text){
+// 채팅 입력 검사(설계서 3-2-4: 메시지 1~8,000자, 사진 첨부 시 텍스트 생략 허용).
+function aiChatInputError(text,imageCount){
   const t=String(text==null?'':text).trim();
-  if(!t)return '보낼 말을 입력하세요.';
+  const imgs=Number(imageCount)||0;
+  if(!t&&imgs<=0)return '보낼 말을 입력하세요.';
   if(t.length>8000)return '한 번에 8,000자까지 보낼 수 있어요. 나눠서 보내 주세요.';
   return '';
+}
+function aiDisplayContent(content){
+  if(typeof content==='string')return content;
+  if(!Array.isArray(content))return String(content||'');
+  const text=content.filter(p=>p&&p.type==='text').map(p=>p.text||'').join(' ').trim();
+  const imgCount=content.filter(p=>p&&(p.type==='image_url'||p.type==='image')).length;
+  const badge=imgCount>0?('📎 사진 '+imgCount+'장'):'';
+  return [text,badge].filter(Boolean).join('\n');
 }
 
 // ── 원장이 고치는 안내 문구(표 ai_ui_texts) ──
@@ -730,7 +739,6 @@ async function closeAiChat(){
   renderActiveSection();
 }
 
-function aiDisplayContent(content){return typeof content==='string'?content:Array.isArray(content)?content.filter(p=>p.type==='text').map(p=>p.text||'').join(' '):String(content||'');}
 function aiCsvBlocks(text){const out=[];const re=/```csv\s*\r?\n([\s\S]*?)```/gi;let m;while((m=re.exec(String(text||'')))!==null)out.push(m[1]);return out;}
 async function aiCompressImage(file){const bitmap=await createImageBitmap(file);try{const scale=Math.min(1,1600/Math.max(bitmap.width,bitmap.height));const canvas=document.createElement('canvas');canvas.width=Math.round(bitmap.width*scale);canvas.height=Math.round(bitmap.height*scale);canvas.getContext('2d').drawImage(bitmap,0,0,canvas.width,canvas.height);return canvas.toDataURL('image/jpeg',0.82);}finally{if(bitmap&&typeof bitmap.close==='function')bitmap.close();}}
 function renderAiPhotoPreviews(root){
@@ -818,21 +826,24 @@ async function sendAiMessage(){
   const input=root&&root.querySelector('#aiInput');
   if(!input)return;
   const text=input.value;
-  const err=aiChatInputError(text);
+  const trimmed=text.trim();
+  const err=aiChatInputError(text,AI_IMAGES.length);
   const errEl=root.querySelector('#aiChatErr');
   if(err){if(errEl)errEl.textContent=err;return;}
   if(errEl)errEl.textContent='';
   const a=AI_ACTIVE_ASSISTANT;
   if(!a)return;
   const history=aiHistoryForRequest(AI_MESSAGES);
-  if(aiConversationTooLong(history,text.trim().length)){
+  if(aiConversationTooLong(history,trimmed.length)){
     // 서버 제한(20개·8,000자·40,000자)에 막힐 대화 — 일반 오류처럼 보이지 않게 새 대화 안내를 띄운다.
     if(aiConversationTooLong(history))renderActiveSection();
     else if(errEl)errEl.textContent=aiUiText('too_long');
     return;
   }
   const sent={conv:AI_CONV,req:++AI_REQ};
-  const userContent=AI_IMAGES.length?[{type:'text',text:text.trim()},...AI_IMAGES.map(url=>({type:'image_url',image_url:{url}}))]:text.trim();
+  const userContent=AI_IMAGES.length
+    ?[...(trimmed?[{type:'text',text:trimmed}]:[]),...AI_IMAGES.map(url=>({type:'image_url',image_url:{url}}))]
+    :trimmed;
   AI_IMAGES=[];
   AI_MESSAGES.push({role:'user',content:userContent});
   AI_SENDING=true;
