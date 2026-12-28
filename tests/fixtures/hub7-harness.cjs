@@ -208,7 +208,7 @@ async function renderAll(html,opts){
     vm.runInContext('let BADGE={notice:2};let MY_PAYSLIPS=[];let DEP_RANGE="month",DEP_Q="",DEP_FROM="",DEP_TO="",DEP_MORE=0;let PAY_VIEW="ledger",PAY_MONTH="",PAY_ROWS=[],PAY_COLUMNS=[],PAY_MESSAGE="",PAY_WAGE_LATEST={},PAY_SOURCE_FILE=null,PAY_SAVING=false,PAY_BUSY="",PAY_READ_ID=0;let PAY_SLIP_USER="",PAY_SLIP_HTML="";let SETTINGS={};let PAYMENT_RECEIPT_PREVIEWS=[];let EMPLOYEE_CONTRACT_PREVIEWS={};let CONTRACT_SHOW_CANCELLED=false;\n'
       +hubTLine+'\n'+hubNLine+'\n'+hubTELine+'\n'+timeSrc+'\n'+helperSrc+'\n'+setStatusSrc+'\n'
       +homeSrc+'\n'+confSrc+'\n'+aiPaySrc+'\n'+ownerSrc+'\n'+jgSrc+'\n'+contractStatusSrc+'\n'+payReqSrc+'\n'+prevEmpSrc+'\n'+docCardSrc+'\n'
-      +';this.api={renderHome,renderDeposit,depApply,depReset,depMore,renderConfid,filterConfid,submitConfidRecord,aiUsagePanelHtml,aiCostSectionHtml,aiExternalSectionHtml,aiSessionSectionHtml,aiUsageSummary,aiUsageWindow,'
+      +';this.api={renderHome,renderDeposit,depApply,depReset,depMore,renderConfid,filterConfid,submitConfidRecord,setConfidView:typeof setConfidView==="function"?setConfidView:null,aiUsagePanelHtml,aiCostSectionHtml,aiExternalSectionHtml,aiHiggsfieldCardHtml:typeof aiHiggsfieldCardHtml==="function"?aiHiggsfieldCardHtml:null,aiSessionSectionHtml,aiUsageSummary,aiUsageWindow,'
       +'ownerBoardsPanelHtml,renderOwnerBoards,openOwnerBoard,renderAicost,saveAicost,saveMarketingBudget,renderMarketingExpensePanel,marketingCategoryOptions,'
       +'payTop,renderPay,renderPayWages,saveWageInfo,setPayMonth,addPayRow,buildPayrollPreview,parsePayrollXls,renderPayLedger,savePayrollRows,uploadPayrollOriginal,downloadPayrollOriginal,movePayrollMonth,archivePayrollMonth,restorePayrollMonth,'
       +'buildPayslipHtml,payslipStatusBadge,payslipCrossCheck,renderPaySlip,issuePayslip,'
@@ -287,6 +287,14 @@ async function renderAll(html,opts){
     await r.api.submitConfidRecord();await flush();
     out['conf.submit_'+name]=jj([d.hist.map(h=>h.join('|')),r.log,r.statuses,r.rec]);
   }
+  if(o.confTimeline&&typeof (await asRole('owner')).api.setConfidView==='function'){
+    const d=makeDom();
+    const r=await asRole('owner',{$:d.$});
+    const m={innerHTML:'',isConnected:true};d.$('#main').innerHTML='';
+    r.ctx.render=()=>r.api.renderConfid(m);
+    r.api.setConfidView('timeline');await flush();
+    out['conf.timeline']=jj([m.innerHTML,d.hist.map(h=>h.join('|')),r.log]);
+  }
   /* ───────── 상태 글 ───────── */
   {
     const d=makeDom();const r=await asRole('owner',{$:d.$});
@@ -327,6 +335,14 @@ async function renderAll(html,opts){
       P({summary:sum,cost:SNAP_COST,external:{generated:'g',fx:1500,totals:{deepseek:{calls:1,ok:1,fail:0,costed_calls:1,krw:5}},days:{'2026-10-01':{deepseek:{calls:1,ok:1,fail:0,costed_calls:1,krw:5}}}},sessions:null})
     ]);
     out['aiu.sections']=jj([r.api.aiCostSectionHtml({cost:null,error:'e'}),r.api.aiExternalSectionHtml({external:null,error:''}),r.api.aiSessionSectionHtml({sessions:null,error:''}),r.api.aiSessionSectionHtml({sessions:SNAP_SESS,error:''})]);
+    if(o.higgsfield&&typeof r.api.aiHiggsfieldCardHtml==='function'){
+      out['aiu.higgsfield']=jj([
+        r.api.aiHiggsfieldCardHtml({credits:3000,cycle_total:6000,plan:'ultra',unit_krw:25,next_reset:'2026-10-20',at:'2026-10-01 10:00'},'2026-10-01T03:00:00Z'),
+        r.api.aiHiggsfieldCardHtml({credits:600,cycle_total:6000,plan:'ultra',unit_krw:25,next_reset:'2026-10-02',at:'2026-10-01 10:00'},'2026-10-01T03:00:00Z'),
+        r.api.aiHiggsfieldCardHtml({credits:1500,cycle_total:6000,plan:'ultra',unit_krw:25,next_reset:'2026-10-05',at:'2026-10-01 10:00'},'2026-10-01T03:00:00Z'),
+        r.api.aiHiggsfieldCardHtml({credits:300,cycle_total:6000,plan:'ultra',unit_krw:25,next_reset:'2026-10-20',at:'2026-10-01 10:00'},'2026-10-01T03:00:00Z')
+      ]);
+    }
     out['mkt.options']=jj([r.api.marketingCategoryOptions('google'),r.api.marketingCategoryOptions('',true),r.api.marketingCategoryOptions(null)]);
     // 원장 보기판
     out['ob.panel']=jj([r.api.ownerBoardsPanelHtml(OWNER_BOARD_ROWS,null),r.api.ownerBoardsPanelHtml([],null),r.api.ownerBoardsPanelHtml([],{code:'42P01'}),r.api.ownerBoardsPanelHtml([],{message:'오류<x>'}),r.api.ownerBoardsPanelHtml([],{}),r.api.ownerBoardsPanelHtml(null,{status:404})]);

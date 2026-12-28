@@ -268,8 +268,9 @@ tr.new td{background:var(--mint-dk)}
 .modal h3{font-size:16px;margin-bottom:12px;display:flex;align-items:center;gap:8px}
 .modal .x{margin-left:auto;background:none;border:none;color:var(--gray);font-size:20px}
 .mask.hgbp-alert{background:rgba(12,22,32,.94)} /* 휴진 안내·월말 입력 창: 닫아야 허브가 보임(원장 11-28) */
-.mask.gr-alert-mask{z-index:82;align-items:center;padding:16px}
-.gr-alert-modal{max-height:min(88vh,760px);overflow-y:auto;box-shadow:0 18px 48px rgba(0,0,0,.6);border-color:rgba(255,123,118,.48)}
+.gr-alert-mask{position:fixed;inset:0;z-index:82;display:none;align-items:flex-end;justify-content:flex-end;padding:16px 18px 42px;background:transparent;pointer-events:none}
+.gr-alert-mask.show{display:flex}
+.gr-alert-modal{pointer-events:auto;width:min(440px,calc(100vw - 32px));max-height:min(78vh,680px);overflow-y:auto;margin-bottom:0;box-shadow:0 16px 44px rgba(0,0,0,.62),0 0 0 1px rgba(255,90,82,.18);border-color:rgba(255,123,118,.58)}
 .gr-alert-modal:focus{outline:none}.gr-alert-modal:focus-visible{outline:2px solid var(--mint,#2fd9c4);outline-offset:2px}
 .gr-alert-count{font-size:12px;font-weight:700;color:var(--gray);margin-left:2px}
 .gr-alert-meta{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px}
@@ -287,7 +288,14 @@ tr.new td{background:var(--mint-dk)}
 .gr-alert-actions{display:flex;justify-content:flex-end;margin-top:12px}
 .gr-alert-ack-btn{min-height:38px;padding:8px 18px;font-size:13.5px;font-weight:800}
 .gr-alert-msg{margin-top:8px;font-size:12.5px;line-height:1.45;color:#ff9c9e;overflow-wrap:anywhere}
-@media(max-width:640px){.mask.gr-alert-mask{padding:10px;align-items:flex-end}.gr-alert-modal{width:100%;max-height:86vh;margin-bottom:0;border-radius:16px 16px 12px 12px;padding:16px}.gr-alert-ack-btn{width:100%;min-height:42px}}
+.gr-alert-badge{display:inline-flex;align-items:center;gap:5px;border-color:rgba(255,123,118,.68)!important;background:rgba(255,90,82,.18)!important;color:#ffd4d2!important;font-weight:800;white-space:nowrap}
+.gr-alert-badge[hidden]{display:none!important}
+.gr-alert-badge.is-pending{box-shadow:0 0 0 2px rgba(255,90,82,.26)}
+.gr-alert-badge.is-open{border-color:rgba(47,217,196,.55)!important;background:rgba(21,111,114,.28)!important;color:var(--ink,#e6f2ef)!important}
+.gr-alert-badge-short{display:none}
+@media screen and (max-width:899px){body.hub2 #app > header .me > #grAlertBadgeBtn:not([hidden]){display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;min-height:34px;padding:4px 9px}}
+@media(max-width:640px){.gr-alert-mask{padding:10px 10px calc(var(--hub2-dock-height,62px) + env(safe-area-inset-bottom) + 10px);align-items:flex-end;justify-content:center}.gr-alert-modal{width:100%;max-height:min(74dvh,580px);margin-bottom:0;border-radius:16px;padding:15px}.gr-alert-ack-btn{width:100%;min-height:42px}.gr-alert-badge-text{display:none}.gr-alert-badge-short{display:inline}}
+@media print{.gr-alert-mask,.gr-alert-badge{display:none!important}}
 .hgbp-notice-list{margin:8px 0 12px 20px;line-height:1.9;font-size:15px}
 .hgbp-prop{margin:8px 0;padding:8px 10px;border:1px solid var(--green,#1a8f6a);border-radius:8px;font-size:13px;line-height:1.6}.hgbp-prop .rowflex{gap:6px;align-items:center}.hgbp-prop-list{max-height:50vh;overflow:auto} /* 구글 반영 제안(원장 12-05 노션 1204-01) · 날짜가 많아도 전부 보이게(창 안에서 내림) */
 .appstamp{display:inline-block;border:2px solid #c0392b;color:#c0392b;border-radius:8px;padding:4px 8px;font-size:11px;font-weight:800;line-height:1.2;text-align:center;transform:rotate(-8deg)}
@@ -565,6 +573,7 @@ tr.ban-warn-row td:first-child{box-shadow:inset 3px 0 0 #faad14}
     <span id="saveTag">✓ 자동 저장</span>
     <span id="meName"></span><span class="rolechip" id="meRole"></span>
     <button type="button" class="hbtn hub-search-btn" id="hubSearchBtn" aria-label="통합 검색 열기 (Ctrl+K)" aria-haspopup="dialog" aria-controls="hubSearchMask" onclick="openHubSearch()"><span aria-hidden="true">🔍</span><span class="hub-search-label" data-hubk="hubsearch.btn_label">검색</span><kbd class="hub-search-kbd" id="hubSearchKbd">Ctrl+K</kbd></button>
+    <button type="button" class="hbtn gr-alert-badge" id="grAlertBadgeBtn" onclick="openGoogleReviewAlerts()" aria-haspopup="dialog" aria-controls="googleReviewAlertMask" aria-expanded="false" hidden></button>
     <a class="hbtn" href="ortho.html">🦷 교정보드</a>
     <button type="button" class="hbtn" id="treatBtn" data-hubk="tools.header_treat" onclick="openToolFromHeader('treatment_plan')" hidden>🦷 치료계획</button>
     <button class="hbtn" id="introBtn" title="첫 화면 다시 보기">🌌</button>
@@ -5216,12 +5225,15 @@ async function holidayGbpPropDecide(decision){
   if(holidayGbpMaskOpen('hgbpEditMask')){await renderHolidayGbpCard(document.getElementById('hgbpBox'));const m2=document.getElementById('hgbpMsg');if(m2)m2.textContent=text;}
 }
 
-/* ── 구글 리뷰 확인 필요 팝업(매니저·실장·원장 · 현장 확인함 전용 · 답글 게시/수정 UI 없음) ── */
+/* ── 구글 리뷰 확인 필요 팝업(매니저·실장·원장 · 비모달 팝업 + 상단 배지 + 5분 주기/탭 복귀 재조회 · 현장 확인함 전용 · 답글 게시/수정 UI 없음) ── */
 /* google-review-alert:test-start */
 const GR_ALERT_ROLES=['manager','chief','owner'];
+const GR_ALERT_POLL_MS=5*60*1000;
+const GR_ALERT_RETURN_MIN_GAP_MS=15*1000;
 const GR_ALERT_TYPE_LABELS={type1_short:'짧은 긍정',type2_kindness:'친절 언급',type3_access:'접근성·시설',type4_implant:'임플란트·치료',type5_complaint:'불만 리뷰',edited:'수정된 리뷰'};
 const GR_ALERT_LANG_LABELS={ko:'한국어',ru:'러시아어',en:'영어',zh:'중국어',vi:'베트남어',ja:'일본어',uz:'우즈베크어',mn:'몽골어',th:'태국어'};
-let GR_ALERT_QUEUE=[],GR_ALERT_OPEN=false,GR_ALERT_BUSY=false,GR_ALERT_CHECKED=false,GR_ALERT_KEY_BOUND=false,GR_ALERT_RETURN_FOCUS=null,GR_ALERT_TOTAL=0,GR_ALERT_DONE=0;
+let GR_ALERT_QUEUE=[],GR_ALERT_OPEN=false,GR_ALERT_BUSY=false,GR_ALERT_CHECKED=false,GR_ALERT_KEY_BOUND=false,GR_ALERT_LIFECYCLE_BOUND=false,GR_ALERT_FETCHING=false,GR_ALERT_LAST_FETCH_AT=0,GR_ALERT_POLL_TIMER=null,GR_ALERT_SEQ=0,GR_ALERT_RETURN_FOCUS=null,GR_ALERT_TOTAL=0,GR_ALERT_DONE=0;
+const GR_ALERT_DISMISSED_IDS=new Set();
 function canViewGoogleReviewAlerts(){
   return Boolean(typeof ME!=='undefined'&&ME&&ME.id&&ME.approved===true&&GR_ALERT_ROLES.includes(ME.role));
 }
@@ -5251,8 +5263,8 @@ function googleReviewAlertHtml(row,step,total){
   const snippetRaw=typeof r.temp_review_snippet==='string'?r.temp_review_snippet.trim():'';
   const draftRaw=typeof r.draft_reply_text==='string'?r.draft_reply_text.trim():'';
   const codeText=String(r.short_code||'').trim()||'-';
-  const counterText=total>1?` <span class="gr-alert-count">(${step}/${total})</span>`:'';
-  return `<div class="modal gr-alert-modal" id="grAlertDialog" role="alertdialog" aria-modal="true" aria-labelledby="grAlertTitle" tabindex="-1">`+
+  const counterText=` <span class="gr-alert-count" id="grAlertCount"${total>1?'':' hidden'}>${total>1?`(${step}/${total})`:''}</span>`;
+  return `<div class="modal gr-alert-modal" id="grAlertDialog" role="dialog" aria-modal="false" aria-labelledby="grAlertTitle" tabindex="-1">`+
     `<h3><span id="grAlertTitle">${esc(hubT('gr_alert.title','⚠️ 확인 필요 구글 리뷰'))}${counterText}</span><button type="button" class="x" id="grAlertClose" aria-label="${esc(hubT('gr_alert.close','닫기'))}" onclick="closeGoogleReviewAlert()">✕</button></h3>`+
     `<div class="gr-alert-meta">`+
       `<span class="gr-alert-pill ${stars.cls}">${esc(stars.text)}</span>`+
@@ -5268,6 +5280,40 @@ function googleReviewAlertHtml(row,step,total){
     `<div class="gr-alert-msg" id="grAlertMsg" role="alert" hidden></div>`+
     `<div class="gr-alert-actions"><button type="button" class="mini stamp gr-alert-ack-btn" id="grAlertAckBtn" onclick="googleReviewAlertAck()">${esc(hubT('gr_alert.ack_btn','현장 확인함'))}</button></div>`+
   `</div>`;
+}
+function syncGoogleReviewAlertBadge(){
+  if(typeof document==='undefined'||typeof document.getElementById!=='function')return;
+  const btn=document.getElementById('grAlertBadgeBtn');
+  if(!btn)return;
+  const count=canViewGoogleReviewAlerts()?GR_ALERT_QUEUE.length:0;
+  if(!count){
+    btn.hidden=true;
+    btn.innerHTML='';
+    if(btn.classList){btn.classList.remove('is-pending');btn.classList.remove('is-open');}
+    if(typeof btn.setAttribute==='function')btn.setAttribute('aria-expanded','false');
+    return;
+  }
+  btn.hidden=false;
+  const label=hubT('gr_alert.badge_label','리뷰 확인 {n}건',{n:count});
+  btn.innerHTML=`<span aria-hidden="true">⚠️</span><span class="gr-alert-badge-text">${esc(label)}</span><span class="gr-alert-badge-short" aria-hidden="true">${count}</span>`;
+  if(typeof btn.setAttribute==='function'){
+    btn.setAttribute('aria-label',hubT('gr_alert.badge_aria','확인 필요 구글 리뷰 {n}건 다시 열기',{n:count}));
+    btn.setAttribute('title',hubT('gr_alert.badge_title','확인 필요 구글 리뷰 {n}건 — 눌러서 팝업 열기',{n:count}));
+    btn.setAttribute('aria-expanded',GR_ALERT_OPEN?'true':'false');
+  }
+  if(btn.classList){
+    if(GR_ALERT_OPEN){btn.classList.add('is-open');btn.classList.remove('is-pending');}
+    else{btn.classList.add('is-pending');btn.classList.remove('is-open');}
+  }
+}
+function updateGoogleReviewAlertCountInPlace(){
+  if(!GR_ALERT_OPEN||typeof document==='undefined'||typeof document.getElementById!=='function')return;
+  const countEl=document.getElementById('grAlertCount');
+  if(!countEl)return;
+  const step=Math.min(GR_ALERT_TOTAL||GR_ALERT_QUEUE.length,GR_ALERT_DONE+1);
+  const total=Math.max(step,GR_ALERT_TOTAL||GR_ALERT_QUEUE.length);
+  countEl.hidden=!(total>1);
+  countEl.textContent=total>1?`(${step}/${total})`:'';
 }
 function grAlertOtherTopOverlayOpen(){
   const hs=document.getElementById('hubSearchMask');
@@ -5291,24 +5337,46 @@ function googleReviewAlertBindKeys(){
   document.addEventListener('keydown',grAlertKeydown,true);
   GR_ALERT_KEY_BOUND=true;
 }
-function closeGoogleReviewAlert(){
+function closeGoogleReviewAlert(opts){
+  const recordDismiss=!(opts&&opts.keepDismissed===false);
+  if(recordDismiss){
+    for(const item of GR_ALERT_QUEUE){if(item&&item.id)GR_ALERT_DISMISSED_IDS.add(item.id);}
+  }
   const mask=document.getElementById('googleReviewAlertMask');
   if(mask&&mask.classList)mask.classList.remove('show');
   const wasOpen=GR_ALERT_OPEN;
   GR_ALERT_OPEN=false;
+  syncGoogleReviewAlertBadge();
   const prev=GR_ALERT_RETURN_FOCUS;
   GR_ALERT_RETURN_FOCUS=null;
   if(wasOpen&&prev&&typeof prev.focus==='function'){
     try{prev.focus();}catch(_){}
   }
 }
+function openGoogleReviewAlerts(){
+  if(!canViewGoogleReviewAlerts()){syncGoogleReviewAlertBadge();return;}
+  if(GR_ALERT_QUEUE.length){
+    GR_ALERT_DISMISSED_IDS.clear();
+    if(GR_ALERT_OPEN){
+      const dlg=document.getElementById('grAlertDialog');
+      if(dlg&&typeof dlg.focus==='function'){try{dlg.focus();}catch(_){}}
+      syncGoogleReviewAlertBadge();
+      return;
+    }
+    GR_ALERT_TOTAL=GR_ALERT_QUEUE.length;
+    GR_ALERT_DONE=0;
+    renderGoogleReviewAlert();
+    return;
+  }
+  refreshGoogleReviewAlerts({reason:'manual',force:true});
+}
 function renderGoogleReviewAlert(){
-  if(!GR_ALERT_QUEUE.length){closeGoogleReviewAlert();return;}
+  if(!GR_ALERT_QUEUE.length){closeGoogleReviewAlert({keepDismissed:false});return;}
   googleReviewAlertBindKeys();
   let mask=document.getElementById('googleReviewAlertMask');
   if(!mask){
     mask=document.createElement('div');
-    mask.className='mask hgbp-alert gr-alert-mask';
+    mask.className='gr-alert-mask';
     mask.id='googleReviewAlertMask';
     document.body.appendChild(mask);
   }
@@ -5321,6 +5389,7 @@ function renderGoogleReviewAlert(){
   mask.innerHTML=googleReviewAlertHtml(cur,step,total);
   mask.classList.add('show');
   GR_ALERT_OPEN=true;
+  syncGoogleReviewAlertBadge();
   const dlg=document.getElementById('grAlertDialog');
   if(dlg&&typeof dlg.focus==='function'){try{dlg.focus();}catch(_){}}
 }
@@ -5356,15 +5425,124 @@ async function googleReviewAlertAck(){
     setErr(hubT('gr_alert.ack_err','확인 처리하지 못했습니다: {msg}',{msg:String(error.message||hubT('lvs.unknown_error','알 수 없는 오류'))}));
     return;
   }
+  GR_ALERT_DISMISSED_IDS.delete(cur.id);
   GR_ALERT_QUEUE.shift();
   GR_ALERT_DONE++;
   if(typeof setStatus==='function')setStatus('saved');
   if(GR_ALERT_QUEUE.length)renderGoogleReviewAlert();
-  else closeGoogleReviewAlert();
+  else closeGoogleReviewAlert({keepDismissed:false});
 }
 function googleReviewAlertBlocked(){
   if(typeof holidayGbpMaskOpen!=='function')return false;
   return holidayGbpMaskOpen('hgbpNoticeMask')||holidayGbpMaskOpen('hgbpRemindMask')||holidayGbpMaskOpen('hgbpPropMask')||holidayGbpMaskOpen('hgbpEditMask');
+}
+async function refreshGoogleReviewAlerts(opts){
+  const reason=(opts&&opts.reason)||'manual';
+  const force=Boolean(opts&&opts.force);
+  try{
+    if(!canViewGoogleReviewAlerts()){
+      stopGoogleReviewAlertSync();
+      return false;
+    }
+    if(GR_ALERT_FETCHING||GR_ALERT_BUSY)return false;
+    if(reason==='poll'&&typeof document!=='undefined'&&document.visibilityState==='hidden')return false;
+    const now=Date.now();
+    if((reason==='visibility'||reason==='focus')&&!force&&GR_ALERT_LAST_FETCH_AT>0&&(now-GR_ALERT_LAST_FETCH_AT)<GR_ALERT_RETURN_MIN_GAP_MS)return false;
+    if(googleReviewAlertBlocked())return false;
+    if(typeof sb==='undefined'||!sb||typeof sb.rpc!=='function'||!sb.auth||typeof sb.auth.getSession!=='function')return false;
+    const {data:sessionData,error:sessionError}=await sb.auth.getSession();
+    if(sessionError||!sessionData?.session?.access_token)return false;
+    GR_ALERT_FETCHING=true;
+    const seq=++GR_ALERT_SEQ;
+    const uid=ME.id;
+    let data=null,error=null;
+    try{
+      const res=await sb.rpc('google_review_pending_alerts');
+      data=res&&res.data;
+      error=res&&res.error||null;
+    }finally{
+      GR_ALERT_FETCHING=false;
+      GR_ALERT_LAST_FETCH_AT=Date.now();
+    }
+    if(seq!==GR_ALERT_SEQ||!canViewGoogleReviewAlerts()||ME.id!==uid)return false;
+    if(error||!Array.isArray(data))return false;
+    const rows=data.slice();
+    const rowIds=new Set(rows.map(r=>r&&r.id).filter(Boolean));
+    for(const oldId of [...GR_ALERT_DISMISSED_IDS]){if(!rowIds.has(oldId))GR_ALERT_DISMISSED_IDS.delete(oldId);}
+    if(!rows.length){
+      GR_ALERT_QUEUE=[];
+      GR_ALERT_TOTAL=0;
+      GR_ALERT_DONE=0;
+      if(GR_ALERT_OPEN)closeGoogleReviewAlert({keepDismissed:false});
+      else syncGoogleReviewAlertBadge();
+      return true;
+    }
+    if(GR_ALERT_OPEN&&GR_ALERT_QUEUE.length){
+      const curId=GR_ALERT_QUEUE[0].id;
+      const curUpdated=rows.find(r=>r&&r.id===curId);
+      if(curUpdated){
+        GR_ALERT_QUEUE=[curUpdated,...rows.filter(r=>r&&r.id!==curId)];
+        GR_ALERT_TOTAL=GR_ALERT_DONE+GR_ALERT_QUEUE.length;
+        updateGoogleReviewAlertCountInPlace();
+        syncGoogleReviewAlertBadge();
+      }else{
+        GR_ALERT_QUEUE=rows;
+        GR_ALERT_TOTAL=rows.length;
+        GR_ALERT_DONE=0;
+        renderGoogleReviewAlert();
+      }
+      return true;
+    }
+    const hasUndismissed=rows.some(r=>r&&r.id&&!GR_ALERT_DISMISSED_IDS.has(r.id));
+    GR_ALERT_QUEUE=rows;
+    GR_ALERT_TOTAL=rows.length;
+    GR_ALERT_DONE=0;
+    syncGoogleReviewAlertBadge();
+    if(reason==='initial'||reason==='manual'||hasUndismissed){
+      renderGoogleReviewAlert();
+    }
+    return true;
+  }catch(e){
+    console.warn('google review alert',e);
+    return false;
+  }
+}
+function grAlertOnVisibility(){
+  if(typeof document!=='undefined'&&document.visibilityState==='visible'){
+    refreshGoogleReviewAlerts({reason:'visibility'});
+  }
+}
+function grAlertOnFocus(){
+  refreshGoogleReviewAlerts({reason:'focus'});
+}
+function startGoogleReviewAlertSync(){
+  if(!canViewGoogleReviewAlerts())return;
+  if(!GR_ALERT_LIFECYCLE_BOUND){
+    if(typeof document!=='undefined'&&typeof document.addEventListener==='function'){
+      document.addEventListener('visibilitychange',grAlertOnVisibility);
+    }
+    if(typeof window!=='undefined'&&typeof window.addEventListener==='function'){
+      window.addEventListener('focus',grAlertOnFocus);
+    }
+    GR_ALERT_LIFECYCLE_BOUND=true;
+  }
+  if(!GR_ALERT_POLL_TIMER&&typeof setInterval==='function'){
+    GR_ALERT_POLL_TIMER=setInterval(()=>{refreshGoogleReviewAlerts({reason:'poll'});},GR_ALERT_POLL_MS);
+  }
+}
+function stopGoogleReviewAlertSync(){
+  GR_ALERT_SEQ++;
+  if(GR_ALERT_POLL_TIMER&&typeof clearInterval==='function'){
+    clearInterval(GR_ALERT_POLL_TIMER);
+  }
+  GR_ALERT_POLL_TIMER=null;
+  GR_ALERT_QUEUE=[];
+  GR_ALERT_TOTAL=0;
+  GR_ALERT_DONE=0;
+  GR_ALERT_CHECKED=false;
+  GR_ALERT_LAST_FETCH_AT=0;
+  GR_ALERT_DISMISSED_IDS.clear();
+  closeGoogleReviewAlert({keepDismissed:false});
 }
 async function maybeShowGoogleReviewAlerts(){
   try{
@@ -5376,14 +5554,8 @@ async function maybeShowGoogleReviewAlerts(){
     if(typeof holidayGbpWaitIntro==='function'&&!(await holidayGbpWaitIntro()))return;
     for(let i=0;i<600&&googleReviewAlertBlocked();i++)await new Promise(r=>setTimeout(r,1000));
     if(googleReviewAlertBlocked()||!canViewGoogleReviewAlerts())return;
-    const {data:s2,error:e2}=await sb.auth.getSession();
-    if(e2||!s2?.session?.access_token)return;
-    const {data,error}=await sb.rpc('google_review_pending_alerts');
-    if(error||!Array.isArray(data)||!data.length)return;
-    GR_ALERT_QUEUE=data.slice();
-    GR_ALERT_TOTAL=GR_ALERT_QUEUE.length;
-    GR_ALERT_DONE=0;
-    renderGoogleReviewAlert();
+    startGoogleReviewAlertSync();
+    await refreshGoogleReviewAlerts({reason:'initial',force:true});
   }catch(e){console.warn('google review alert',e);}
 }
 /* google-review-alert:test-end */
@@ -14792,8 +14964,7 @@ function aiExternalSectionHtml({external,error,paid,paidMonth}){
   const totals=Object.entries(external.totals||{}).sort((a,b)=>(Number(b[1].calls)||0)-(Number(a[1].calls)||0)||a[0].localeCompare(b[0])),days=Object.entries(external.days).sort((a,b)=>b[0].localeCompare(a[0])).slice(0,h7N('aiu.external_days',14));
   const cards=totals.map(([k,e])=>`<div data-ai-external-ai="${esc(k)}" style="flex:1 1 150px;min-width:140px;border:1px solid var(--line);border-radius:8px;padding:10px 12px"><div style="font-size:13px;color:var(--gray)">${esc(aiExternalLabel(k))}</div><div style="font-size:22px;font-weight:800;color:var(--mint);margin:2px 0">${aiExternalCount(e.calls)}건</div><div class="sub">${esc(h7T('aiu.ext_okfail','성공 {ok} · 실패 {fail}',{ok:aiExternalCount(e.ok),fail:aiExternalCount(e.fail)}))}</div><div style="margin-top:4px">${aiExternalMoney(e)}</div>${paid&&Number(paid[AI_EXTERNAL_PAID_KEYS[k]])>0?`<div style="margin-top:4px" data-ai-external-paid="${esc(k)}"><b>${esc(h7T('aiu.ext_paid','💳 {month} 실제 결제 ₩{won}',{month:paidMonth||'',won:Math.round(Number(paid[AI_EXTERNAL_PAID_KEYS[k]])).toLocaleString('ko-KR')}))}</b></div>`:''}${(()=>{const t=aiExternalBalanceText(external.balances&&external.balances[k],Number(external.fx)||0);return t?`<div style="margin-top:4px" data-ai-external-balance="${esc(k)}">${esc(h7T('aiu.ext_balance','🪙 잔액 {amt}',{amt:t}))}</div>`:'';})()}</div>`).join('');
   const rows=days.map(([day,ais])=>Object.entries(ais||{}).sort((a,b)=>(Number(b[1].calls)||0)-(Number(a[1].calls)||0)||a[0].localeCompare(b[0])).map(([k,e])=>`<tr data-ai-external-day="${esc(day)}" data-ai-external-row="${esc(k)}"><td style="white-space:nowrap">${esc(day)}</td><td>${esc(aiExternalLabel(k))}</td><td style="white-space:nowrap">${aiExternalCount(e.calls)}건</td><td style="white-space:nowrap">${aiExternalCount(e.ok)} / ${aiExternalCount(e.fail)}</td><td style="white-space:nowrap">${aiExternalMoney(e,day)}</td></tr>`).join('')).join('');
-  return head+`<div class="hint">${esc(h7T('aiu.ext_basis','기준 {generated} · 환율 US$1 = ₩{fx}(고정) · 누적은 전체 기간, 날짜별 표는 최근 {days}일',{generated:hubFmtDateTime(external.generated),fx:Math.round(Number(external.fx)||0).toLocaleString('ko-KR'),days:h7N('aiu.external_days',14)}))}</div>
-    ${hfCard}
+  return head+`<div class="hint">${esc(h7T('aiu.ext_basis','기준 {generated} · 환율 US$1 = ₩{fx}(고정) · 누적은 전체 기간, 날짜별 표는 최근 {days}일',{generated:hubFmtDateTime(external.generated),fx:Math.round(Number(external.fx)||0).toLocaleString('ko-KR'),days:h7N('aiu.external_days',14)}))}</div>${hfCard?'\n    '+hfCard:''}
     ${cards?`<div class="rowflex" style="gap:10px;flex-wrap:wrap;margin:10px 0">${cards}</div>`:''}
     ${rows?`<div class="tblwrap"><table><tr><th>${esc(h7T('aiu.ext_th_date','날짜'))}</th><th>${esc(h7T('aiu.ext_th_ai','AI'))}</th><th>${esc(h7T('aiu.ext_th_calls','건수'))}</th><th>${esc(h7T('aiu.ext_th_okfail','성공 / 실패'))}</th><th>${esc(h7T('aiu.ext_th_money','금액'))}</th></tr>${rows}</table></div>`:'<div class="empty">'+esc(h7T('aiu.ext_rows_empty','날짜별 기록이 없습니다.'))+'</div>'}
     <div class="hint">${esc(h7T('aiu.ext_note','금액은 {since}부터 기록합니다(그 전 날짜는 금액 기록 전). 청구액이 아니라 쓴 토큰을 정가로 환산한 값입니다.',{since:AI_EXTERNAL_COST_SINCE}))}</div></div>`;
@@ -15811,9 +15982,9 @@ async function boot(){
   $('#toSignup').addEventListener('click',e=>{e.preventDefault();showAuth('signup');});
   $('#toLogin').addEventListener('click',e=>{e.preventDefault();showAuth('login');});
   $('#introBtn').addEventListener('click',()=>{if(typeof HubIntro!=='undefined'&&ME.approved)HubIntro.open(hubIntroOptions());});
-  $('#logoutBtn').addEventListener('click',async()=>{if(typeof HubActivity!=='undefined')HubActivity.stop();try{await sb.auth.signOut();}catch(e){}location.reload();});
+  $('#logoutBtn').addEventListener('click',async()=>{if(typeof HubActivity!=='undefined')HubActivity.stop();if(typeof stopGoogleReviewAlertSync==='function')stopGoogleReviewAlertSync();try{await sb.auth.signOut();}catch(e){}location.reload();});
   if(!sb){$('#gate').style.display='';$('#lgMsg').textContent='인터넷 연결 후 새로고침하세요.';return;}
-  sb.auth.onAuthStateChange((event,s)=>{hubActivityAccessToken=s?.access_token||'';if(!s&&typeof HubActivity!=='undefined')HubActivity.stop();if(event==='PASSWORD_RECOVERY'){showRecoveryView();return;}if(s&&!recoveryInProgress&&!passwordRecoveryMode)onAuthed(s);});
+  sb.auth.onAuthStateChange((event,s)=>{hubActivityAccessToken=s?.access_token||'';if(!s){if(typeof HubActivity!=='undefined')HubActivity.stop();if(typeof stopGoogleReviewAlertSync==='function')stopGoogleReviewAlertSync();}if(event==='PASSWORD_RECOVERY'){showRecoveryView();return;}if(s&&!recoveryInProgress&&!passwordRecoveryMode)onAuthed(s);});
   const {data:{session}}=await sb.auth.getSession();
   hubActivityAccessToken=session?.access_token||'';
   if(session&&!passwordRecoveryMode)onAuthed(session);else if(!passwordRecoveryMode)$('#gate').style.display='';

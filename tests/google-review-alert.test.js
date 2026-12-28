@@ -43,6 +43,7 @@ const hubT = (_k, d, v) => v
 
 function makeEl(id) {
   const classes = new Set();
+  const attrs = {};
   return {
     id,
     className: '',
@@ -52,11 +53,14 @@ function makeEl(id) {
     hidden: false,
     disabled: false,
     _focused: false,
+    _attrs: attrs,
     classList: {
       add: c => classes.add(c),
       remove: c => classes.delete(c),
       contains: c => classes.has(c)
     },
+    setAttribute(k, v) { attrs[k] = String(v); },
+    getAttribute(k) { return Object.prototype.hasOwnProperty.call(attrs, k) ? attrs[k] : null; },
     focus() { this._focused = true; },
     appendChild() {}
   };
@@ -71,24 +75,39 @@ function makeHarness({
   ackError = null,
   hubSearchOpen = false,
   saiSlideOpen = false,
-  hgbpOpen = false
+  hgbpOpen = false,
+  visibilityState = 'visible',
+  startTime = 1700000000000
 } = {}) {
   const els = {
     googleReviewAlertMask: null,
     grAlertDialog: makeEl('grAlertDialog'),
+    grAlertCount: makeEl('grAlertCount'),
     grAlertNote: makeEl('grAlertNote'),
     grAlertMsg: makeEl('grAlertMsg'),
     grAlertAckBtn: makeEl('grAlertAckBtn'),
+    grAlertBadgeBtn: makeEl('grAlertBadgeBtn'),
     hubSearchMask: makeEl('hubSearchMask'),
     saiSlideMask: makeEl('saiSlideMask')
   };
+  els.grAlertBadgeBtn.hidden = true;
   if (hubSearchOpen) els.hubSearchMask.classList.add('show');
   if (saiSlideOpen) els.saiSlideMask.classList.add('open');
 
   const docListeners = [];
+  const winListeners = [];
+  const intervals = [];
+  let nextIntervalId = 1;
+  let nowMs = startTime;
+  const FakeDate = class extends Date {
+    constructor(...args) { super(...(args.length ? args : [nowMs])); }
+    static now() { return nowMs; }
+  };
+
   const prevBtn = makeEl('prevBtn');
   const doc = {
     activeElement: prevBtn,
+    visibilityState,
     body: {
       appendChild(el) { els[el.id] = el; }
     },
@@ -96,8 +115,12 @@ function makeHarness({
     getElementById: id => els[id] || null,
     addEventListener: (t, fn, cap) => { docListeners.push({ t, fn, cap: !!cap }); }
   };
+  const win = {
+    addEventListener: (t, fn, cap) => { winListeners.push({ t, fn, cap: !!cap }); }
+  };
 
-  const calls = { rpc: [], sessions: 0, status: [] };
+  const state = { alertsData: alertsData.slice(), alertsError, ackError };
+  const calls = { rpc: [], sessions: 0, status: [], clearedIntervals: [] };
   const sb = {
     auth: {
       async getSession() {
@@ -109,10 +132,10 @@ function makeHarness({
     async rpc(name, params) {
       calls.rpc.push({ name, params });
       if (name === 'google_review_pending_alerts') {
-        return { data: alertsError ? null : alertsData, error: alertsError };
+        return { data: state.alertsError ? null : state.alertsData.slice(), error: state.alertsError };
       }
       if (name === 'google_review_manager_ack') {
-        return { data: ackError ? null : { ok: true }, error: ackError };
+        return { data: state.ackError ? null : { ok: true }, error: state.ackError };
       }
       throw new Error(`unexpected rpc: ${name}`);
     }
@@ -123,16 +146,39 @@ function makeHarness({
     sb,
     esc,
     hubT,
+    Date: FakeDate,
     document: doc,
+    window: win,
     console,
     setTimeout,
+    setInterval: (fn, ms) => {
+      const id = nextIntervalId++;
+      intervals.push({ id, fn, ms, cleared: false });
+      return id;
+    },
+    clearInterval: id => {
+      calls.clearedIntervals.push(id);
+      const it = intervals.find(x => x.id === id);
+      if (it) it.cleared = true;
+    },
     setStatus: s => calls.status.push(s),
     holidayGbpMaskOpen: () => hgbpOpen,
     holidayGbpWaitIntro: async () => true
   };
   vm.createContext(ctx);
   vm.runInContext(block, ctx);
-  return { ctx, els, calls, docListeners, prevBtn };
+  return {
+    ctx,
+    els,
+    calls,
+    docListeners,
+    winListeners,
+    intervals,
+    doc,
+    state,
+    prevBtn,
+    advanceTime: ms => { nowMs += ms; }
+  };
 }
 
 const SAMPLE_1 = {
@@ -316,4 +362,128 @@ test('Escape 계층: hubSearch/saiSlideMask 열림 시 양보, 단독 노출 시
   assert.equal(immStopped, true);
   assert.equal(h3.els.googleReviewAlertMask.classList.contains('show'), false);
   assert.equal(h3.calls.rpc.filter(c => c.name === 'google_review_manager_ack').length, 0, 'Escape는 ack 미호출');
+  assert.equal(h3.els.grAlertBadgeBtn.hidden, false, 'Escape 닫기 후에도 상단 배지 유지');
+});
+
+test('비모달 팝업 + 상단 배지: 닫은 뒤에도 배지 유지 -> 배지 클릭 재열기 -> 전체 확인 후 배지 숨김', async () => {
+  // CSS 및 마크업 검증: 비모달 래퍼(pointer-events:none)·모달(pointer-events:auto)·모바일 배지 규칙
+  assert.match(hr, /\.gr-alert-mask\{[^}]*pointer-events:none/);
+  assert.match(hr, /\.gr-alert-modal\{[^}]*pointer-events:auto/);
+  assert.match(hr, /body\.hub2 #app > header \.me > #grAlertBadgeBtn:not\(\[hidden\]\)/);
+  assert.match(hr, /id="grAlertBadgeBtn"/);
+
+  const h = makeHarness({ alertsData: [SAMPLE_1, SAMPLE_2] });
+  await h.ctx.maybeShowGoogleReviewAlerts();
+
+  assert.equal(h.els.googleReviewAlertMask.className, 'gr-alert-mask', '차단형 hgbp-alert 배경 제거');
+  assert.match(h.els.googleReviewAlertMask.innerHTML, /aria-modal="false"/);
+  assert.equal(h.els.grAlertBadgeBtn.hidden, false);
+  assert.equal(h.els.grAlertBadgeBtn.classList.contains('is-open'), true);
+  assert.match(h.els.grAlertBadgeBtn.innerHTML, /리뷰 확인 2건/);
+
+  // 팝업 닫기 -> 배지는 닫힘 상태(.is-pending)로 유지
+  h.ctx.closeGoogleReviewAlert();
+  assert.equal(h.els.googleReviewAlertMask.classList.contains('show'), false);
+  assert.equal(h.els.grAlertBadgeBtn.hidden, false);
+  assert.equal(h.els.grAlertBadgeBtn.classList.contains('is-pending'), true);
+  assert.equal(h.els.grAlertBadgeBtn.getAttribute('aria-expanded'), 'false');
+
+  // 배지 클릭 -> 팝업 다시 열림
+  h.ctx.openGoogleReviewAlerts();
+  assert.equal(h.els.googleReviewAlertMask.classList.contains('show'), true);
+  assert.equal(h.els.grAlertBadgeBtn.classList.contains('is-open'), true);
+  assert.equal(h.els.grAlertBadgeBtn.getAttribute('aria-expanded'), 'true');
+
+  // 2건 모두 확인 -> 배지 숨김
+  await h.ctx.googleReviewAlertAck();
+  assert.equal(h.els.grAlertBadgeBtn.hidden, false);
+  assert.match(h.els.grAlertBadgeBtn.innerHTML, /리뷰 확인 1건/);
+  await h.ctx.googleReviewAlertAck();
+  assert.equal(h.els.googleReviewAlertMask.classList.contains('show'), false);
+  assert.equal(h.els.grAlertBadgeBtn.hidden, true);
+});
+
+test('실시간 재조회: 5분 주기 폴링·숨김 탭 스킵·탭 복귀 스로틀·닫힌 건 재팝업 방지·신규 건 자동 열림·메모 보존·타인 확인 동기화·종료 정리', async () => {
+  const SAMPLE_3 = {
+    ...SAMPLE_1,
+    id: '00000000-0000-4000-8000-000000000003',
+    short_code: 'R1229C'
+  };
+
+  const flush = async () => {
+    for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r));
+  };
+
+  // 1) 초기 0건이어도 5분 폴링 + visibilitychange/focus 리스너 등록
+  const h = makeHarness({ alertsData: [] });
+  await h.ctx.maybeShowGoogleReviewAlerts();
+  assert.equal(h.calls.rpc.length, 1);
+  assert.equal(h.intervals.length, 1);
+  assert.equal(h.intervals[0].ms, 300000, '5분 주기 폴링');
+  const visListener = h.docListeners.find(l => l.t === 'visibilitychange');
+  const focusListener = h.winListeners.find(l => l.t === 'focus');
+  assert.ok(visListener && focusListener, 'visibilitychange + focus 바인딩');
+
+  // 2) 숨김 탭에서는 5분 폴링 스킵
+  h.doc.visibilityState = 'hidden';
+  h.intervals[0].fn();
+  await flush();
+  assert.equal(h.calls.rpc.length, 1, '숨김 탭 폴링 호출 0건');
+
+  // 3) 탭 복귀 15초 미만 스로틀 -> 스킵
+  h.doc.visibilityState = 'visible';
+  h.advanceTime(5000);
+  visListener.fn();
+  await flush();
+  assert.equal(h.calls.rpc.length, 1, '15초 미만 탭 복귀 스로틀');
+
+  // 4) 15초 이상 지난 뒤 탭 복귀 -> 새 리뷰 도착 시 자동 팝업 + 배지 표시
+  h.state.alertsData = [SAMPLE_1];
+  h.advanceTime(20000);
+  visListener.fn();
+  await flush();
+  assert.equal(h.calls.rpc.length, 2);
+  assert.equal(h.els.googleReviewAlertMask.classList.contains('show'), true);
+  assert.equal(h.els.grAlertBadgeBtn.hidden, false);
+
+  // 5) 팝업 열려 있고 메모 작성 중 5분 폴링으로 2번 건 추가 -> 메모 보존 & 카운트만 갱신
+  h.els.grAlertNote.value = '작성 중 메모';
+  h.state.alertsData = [SAMPLE_1, SAMPLE_2];
+  h.intervals[0].fn();
+  await flush();
+  assert.equal(h.calls.rpc.length, 3);
+  assert.equal(h.els.grAlertNote.value, '작성 중 메모', '폴링 중 작성 메모 보존');
+  assert.equal(h.els.grAlertCount.textContent, '(1/2)');
+  assert.match(h.els.grAlertBadgeBtn.innerHTML, /리뷰 확인 2건/);
+
+  // 6) 닫은 뒤 같은 건으로 focus 복귀 -> 팝업 재오픈 안 함, 배지만 유지
+  h.ctx.closeGoogleReviewAlert();
+  assert.equal(h.els.googleReviewAlertMask.classList.contains('show'), false);
+  h.advanceTime(20000);
+  focusListener.fn();
+  await flush();
+  assert.equal(h.calls.rpc.length, 4);
+  assert.equal(h.els.googleReviewAlertMask.classList.contains('show'), false, '닫은 건 재팝업 금지');
+  assert.equal(h.els.grAlertBadgeBtn.hidden, false);
+
+  // 7) 새 리뷰(SAMPLE_3) 추가되어 폴링 -> 신규 건 있으므로 자동 오픈
+  h.state.alertsData = [SAMPLE_1, SAMPLE_2, SAMPLE_3];
+  h.intervals[0].fn();
+  await flush();
+  assert.equal(h.calls.rpc.length, 5);
+  assert.equal(h.els.googleReviewAlertMask.classList.contains('show'), true, '신규 리뷰 도착 시 자동 팝업');
+  assert.match(h.els.grAlertBadgeBtn.innerHTML, /리뷰 확인 3건/);
+
+  // 8) 타 관리자가 전부 확인 처리 -> 서버 0건 반환 시 팝업 자동 닫기 + 배지 숨김
+  h.state.alertsData = [];
+  h.intervals[0].fn();
+  await flush();
+  assert.equal(h.calls.rpc.length, 6);
+  assert.equal(h.els.googleReviewAlertMask.classList.contains('show'), false);
+  assert.equal(h.els.grAlertBadgeBtn.hidden, true);
+
+  // 9) 로그아웃 정리(stopGoogleReviewAlertSync) -> 타이머 해제
+  h.ctx.stopGoogleReviewAlertSync();
+  assert.equal(h.intervals[0].cleared, true);
+  assert.deepEqual(h.calls.clearedIntervals, [h.intervals[0].id]);
 });

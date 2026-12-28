@@ -9,10 +9,10 @@ const js=read('hub-texts.js'),hrRaw=read('hr.html'),hr=hrRaw.replace(/\r\n/g,'\n
 const {renderAll}=require('./fixtures/hub7-harness.cjs');
 // P7 6? ?? ??? ?? ?? ?? ?? ?? ? ???? ???. ?? ??? ? ???? ???.
 // AI비용 원문 비표시와 플랫폼 표시 이름 변경만 새 화면 정답으로 덮음.
-const golden=Object.assign(JSON.parse(read('tests/fixtures/hub7-golden-f95b951.json')),JSON.parse(read('tests/fixtures/billing-monthly-golden.json')),JSON.parse(read('tests/fixtures/ai-cost-display-golden.json')),JSON.parse(read('tests/fixtures/deposit-search-golden.json')));
+const golden=Object.assign(JSON.parse(read('tests/fixtures/hub7-golden-f95b951.json')),JSON.parse(read('tests/fixtures/billing-monthly-golden.json')),JSON.parse(read('tests/fixtures/ai-cost-display-golden.json')),JSON.parse(read('tests/fixtures/deposit-search-golden.json')),JSON.parse(read('tests/fixtures/confid-cash-golden.json')));
 const clone=x=>JSON.parse(JSON.stringify(x));
 const CH7=/^(home|dep|cf|aic|mkt|aiu|ob|pay|slip|acct|jg|save|payreq|empdoc)\./;
-const COUNT=329+2-1+2+4-1+1+6+1+1+5+19; // 기존 글 + 출시 보정 글 5 + 입금 검색·날짜 조회 글 19(11-22).
+const COUNT=329+2-1+2+4-1+1+6+1+1+5+19+8; // 기존 글 + 출시 보정 글 5 + 입금 검색·날짜 조회 글 19(11-22) + 힉스필드 크레딧 카드 글 8(12-22).
 /* 2026-10-02 원장 보기판에 넷째 판(📥 인박스 경고)을 더함 — 옛 화면(f95b951)과의 차이는 기본 글 카드 한 장뿐이어야 한다.
    옛 화면 대조는 그 카드(그대로·JSON 한 번·두 번 감싼 꼴)만 빼고 글자 하나까지 같은지 본다. 카드가 실제로 붙는지는 아래 따로 시험. */
 const INBOX_CARD='<button type="button" class="card owner-board-card" data-owner-board="inbox" onclick="openOwnerBoard(\'inbox\')"><strong>📥 인박스 경고</strong><span>AI가 남긴 최근 경고·대기</span><small>아직 PC에서 올라오지 않음</small></button>';
@@ -241,7 +241,7 @@ test('시험이 실제로 잡는지: 화면 글을 한 글자만 바꾸면 대�
 /* ───────────── 3. 표에 값이 있으면 그 글 ───────────── */
 test('표에 값이 있으면 그 글: 고쳐 쓰는 글 349개가 모두 화면에서 나오고, {자리표시자}가 채워진다',async()=>{
   const defs=ch7Defs().filter(d=>!/^ob\.looker_/.test(d.key)); // 루커 주소는 https가 아니면 단추를 숨기므로 아래 루커 시험에서 따로 봄
-  const out=await run(dynRows(defs),{},{dentwebVisits:true});
+  const out=await run(dynRows(defs),{},{dentwebVisits:true,confTimeline:true,higgsfield:true});
   const all=allOut(out);
   const missing=defs.filter(d=>!all.includes('«'+d.key+'»')).map(d=>d.key);
   assert.deepEqual(clone(missing),[],'값을 넣었는데 화면에 안 나오는 키');
