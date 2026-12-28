@@ -821,7 +821,18 @@ begin
   for v_elem in select value from jsonb_array_elements(v_items) loop
     if jsonb_typeof(v_elem) <> 'object' then continue; end if;
     v_ip := public._vw_norm_ip(v_elem->>'ip');
-    if v_ip <> ''
+    v_patch := null;
+    if lower(btrim(coalesce(v_elem->>'key', ''))) like 'vid:%'
+       and coalesce(v_elem->>'status', '') = 'banned'
+       and (p_updates ? lower(btrim(v_elem->>'key')))
+       and jsonb_typeof(p_updates->lower(btrim(v_elem->>'key'))) = 'object'
+       and exists (
+         select 1 from public.visitor_ip_labels l
+         where l.label = 'banned'
+           and lower(btrim(l.key)) = lower(btrim(v_elem->>'key'))
+       ) then
+      v_patch := p_updates->lower(btrim(v_elem->>'key'));
+    elsif v_ip <> ''
        and lower(btrim(coalesce(v_elem->>'key', ''))) !~ '^(vid|fp2|fp3):'
        and coalesce(v_elem->>'status', '') = 'banned'
        and (p_updates ? v_ip)
@@ -832,6 +843,8 @@ begin
            and public._vw_norm_ip(substring(btrim(l.key) from 4)) = v_ip
        ) then
       v_patch := p_updates->v_ip;
+    end if;
+    if v_patch is not null then
       v_elem := v_elem || jsonb_build_object(
         'false_ban_alert', case when jsonb_typeof(v_patch->'false_ban_alert') = 'boolean' then (v_patch->'false_ban_alert')::boolean else false end,
         'false_ban_patient_prob', v_patch->'false_ban_patient_prob',

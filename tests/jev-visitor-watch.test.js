@@ -4938,3 +4938,68 @@ test('Sol R3 회귀(B10~B12): 자동차단 엄격 불리언 파싱·Clarity 프�
   assert.equal(b12Rel.step3.device, '모바일');
   assert.match(b12Rel.step3.isp, /모바일/);
 });
+
+test('Sol R4 회귀(B14·B17): 홈페이지 대표 URL이 있는 과거 리포트에서도 랜딩 프로젝트 격리 및 vid: 오차단 경고 필터 포함', () => {
+  // B14: 과거 대표 녹화가 homepage(ztdrdbe1m8)여도 matched_keys.clarity_ids=['ztdr9m0tp8:dup_cid_99']면 랜딩 1회·25초만 유지하고 홈페이지 URL 제거
+  const ctxB14 = makeSandbox({ window: {} });
+  const relB14 = ctxB14.jevWatchBuildReentryRelation({
+    item: {
+      ip: '106.101.44.250',
+      last_seen: '2026-12-29T04:00:00Z',
+      clarity_id: 'dup_cid_99',
+      clarity_player_url: 'https://clarity.microsoft.com/player/ztdr9m0tp8/dup_cid_99/sess_lp_cur',
+      banned_device_reentry: true,
+      reentry_after_ban: true,
+      matched_banned_ips: ['106.101.43.250'],
+      shared_clues: { vids: [], fp2s: [], fp3s: [], clarity_ids: ['ztdr9m0tp8:dup_cid_99'] },
+      matched_banned_details: [{
+        ip: '106.101.43.250',
+        source: 'auto_ban',
+        banned_at: '2026-12-28T00:00:00Z',
+        after_ban: true,
+        matched_by: ['clarity_id'],
+        matched_keys: { vids: [], fp2s: [], fp3s: [], clarity_ids: ['ztdr9m0tp8:dup_cid_99'] },
+        prior_clarity_id: 'dup_cid_99',
+        prior_clarity_player_url: 'https://clarity.microsoft.com/player/ztdrdbe1m8/dup_cid_99/sess_hp_old',
+        prior_visits_30d: 1,
+        prior_dwell_sec: 25,
+      }],
+    },
+    labelMap: new Map(),
+    settings: {},
+    mkFeed: {},
+    priorEventsCache: {
+      '106.101.43.250|2026-12-28T00:00:00Z': {
+        status: 'ready',
+        rows: [
+          { ip: '106.101.43.250', session_id: 'hp_s1', created_at: '2026-12-27T01:00:00Z', ad: 'homepage', event_type: 'page_view', stay_sec: 10, detail: { site: 'homepage', clarity_id: 'dup_cid_99', path: '/' } },
+          { ip: '106.101.43.250', session_id: 'lp_s1', created_at: '2026-12-27T03:00:00Z', ad: 'landing', event_type: 'page_view', stay_sec: 25, detail: { site: 'landing', clarity_id: 'dup_cid_99', path: '/implant' } },
+        ],
+      },
+    },
+  });
+  assert.equal(relB14.priors[0].prior_visits_30d, 1);
+  assert.equal(relB14.priors[0].prior_dwell_sec, 25);
+  assert.equal(relB14.priors[0].prior_clarity_player_url, '');
+
+  // B17: BAN 기록부 warn 필터·배지가 vid: 항목도 포함(단, fp2:/fp3:/fp:는 계속 제외)
+  const ctxB17 = makeSandbox({ window: {}, TRAFFIC_BAN_FILTER: 'warn', TRAFFIC_LABELS_LOCKED: false });
+  const warnHtml = ctxB17.banArchivePanelHtml({
+    isOwner: true,
+    labelMap: new Map([
+      ['vid:v_mob_warn', { label: 'banned', memo: '모바일' }],
+      ['fp2:fp2_abcdef12', { label: 'banned', memo: '지문' }],
+    ]),
+    settings: {
+      'visitor_watch.ban_archive': JSON.stringify({
+        items: [
+          { key: 'vid:v_mob_warn', vid: 'v_mob_warn', ip: '', status: 'banned', false_ban_alert: true, false_ban_patient_prob: 0.88, device_type: 'mobile', isp_type: 'kr_mobile_carrier' },
+          { key: 'fp2:fp2_abcdef12', fp2: 'fp2_abcdef12', ip: '', status: 'banned', false_ban_alert: true, false_ban_patient_prob: 0.90 },
+        ],
+      }),
+    },
+  });
+  assert.match(warnHtml, /v_mob_warn/);
+  assert.match(warnHtml, /동네환자 가능 88%/);
+  assert.doesNotMatch(warnHtml, /fp2_abcdef12/);
+});

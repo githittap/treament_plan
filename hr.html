@@ -11772,7 +11772,7 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
       ...(Array.isArray(detMk.fp3s)?detMk.fp3s:[])
     ].map(x=>String(x||'').trim()).filter(x=>/^[A-Za-z0-9_-]{4,64}$/.test(x)))):[];
     const detProj=jevWatchClarityProjKey(det)||jevWatchClarityProjKey(archIpHit)||'';
-    const priorCidProj=detProj||itemCidProj;
+    const priorCidProj=(!itemCidProj||!detProj||detProj===itemCidProj)?(detProj||itemCidProj):itemCidProj;
     const priorCids=new Set([
       ...seenClarityProjIds,
       ...(Array.isArray(detMk.clarity_ids)?detMk.clarity_ids:[]).map(x=>jevWatchCidScopeKey(priorCidProj,x))
@@ -11823,7 +11823,10 @@ function jevWatchBuildReentryRelation({item,labelMap,settings,mkFeed,priorEvents
       &&((!pClarityProj&&!itemCidProj)||pClarityProj===itemCidProj)
     );
     if(pClaritySame)seenClarityIds.add(pClarity);
-    const pClarityUrl=String(det.prior_clarity_player_url||(archIpHit&&archIpHit.clarity_player_url)||'').trim();
+    const rawPClarityUrl=String(det.prior_clarity_player_url||(archIpHit&&archIpHit.clarity_player_url)||'').trim();
+    const rawPClarityUrlProj=rawPClarityUrl?jevWatchClarityProjKey({clarity_player_url:rawPClarityUrl}):'';
+    const pClarityUrlProjMismatch=Boolean(rawPClarityUrlProj&&((pClarityProj&&rawPClarityUrlProj!==pClarityProj)||(!pClarityProj&&itemCidProj&&rawPClarityUrlProj!==itemCidProj)));
+    const pClarityUrl=(hasReadyCache&&pClarityUrlProjMismatch)?'':rawPClarityUrl;
 
     const firstVisit=priorVisits.length?priorVisits[0]:null;
     const lastVisit=priorVisits.length?priorVisits[priorVisits.length-1]:null;
@@ -15071,8 +15074,9 @@ function banArchivePanelHtml({settings,isOwner,labelMap}={}){
     })
     :banFilter==='warn'
     ?arch.items.filter(it=>{
-      if(!it||/^(vid|fp2|fp3|fp):/i.test(String(it.key||'')))return false;
-      const liveLbl=findIpLbl(trafficNormalizeIp(it.ip));
+      if(!it||/^(fp2|fp3|fp):/i.test(String(it.key||'')))return false;
+      const kLow=String(it.key||'').toLowerCase();
+      const liveLbl=labelMap?(kLow.startsWith('vid:')?(labelMap.get(kLow)||labelMap.get(it.key)):findIpLbl(trafficNormalizeIp(it.ip))):null;
       return Boolean(liveLbl&&liveLbl.label==='banned')&&banIsFalseBanAlert(it);
     })
     :arch.items;
@@ -15100,7 +15104,7 @@ function banArchivePanelHtml({settings,isOwner,labelMap}={}){
     const isStillBanned=liveLbl&&liveLbl.label==='banned';
     const isLegacyFpEntry=keyLow.startsWith('fp:');
     const isStrongBanned=!isDerivedEntry&&!isLegacyFpEntry&&it.strong_ban===true;
-    const isWarn=!isDerivedEntry&&!isLegacyFpEntry&&banIsFalseBanAlert(it)&&Boolean(isStillBanned);
+    const isWarn=!isFp2Entry&&!isFp3Entry&&!isLegacyFpEntry&&banIsFalseBanAlert(it)&&Boolean(isStillBanned);
     const warnBadge=isWarn?`<div><span class="b wait" style="font-size:10px">⚠️ 동네환자 가능${it.false_ban_patient_prob!=null?` ${Math.round(Number(it.false_ban_patient_prob)*100)}%`:''}</span></div>`:'';
     let rowActs='';
     if(labelsLocked){
