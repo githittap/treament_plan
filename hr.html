@@ -69,6 +69,46 @@ header .ttl small{color:var(--mint);font-weight:700;font-size:12px}
 .hbtn{background:var(--card);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:6px 11px;font-size:12.5px;font-weight:700}
 .hbtn:hover{border-color:var(--mint)}
 .hbtn.pri{background:var(--mint);color:#062421;border-color:var(--mint)}
+/* 상단 통합 검색창 + Ctrl+K 커맨드 팔레트 */
+.hub-search-btn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;flex-shrink:0}
+.hub-search-kbd{font-family:inherit;font-size:10.5px;font-weight:700;padding:1px 5px;border-radius:5px;border:1px solid var(--line);background:var(--panel);color:var(--gray);line-height:1.3}
+.hub-search-mask{position:fixed;inset:0;z-index:90;display:none;align-items:flex-start;justify-content:center;padding:10vh 14px 20px;background:rgba(4,9,8,.68);backdrop-filter:blur(2px)}
+.hub-search-mask.show{display:flex}
+.hub-search-dialog{width:min(620px,94vw);max-height:min(76dvh,640px);display:flex;flex-direction:column;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 20px 56px rgba(0,0,0,.55);overflow:hidden}
+.hub-search-top{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);background:var(--card)}
+.hub-search-icon{font-size:16px;flex-shrink:0;opacity:.9}
+.hub-search-input{flex:1;min-width:0;border:0;background:transparent;color:var(--ink);font-size:15px;padding:6px 2px;outline:none}
+.hub-search-input::placeholder{color:var(--gray)}
+.hub-search-input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none;display:none}
+.hub-search-clear,.hub-search-close{flex-shrink:0;min-width:34px;min-height:34px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink);font-size:13px;font-weight:700;padding:4px 9px}
+.hub-search-clear:hover,.hub-search-close:hover,.hub-search-clear:focus-visible,.hub-search-close:focus-visible{border-color:var(--mint);outline:none}
+.hub-search-clear[hidden]{display:none}
+.hub-search-status{padding:6px 14px 0;font-size:12px;color:var(--gray)}
+.hub-search-status:empty{display:none}
+.hub-search-list{flex:1;min-height:0;overflow-y:auto;padding:8px;display:flex;flex-direction:column;gap:2px}
+.hub-search-group{padding:8px 10px 4px;font-size:11.5px;font-weight:700;color:var(--mint);letter-spacing:.01em}
+.hub-search-item{width:100%;display:flex;align-items:center;gap:10px;padding:9px 10px;min-height:44px;border:1px solid transparent;border-radius:10px;background:transparent;color:var(--ink);text-align:left}
+.hub-search-item:hover,.hub-search-item.active{background:var(--mint-dk);border-color:var(--mint)}
+.hub-search-item:focus-visible{outline:2px solid var(--mint);outline-offset:-2px}
+.hub-search-item-ico{font-size:17px;width:24px;text-align:center;flex-shrink:0}
+.hub-search-item-main{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.hub-search-item-title{font-size:14px;font-weight:700;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hub-search-item-sub{font-size:12px;color:var(--gray);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hub-search-item-tag{flex-shrink:0;font-size:11px;font-weight:700;color:var(--gray);background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:2px 8px;white-space:nowrap}
+.hub-search-empty{padding:26px 14px;text-align:center;color:var(--gray);font-size:13.5px}
+.hub-search-foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-top:1px solid var(--line);background:var(--panel);color:var(--gray);font-size:11.5px}
+@media screen and (max-width:899px){
+  body.hub2 #app > header .me > #hubSearchBtn:not([hidden]){display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;min-width:34px;min-height:34px;padding:4px 8px}
+}
+@media screen and (max-width:640px){
+  .hub-search-btn{min-width:34px;min-height:34px;padding:4px 8px;gap:0;white-space:nowrap}
+  .hub-search-label,.hub-search-kbd,.hub-search-foot{display:none}
+  .hub-search-mask{padding:max(10px,env(safe-area-inset-top)) 8px max(12px,env(safe-area-inset-bottom))}
+  .hub-search-dialog{width:calc(100vw - 16px);max-height:calc(100dvh - 28px);border-radius:14px}
+  .hub-search-input{font-size:16px}
+  .hub-search-item{min-height:48px;padding:10px}
+}
+@media print{.hub-search-mask,.hub-search-btn{display:none!important}}
 
 /* 컨텐츠 */
 main{padding:16px 16px 70px;max-width:1080px;margin:0 auto}
@@ -503,6 +543,7 @@ tr.ban-warn-row td:first-child{box-shadow:inset 3px 0 0 #faad14}
   <span class="me">
     <span id="saveTag">✓ 자동 저장</span>
     <span id="meName"></span><span class="rolechip" id="meRole"></span>
+    <button type="button" class="hbtn hub-search-btn" id="hubSearchBtn" aria-label="통합 검색 열기 (Ctrl+K)" aria-haspopup="dialog" aria-controls="hubSearchMask" onclick="openHubSearch()"><span aria-hidden="true">🔍</span><span class="hub-search-label">검색</span><kbd class="hub-search-kbd" id="hubSearchKbd">Ctrl+K</kbd></button>
     <a class="hbtn" href="ortho.html">🦷 교정보드</a>
     <button type="button" class="hbtn" id="treatBtn" data-hubk="tools.header_treat" onclick="openToolFromHeader('treatment_plan')" hidden>🦷 치료계획</button>
     <button class="hbtn" id="introBtn" title="첫 화면 다시 보기">🌌</button>
@@ -515,6 +556,24 @@ tr.ban-warn-row td:first-child{box-shadow:inset 3px 0 0 #faad14}
 <div id="inboxGlobalMissedBanner" aria-live="assertive"></div>
 <div id="hgbpRemindBanner" role="region" aria-label="월말 휴진·단축 진료 입력 안내"></div>
 <main id="main"></main>
+</div>
+
+<!-- 상단 통합 검색 (Ctrl+K) -->
+<div class="hub-search-mask" id="hubSearchMask" role="dialog" aria-modal="true" aria-label="직원 허브 통합 검색" onclick="if(event.target===this)closeHubSearch(true)">
+  <div class="hub-search-dialog">
+    <div class="hub-search-top">
+      <span class="hub-search-icon" aria-hidden="true">🔍</span>
+      <input type="search" id="hubSearchInput" class="hub-search-input" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="hubSearchList" aria-activedescendant="" placeholder="메뉴·도구·업무자료·매뉴얼 검색" autocomplete="off" spellcheck="false" enterkeyhint="go">
+      <button type="button" class="hub-search-clear" id="hubSearchClear" aria-label="검색어 지우기" hidden>지우기</button>
+      <button type="button" class="hub-search-close" id="hubSearchClose" aria-label="검색창 닫기" onclick="closeHubSearch(true)">✕</button>
+    </div>
+    <div class="hub-search-status" id="hubSearchStatus" role="status" aria-live="polite"></div>
+    <div class="hub-search-list" id="hubSearchList" role="listbox" aria-label="검색 결과"></div>
+    <div class="hub-search-foot" aria-hidden="true">
+      <span>↑↓ 이동 · Enter 열기 · Esc 닫기</span>
+      <span>메뉴 · 도구 · 업무자료 · 매뉴얼</span>
+    </div>
+  </div>
 </div>
 
 <!-- 연차 신청 -->
@@ -3794,6 +3853,412 @@ function renderMdeckTool(m){
   if(MDECK.decks===null&&!MDECK.loading)mdeckLoad();
 }
 /* hub-tools:test-end */
+/* hub-search:test-start */
+/* 상단 통합 검색창 + Ctrl+K 점프(2026-12-29): 메뉴/탭·도구(manual_deck 포함)·업무자료·업무매뉴얼 덱 제목 통합 검색.
+   권한 없는 항목 노출 0건 + 점프 실행 시 재검증(fail-closed). staff-ai-drawer.js Escape 무충돌(capture phase). */
+const HUB_SEARCH_UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const HUB_SEARCH_KIND_ORDER=['tab','tool','workdoc','manual_deck'];
+const HUB_SEARCH={open:false,query:'',active:0,results:[],decks:null,decksLoading:false,decksFetched:false,decksError:'',loadedUserId:'',loadSeq:0,returnFocusEl:null,bound:false};
+function hubSearchNorm(v){return String(v??'').trim().toLocaleLowerCase();}
+function hubSearchSafeUrl(raw){
+  const s=String(raw??'').trim();
+  if(!s)return '';
+  return /^https?:\/\/[^\s\/?#<>"'\\`@:]+(?::\d{1,5})?(?:[\/?#][^\s<>"'\\`]*)?$/i.test(s)?s:'';
+}
+function hubSearchProfile(){
+  const base=(typeof ME!=='undefined'&&ME)?ME:{};
+  const found=(typeof PROFILES!=='undefined'&&Array.isArray(PROFILES))?PROFILES.find(p=>p&&p.user_id===base.id):null;
+  return Object.assign({},base,found||{});
+}
+function hubSearchItemKey(item){
+  if(!item)return '';
+  if(item.kind==='tab')return 'tab:'+item.key;
+  if(item.kind==='tool')return 'tool:'+item.code;
+  if(item.kind==='manual_deck')return 'mdeck:'+item.id;
+  return 'workdoc:'+String(item.title||'')+'|'+String(item.url||item.rawUrl||'');
+}
+function hubSearchBuildItems(opts){
+  const o=opts||{};
+  const me=o.me!==undefined?o.me:(typeof ME!=='undefined'?ME:null);
+  if(!me||!me.id||me.approved!==true)return [];
+  const vis=o.visTabs?new Set(o.visTabs):(typeof visibleTabKeys==='function'?visibleTabKeys():new Set());
+  const tabs=o.tabs!==undefined?o.tabs:(typeof TABS!=='undefined'?TABS:[]);
+  const toolCards=o.toolCards!==undefined?o.toolCards:(typeof TOOL_CARDS!=='undefined'?TOOL_CARDS:[]);
+  const toolGroups=o.toolGroups!==undefined?o.toolGroups:(typeof TOOL_GROUPS!=='undefined'?TOOL_GROUPS:[]);
+  const workDocs=o.workDocs!==undefined?o.workDocs:(typeof workDocumentItems==='function'?workDocumentItems():[]);
+  const profile=o.profile!==undefined?o.profile:hubSearchProfile();
+  const decks=o.manualDecks!==undefined?o.manualDecks:(typeof MDECK!=='undefined'&&Array.isArray(MDECK.decks)?MDECK.decks:HUB_SEARCH.decks);
+  const items=[];
+  for(const t of tabs||[]){
+    if(!t||!vis.has(t.key))continue;
+    const title=typeof tabLabel==='function'?tabLabel(t.key):(t.label||t.key);
+    const entry=typeof menuEntryOf==='function'?menuEntryOf(t.key):null;
+    const groupLabel=entry&&entry.kind==='group'&&typeof menuGroupLabel==='function'
+      ?menuGroupLabel(entry)
+      :(entry&&entry.kind==='tab'&&Array.isArray(entry.children)&&entry.children.includes(t.key)&&typeof tabLabel==='function'?tabLabel(entry.key):'');
+    const rawLabel=(t.key==='aicost'&&me.role==='manager')?title:t.label;
+    items.push({
+      kind:'tab',key:t.key,icon:'↪',title,
+      subtitle:groupLabel||hubT('hubsearch.kind_tab','메뉴'),
+      group:groupLabel,badge:hubT('hubsearch.badge_tab','메뉴'),
+      keywords:[rawLabel,t.key,groupLabel].filter(Boolean).join(' ')
+    });
+  }
+  if(vis.has('tools')){
+    const visTools=typeof toolsVisibleCards==='function'?toolsVisibleCards(me.role):(toolCards||[]).filter(c=>typeof toolCanSee==='function'&&toolCanSee(c,me.role));
+    for(const c of visTools){
+      if(!c)continue;
+      const g=(toolGroups||[]).find(x=>x&&x.key===c.group);
+      const gLabel=g&&g.title?hubT('tools.group.'+g.key,g.title):hubT('hubsearch.kind_tool','도구');
+      const title=typeof toolText==='function'?toolText(c,'title'):String(c.title||c.code);
+      const desc=typeof toolText==='function'?toolText(c,'desc'):String(c.desc||'');
+      items.push({
+        kind:'tool',code:c.code,icon:c.icon||'🧰',title,
+        subtitle:desc||gLabel,group:gLabel,badge:hubT('hubsearch.badge_tool','도구'),
+        keywords:[c.code,c.file||'',gLabel,desc].filter(Boolean).join(' ')
+      });
+    }
+    const manualCard=(toolCards||[]).find(c=>c&&c.code==='manual_deck');
+    if(manualCard&&typeof toolCanSee==='function'&&toolCanSee(manualCard,me.role)&&Array.isArray(decks)){
+      const canEdit=typeof mdeckCanEdit==='function'?mdeckCanEdit(me.role):(me.role==='owner'||me.role==='chief');
+      for(const d of decks){
+        if(!d)continue;
+        const id=String(d.id||'');
+        if(!HUB_SEARCH_UUID_RE.test(id))continue;
+        if(!canEdit&&d.published===false)continue;
+        const title=String(d.title||'').trim();
+        if(!title)continue;
+        const cat=String(d.category||'').trim();
+        const isPriv=d.published===false;
+        items.push({
+          kind:'manual_deck',id,icon:'📘',title,
+          subtitle:[cat,isPriv?hubT('mdeck.private','비공개'):''].filter(Boolean).join(' · ')||hubT('hubsearch.kind_mdeck','업무매뉴얼'),
+          group:cat,badge:hubT('hubsearch.badge_mdeck','매뉴얼'),
+          keywords:[cat,isPriv?'비공개':'','업무매뉴얼','매뉴얼'].filter(Boolean).join(' ')
+        });
+      }
+    }
+  }
+  if(vis.has('workdocs')&&typeof workDocumentsForProfile==='function'){
+    const docs=workDocumentsForProfile(workDocs,profile)||[];
+    docs.forEach((doc,idx)=>{
+      if(!doc)return;
+      const rawUrl=String(doc.url||'').trim();
+      const safeUrl=hubSearchSafeUrl(rawUrl);
+      const title=String(doc.title||'').trim()||String(doc.category||hubT('hubsearch.badge_workdoc','업무자료'));
+      const cat=String(doc.category||'').trim();
+      items.push({
+        kind:'workdoc',docIndex:idx,icon:doc.icon||'📄',title,
+        subtitle:String(doc.description||cat||'').trim(),
+        group:cat,badge:hubT('hubsearch.badge_workdoc','업무자료'),
+        url:safeUrl,rawUrl,blockedUrl:!!rawUrl&&!safeUrl,
+        keywords:[cat,doc.description||''].filter(Boolean).join(' ')
+      });
+    });
+  }
+  return items;
+}
+function hubSearchScoreItem(item,qNorm,tokens){
+  if(!tokens.length)return 1;
+  const titleNorm=hubSearchNorm(item.title);
+  const hay=[item.title,item.subtitle,item.group,item.keywords].map(hubSearchNorm).join(' ');
+  if(!tokens.every(tok=>hay.includes(tok)))return 0;
+  if(titleNorm===qNorm)return 100;
+  if(titleNorm.startsWith(qNorm))return 80;
+  if(titleNorm.includes(qNorm))return 60;
+  return tokens.every(tok=>titleNorm.includes(tok))?50:40;
+}
+function hubSearchFilterItems(items,query){
+  const qNorm=hubSearchNorm(query);
+  const tokens=qNorm?qNorm.split(/\s+/).filter(Boolean):[];
+  const scored=[];
+  (items||[]).forEach((item,idx)=>{
+    const score=hubSearchScoreItem(item,qNorm,tokens);
+    if(score>0)scored.push({item,score,idx,rank:HUB_SEARCH_KIND_ORDER.indexOf(item.kind)});
+  });
+  scored.sort((a,b)=>(a.rank-b.rank)||(b.score-a.score)||(a.idx-b.idx));
+  return scored.map(x=>x.item);
+}
+function hubSearchGroupTitle(kind){
+  if(kind==='tab')return hubT('hubsearch.group_tab','메뉴 · 탭');
+  if(kind==='tool')return hubT('hubsearch.group_tool','도구');
+  if(kind==='workdoc')return hubT('hubsearch.group_workdoc','업무자료');
+  if(kind==='manual_deck')return hubT('hubsearch.group_mdeck','업무매뉴얼');
+  return kind;
+}
+function hubSearchRenderHtml(results,activeIdx,query){
+  if(!results||!results.length){
+    const q=String(query||'').trim();
+    return `<div class="hub-search-empty">${q?esc(hubT('hubsearch.empty_query','"{q}"에 맞는 결과가 없습니다.',{q})):esc(hubT('hubsearch.empty','표시할 항목이 없습니다.'))}</div>`;
+  }
+  const counts={};
+  results.forEach(r=>{counts[r.kind]=(counts[r.kind]||0)+1;});
+  let lastKind='',out='';
+  results.forEach((item,i)=>{
+    if(item.kind!==lastKind){
+      if(lastKind)out+='</div>';
+      lastKind=item.kind;
+      out+=`<div role="group" aria-label="${esc(hubSearchGroupTitle(item.kind))}"><div class="hub-search-group">${esc(hubSearchGroupTitle(item.kind))} (${counts[item.kind]})</div>`;
+    }
+    const isAct=i===activeIdx;
+    out+=`<button type="button" class="hub-search-item${isAct?' active':''}" id="hubSearchOpt-${i}" role="option" aria-selected="${isAct?'true':'false'}" data-hs-idx="${i}">`
+      +`<span class="hub-search-item-ico" aria-hidden="true">${esc(item.icon||'•')}</span>`
+      +`<span class="hub-search-item-main"><span class="hub-search-item-title">${esc(item.title||'')}</span>`
+      +(item.subtitle?`<span class="hub-search-item-sub">${esc(item.subtitle)}</span>`:'')
+      +`</span><span class="hub-search-item-tag">${esc(item.badge||'')}</span></button>`;
+  });
+  if(lastKind)out+='</div>';
+  return out;
+}
+function hubSearchCanLeaveCurrentTab(){
+  if(typeof TAB!=='undefined'&&TAB==='pay'&&typeof PAY_VIEW!=='undefined'&&PAY_VIEW==='bonus'&&typeof bonusCanLeave==='function'){
+    return !!bonusCanLeave();
+  }
+  return true;
+}
+function hubSearchExecute(item){
+  if(!item||typeof ME==='undefined'||!ME||!ME.id||ME.approved!==true)return false;
+  const vis=typeof visibleTabKeys==='function'?visibleTabKeys():new Set();
+  if(item.kind==='tab'){
+    if(!vis.has(item.key))return false;
+    if(typeof go==='function')go(item.key);
+    return true;
+  }
+  if(item.kind==='tool'){
+    if(!vis.has('tools'))return false;
+    const card=(typeof TOOL_CARDS!=='undefined'?TOOL_CARDS:[]).find(c=>c&&c.code===item.code);
+    if(!card||typeof toolCanSee!=='function'||!toolCanSee(card,ME.role))return false;
+    if(!hubSearchCanLeaveCurrentTab())return false;
+    if(typeof openToolFromHeader==='function')return !!openToolFromHeader(card.code);
+    return false;
+  }
+  if(item.kind==='workdoc'){
+    if(!vis.has('workdocs'))return false;
+    if(item.blockedUrl)return false;
+    if(item.rawUrl&&!hubSearchSafeUrl(item.rawUrl))return false;
+    if(item.url&&!hubSearchSafeUrl(item.url))return false;
+    const allowed=(typeof workDocumentsForProfile==='function'&&typeof workDocumentItems==='function')
+      ?workDocumentsForProfile(workDocumentItems(),hubSearchProfile())
+      :[];
+    const doc=allowed.find(d=>d&&String(d.title||'').trim()===String(item.title||'').trim()&&String(d.url||'').trim()===String(item.rawUrl||'').trim());
+    if(!doc)return false;
+    const docRawUrl=String(doc.url||'').trim();
+    const safeUrl=hubSearchSafeUrl(docRawUrl);
+    if(docRawUrl&&!safeUrl)return false;
+    if(safeUrl&&typeof window!=='undefined'&&typeof window.open==='function'){
+      const w=window.open(safeUrl,'_blank','noopener,noreferrer');
+      if(w){try{w.opener=null;}catch(_){}return true;}
+    }
+    if(!hubSearchCanLeaveCurrentTab())return false;
+    if(typeof WORK_DOC_QUERY!=='undefined')WORK_DOC_QUERY=String(doc.title||item.title||'');
+    if(typeof WORK_DOC_GUIDE_OPEN!=='undefined')WORK_DOC_GUIDE_OPEN=false;
+    if(typeof go==='function')go('workdocs');
+    return true;
+  }
+  if(item.kind==='manual_deck'){
+    const id=String(item.id||'');
+    if(!HUB_SEARCH_UUID_RE.test(id))return false;
+    if(!vis.has('tools'))return false;
+    const manualCard=(typeof TOOL_CARDS!=='undefined'?TOOL_CARDS:[]).find(c=>c&&c.code==='manual_deck');
+    if(!manualCard||typeof toolCanSee!=='function'||!toolCanSee(manualCard,ME.role))return false;
+    const knownDecks=(typeof MDECK!=='undefined'&&Array.isArray(MDECK.decks))?MDECK.decks:HUB_SEARCH.decks;
+    const deck=Array.isArray(knownDecks)?knownDecks.find(d=>d&&String(d.id||'')===id):null;
+    const canEdit=typeof mdeckCanEdit==='function'?mdeckCanEdit(ME.role):(ME.role==='owner'||ME.role==='chief');
+    if(deck&&!canEdit&&deck.published===false)return false;
+    if(!hubSearchCanLeaveCurrentTab())return false;
+    if(typeof TOOLS_OPEN!=='undefined')TOOLS_OPEN='manual_deck';
+    if(typeof TAB!=='undefined')TAB='tools';
+    if(typeof MDECK!=='undefined')MDECK.active=true;
+    if(typeof mdeckOpen==='function')mdeckOpen('view',id);
+    if(typeof renderNav==='function')renderNav();
+    return true;
+  }
+  return false;
+}
+function hubSearchCanOpen(){
+  if(typeof ME==='undefined'||!ME||!ME.id||ME.approved!==true)return false;
+  if(typeof document==='undefined')return false;
+  const app=document.getElementById('app');
+  const gate=document.getElementById('gate');
+  const pending=document.getElementById('pendingGate');
+  if(app&&app.style&&app.style.display==='none')return false;
+  if(gate&&gate.style&&gate.style.display!=='none')return false;
+  if(pending&&pending.style&&pending.style.display!=='none')return false;
+  return true;
+}
+function hubSearchSyncActive(){
+  const list=document.getElementById('hubSearchList');
+  const inp=document.getElementById('hubSearchInput');
+  if(!list)return;
+  const btns=list.querySelectorAll('.hub-search-item');
+  btns.forEach((b,i)=>{
+    const on=i===HUB_SEARCH.active;
+    b.classList.toggle('active',on);
+    b.setAttribute('aria-selected',on?'true':'false');
+    if(on&&typeof b.scrollIntoView==='function')b.scrollIntoView({block:'nearest'});
+  });
+  if(inp)inp.setAttribute('aria-activedescendant',btns[HUB_SEARCH.active]?btns[HUB_SEARCH.active].id:'');
+}
+function hubSearchRender(preserveKey){
+  const list=document.getElementById('hubSearchList');
+  const status=document.getElementById('hubSearchStatus');
+  const clearBtn=document.getElementById('hubSearchClear');
+  const inp=document.getElementById('hubSearchInput');
+  const items=hubSearchBuildItems();
+  const filtered=hubSearchFilterItems(items,HUB_SEARCH.query);
+  HUB_SEARCH.results=filtered;
+  if(preserveKey){
+    const found=filtered.findIndex(x=>hubSearchItemKey(x)===preserveKey);
+    HUB_SEARCH.active=found>=0?found:0;
+  }else if(HUB_SEARCH.active>=filtered.length||HUB_SEARCH.active<0){
+    HUB_SEARCH.active=0;
+  }
+  if(clearBtn)clearBtn.hidden=!String(HUB_SEARCH.query||'').length;
+  if(status){
+    status.textContent=HUB_SEARCH.decksLoading
+      ?hubT('hubsearch.mdeck_loading','업무매뉴얼 목록 불러오는 중…')
+      :(HUB_SEARCH.decksError||'');
+  }
+  if(list)list.innerHTML=hubSearchRenderHtml(filtered,HUB_SEARCH.active,HUB_SEARCH.query);
+  if(inp)inp.setAttribute('aria-activedescendant',filtered.length?'hubSearchOpt-'+HUB_SEARCH.active:'');
+}
+async function hubSearchEnsureDecks(){
+  if(typeof ME==='undefined'||!ME||!ME.id||ME.approved!==true)return;
+  const vis=typeof visibleTabKeys==='function'?visibleTabKeys():new Set();
+  const manualCard=(typeof TOOL_CARDS!=='undefined'?TOOL_CARDS:[]).find(c=>c&&c.code==='manual_deck');
+  if(!vis.has('tools')||!manualCard||typeof toolCanSee!=='function'||!toolCanSee(manualCard,ME.role))return;
+  if(HUB_SEARCH.loadedUserId!==ME.id){
+    HUB_SEARCH.loadedUserId=ME.id;HUB_SEARCH.decks=null;HUB_SEARCH.decksFetched=false;HUB_SEARCH.decksError='';HUB_SEARCH.decksLoading=false;HUB_SEARCH.loadSeq++;
+  }
+  if(typeof MDECK!=='undefined'&&Array.isArray(MDECK.decks))return;
+  if(HUB_SEARCH.decksFetched||HUB_SEARCH.decksLoading)return;
+  if(typeof sb==='undefined'||!sb||typeof sb.from!=='function')return;
+  const seq=++HUB_SEARCH.loadSeq,uid=ME.id;
+  HUB_SEARCH.decksLoading=true;HUB_SEARCH.decksError='';
+  if(HUB_SEARCH.open)hubSearchRender(hubSearchItemKey(HUB_SEARCH.results[HUB_SEARCH.active]));
+  try{
+    const r=await sb.from('manual_decks').select('id,title,category,published,sort,updated_at').order('sort',{ascending:true}).order('updated_at',{ascending:false});
+    if(seq!==HUB_SEARCH.loadSeq||typeof ME==='undefined'||!ME||ME.id!==uid)return;
+    if(r&&r.error)throw r.error;
+    HUB_SEARCH.decks=Array.isArray(r?.data)?r.data:[];
+    HUB_SEARCH.decksFetched=true;
+  }catch(e){
+    if(seq!==HUB_SEARCH.loadSeq||typeof ME==='undefined'||!ME||ME.id!==uid)return;
+    HUB_SEARCH.decks=[];HUB_SEARCH.decksFetched=true;
+    HUB_SEARCH.decksError=hubT('hubsearch.mdeck_error','업무매뉴얼 제목을 불러오지 못했습니다.');
+  }finally{
+    if(seq===HUB_SEARCH.loadSeq){
+      HUB_SEARCH.decksLoading=false;
+      if(HUB_SEARCH.open)hubSearchRender(hubSearchItemKey(HUB_SEARCH.results[HUB_SEARCH.active]));
+    }
+  }
+}
+function hubSearchActivate(idx){
+  const item=HUB_SEARCH.results[idx];
+  if(!item)return false;
+  const ok=hubSearchExecute(item);
+  if(ok)closeHubSearch(false);
+  return ok;
+}
+function openHubSearch(){
+  if(!hubSearchCanOpen())return false;
+  hubSearchBind();
+  const mask=document.getElementById('hubSearchMask');
+  const inp=document.getElementById('hubSearchInput');
+  if(!mask||!inp)return false;
+  if(!HUB_SEARCH.open){
+    HUB_SEARCH.returnFocusEl=document.activeElement||document.getElementById('hubSearchBtn');
+    HUB_SEARCH.open=true;
+    HUB_SEARCH.active=0;
+    mask.classList.add('show');
+    if(HUB_SEARCH.loadedUserId!==ME.id){
+      HUB_SEARCH.loadedUserId=ME.id;
+      HUB_SEARCH.query='';
+      inp.value='';
+      HUB_SEARCH.decks=null;HUB_SEARCH.decksFetched=false;HUB_SEARCH.decksError='';HUB_SEARCH.decksLoading=false;HUB_SEARCH.loadSeq++;
+    }
+    hubSearchRender();
+    hubSearchEnsureDecks();
+  }
+  try{inp.focus();if(typeof inp.select==='function')inp.select();}catch(_){}
+  return true;
+}
+function closeHubSearch(restoreFocus){
+  const mask=document.getElementById('hubSearchMask');
+  if(mask)mask.classList.remove('show');
+  const wasOpen=HUB_SEARCH.open;
+  HUB_SEARCH.open=false;
+  const prev=HUB_SEARCH.returnFocusEl;
+  HUB_SEARCH.returnFocusEl=null;
+  if(wasOpen&&restoreFocus&&prev&&typeof prev.focus==='function'){
+    try{prev.focus();}catch(_){}
+  }
+}
+function hubSearchGlobalKeydown(e){
+  if(!e)return;
+  if(e.isComposing||e.keyCode===229)return;
+  const key=String(e.key||'');
+  if((e.ctrlKey||e.metaKey)&&!e.altKey&&!e.shiftKey&&key.toLowerCase()==='k'){
+    if(!hubSearchCanOpen())return;
+    e.preventDefault();
+    if(typeof e.stopPropagation==='function')e.stopPropagation();
+    openHubSearch();
+    return;
+  }
+  if(!HUB_SEARCH.open)return;
+  if(key==='Escape'){
+    e.preventDefault();
+    if(typeof e.stopPropagation==='function')e.stopPropagation();
+    if(typeof e.stopImmediatePropagation==='function')e.stopImmediatePropagation();
+    closeHubSearch(true);
+    return;
+  }
+  if(key==='ArrowDown'||key==='ArrowUp'){
+    const len=HUB_SEARCH.results.length;
+    if(!len)return;
+    e.preventDefault();
+    HUB_SEARCH.active=(HUB_SEARCH.active+(key==='ArrowDown'?1:-1)+len)%len;
+    hubSearchSyncActive();
+    return;
+  }
+  if(key==='Enter'){
+    const t=e.target;
+    if(t&&(t.id==='hubSearchClose'||t.id==='hubSearchClear'))return;
+    if(!HUB_SEARCH.results.length)return;
+    e.preventDefault();
+    hubSearchActivate(HUB_SEARCH.active);
+    return;
+  }
+  if(key==='Tab'){
+    const mask=document.getElementById('hubSearchMask');
+    if(!mask||typeof mask.querySelectorAll!=='function')return;
+    const focusables=Array.from(mask.querySelectorAll('input,button')).filter(el=>!el.hidden&&!el.disabled);
+    if(!focusables.length)return;
+    const idx=focusables.indexOf(document.activeElement);
+    if(e.shiftKey&&idx<=0){e.preventDefault();focusables[focusables.length-1].focus();}
+    else if(!e.shiftKey&&(idx===-1||idx===focusables.length-1)){e.preventDefault();focusables[0].focus();}
+  }
+}
+function hubSearchBind(){
+  if(HUB_SEARCH.bound||typeof document==='undefined')return;
+  HUB_SEARCH.bound=true;
+  const kbd=document.getElementById('hubSearchKbd');
+  if(kbd&&typeof navigator!=='undefined'&&/Mac|iPhone|iPad/i.test(navigator.platform||''))kbd.textContent='⌘K';
+  document.addEventListener('keydown',hubSearchGlobalKeydown,true);
+  const inp=document.getElementById('hubSearchInput');
+  if(inp)inp.addEventListener('input',()=>{HUB_SEARCH.query=inp.value;HUB_SEARCH.active=0;hubSearchRender();});
+  const clr=document.getElementById('hubSearchClear');
+  if(clr)clr.addEventListener('click',()=>{HUB_SEARCH.query='';if(inp){inp.value='';inp.focus();}HUB_SEARCH.active=0;hubSearchRender();});
+  const list=document.getElementById('hubSearchList');
+  if(list)list.addEventListener('click',e=>{
+    const btn=e.target&&typeof e.target.closest==='function'?e.target.closest('[data-hs-idx]'):null;
+    if(!btn)return;
+    const idx=Number(btn.dataset.hsIdx);
+    if(Number.isInteger(idx)&&idx>=0)hubSearchActivate(idx);
+  });
+}
+if(typeof document!=='undefined'&&typeof document.addEventListener==='function')hubSearchBind();
+/* hub-search:test-end */
 /* ── 캘린더 ── */
 function hubT(k,d,v){return typeof hubText==='function'?hubText(k,d,v):(v?String(d).replace(/\{([a-z_]+)\}/g,function(m,n){return Object.prototype.hasOwnProperty.call(v,n)?String(v[n]):m;}):String(d));}
 let CAL_MONTH=null,CAL_VIEW='all',CAL_PERIOD='week',CAL_WEEK_START=null,CAL_SELECTED_DATE=null,CAL_DETAIL_DATE=null;

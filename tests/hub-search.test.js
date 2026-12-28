@@ -1,0 +1,440 @@
+// 직원허브 상단 통합 검색창 + Ctrl+K 점프(2026-12-29) 단위 시험
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const ROOT = path.join(__dirname, '..');
+const hrRaw = fs.readFileSync(path.join(ROOT, 'hr.html'), 'utf8');
+const hr = hrRaw.replace(/\r\n/g, '\n');
+const drawer = fs.readFileSync(path.join(ROOT, 'staff-ai-drawer.js'), 'utf8');
+
+const between = (src, start, end) => {
+  const i = src.indexOf(start);
+  const j = src.indexOf(end, i + start.length);
+  assert.ok(i >= 0 && j > i, `경계 누락: ${start} .. ${end}`);
+  return src.slice(i + start.length, j);
+};
+
+const tabsSource = hr.match(/const TABS=\[([\s\S]*?)\n\];/)[1];
+const menuSource = hr.match(/const MENU=\[([\s\S]*?)\n\];/)[1];
+const menuBlock = between(hr, '/* menu-restructure:test-start */', '/* menu-restructure:test-end */');
+const workDocsBlock = between(hr, '/* work-documents:test-start */', '/* work-documents:test-end */');
+const toolsBlock = between(hr, '/* hub-tools:test-start */', '/* hub-tools:test-end */');
+const searchBlock = between(hr, '/* hub-search:test-start */', '/* hub-search:test-end */');
+
+const esc = s => String(s == null ? '' : s)
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;');
+
+const UUID_1 = '11111111-1111-4111-8111-111111111111';
+const UUID_2 = '22222222-2222-4222-8222-222222222222';
+const plain = v => JSON.parse(JSON.stringify(v));
+
+function makeEl(id, extra = {}) {
+  const classes = new Set();
+  const attrs = {};
+  const listeners = {};
+  return Object.assign({
+    id,
+    value: '',
+    textContent: '',
+    innerHTML: '',
+    hidden: false,
+    disabled: false,
+    style: { display: '' },
+    dataset: {},
+    classList: {
+      add: c => classes.add(c),
+      remove: c => classes.delete(c),
+      toggle: (c, f) => (f === undefined ? (classes.has(c) ? classes.delete(c) : classes.add(c)) : (f ? classes.add(c) : classes.delete(c))),
+      contains: c => classes.has(c)
+    },
+    setAttribute: (k, v) => { attrs[k] = String(v); },
+    getAttribute: k => attrs[k],
+    addEventListener: (t, fn, cap) => { (listeners[t] = listeners[t] || []).push({ fn, cap: !!cap }); },
+    querySelectorAll: () => [],
+    focus() { this._focused = true; },
+    select() { this._selected = true; },
+    scrollIntoView() {},
+    _listeners: listeners,
+    _attrs: attrs
+  }, extra);
+}
+
+function makeHarness({
+  role = 'staff',
+  id = 'u1',
+  approved = true,
+  dept = '데스크',
+  jobGroup = '',
+  confidAccess = false,
+  settings = {},
+  tabRoles = {},
+  tabOverrides = {},
+  mdeckDecks = null,
+  dbDecks = [],
+  dbError = null,
+  customWorkDocs = null,
+  bonusLeaveOk = true,
+  popupOk = true,
+  initialTab = 'home',
+  payView = 'ledger'
+} = {}) {
+  const els = {
+    app: makeEl('app', { style: { display: '' } }),
+    gate: makeEl('gate', { style: { display: 'none' } }),
+    pendingGate: makeEl('pendingGate', { style: { display: 'none' } }),
+    hubSearchMask: makeEl('hubSearchMask'),
+    hubSearchBtn: makeEl('hubSearchBtn'),
+    hubSearchKbd: makeEl('hubSearchKbd'),
+    hubSearchInput: makeEl('hubSearchInput'),
+    hubSearchClear: makeEl('hubSearchClear'),
+    hubSearchClose: makeEl('hubSearchClose'),
+    hubSearchStatus: makeEl('hubSearchStatus'),
+    hubSearchList: makeEl('hubSearchList'),
+    nav: makeEl('nav'),
+    nav2: makeEl('nav2')
+  };
+  const docListeners = [];
+  const calls = { go: [], openTool: [], mdeckOpen: [], winOpen: [], dbQueries: 0, renderNav: 0 };
+  const doc = {
+    activeElement: els.hubSearchBtn,
+    getElementById: k => els[k] || null,
+    addEventListener: (t, fn, cap) => { docListeners.push({ t, fn, cap: !!cap }); }
+  };
+  const win = {
+    open: (url, target, feat) => {
+      calls.winOpen.push({ url, target, feat });
+      return popupOk ? { opener: 'win' } : null;
+    }
+  };
+  const sb = {
+    from(table) {
+      calls.dbQueries++;
+      const q = {
+        table, cols: '', orders: [],
+        select(c) { this.cols = c; return this; },
+        order(col, opt) { this.orders.push({ col, opt }); return this; },
+        then(res, rej) {
+          const out = dbError ? { data: null, error: dbError } : { data: dbDecks, error: null };
+          return Promise.resolve(out).then(res, rej);
+        }
+      };
+      return q;
+    }
+  };
+  const ctx = {
+    URL,
+    esc,
+    document: doc,
+    window: win,
+    navigator: { platform: 'Win32' },
+    sb,
+    ME: { id, role, approved, department: dept, dept, job_group: jobGroup, confidAccess },
+    PROFILES: [{ user_id: id, role, approved, dept, job_group: jobGroup }],
+    TAB_ROLES: tabRoles,
+    TAB_OVERRIDES: tabOverrides,
+    BADGE: {},
+    TAB: initialTab,
+    PAY_VIEW: payView,
+    WORK_DOC_QUERY: '',
+    WORK_DOC_GUIDE_OPEN: false,
+    $: sel => els[String(sel).replace(/^#/, '')] || null,
+    hubSetting: (k, d) => (Object.prototype.hasOwnProperty.call(settings, k) ? settings[k] : d),
+    hubSettingBoolean: (k, d) => (Object.prototype.hasOwnProperty.call(settings, k) ? Boolean(settings[k]) : d),
+    hubText: (_k, d, v) => (v ? String(d).replace(/\{([a-z_]+)\}/g, (_, n) => (Object.prototype.hasOwnProperty.call(v, n) ? String(v[n]) : `{${n}}`)) : String(d)),
+    bonusCanLeave: () => bonusLeaveOk,
+    render() {},
+    alert() {}
+  };
+  vm.createContext(ctx);
+  vm.runInContext(
+    `const TABS=[${tabsSource}\n];
+     const MENU=[${menuSource}\n];
+     ${menuBlock}
+     ${workDocsBlock}
+     ${toolsBlock}
+     ${searchBlock}
+     function go(k){ if(TAB==='pay'&&PAY_VIEW==='bonus'&&!bonusCanLeave())return; TAB=k; __calls.go.push(k); }
+     function workDocumentItems(){ return __customWorkDocs || workDocuments; }
+     const __origOpenToolFromHeader = openToolFromHeader;
+     openToolFromHeader = function(code){ __calls.openTool.push(code); return __origOpenToolFromHeader(code); };
+     const __origMdeckOpen = mdeckOpen;
+     mdeckOpen = function(mode, id){ __calls.mdeckOpen.push({mode,id}); return __origMdeckOpen(mode, id); };
+     const __origRenderNav = renderNav;
+     renderNav = function(){ __calls.renderNav++; return __origRenderNav(); };
+     if(${JSON.stringify(mdeckDecks !== null)}) MDECK.decks = ${JSON.stringify(mdeckDecks)};
+     this.api = {
+       HUB_SEARCH, TABS, MENU, TOOL_CARDS, MDECK,
+       visibleTabKeys, toolsVisibleCards, toolCanSee,
+       hubSearchSafeUrl, hubSearchBuildItems, hubSearchFilterItems,
+       hubSearchRenderHtml, hubSearchExecute, hubSearchEnsureDecks,
+       hubSearchGlobalKeydown, openHubSearch, closeHubSearch, hubSearchActivate,
+       getState: () => ({ TAB, TOOLS_OPEN, WORK_DOC_QUERY, WORK_DOC_GUIDE_OPEN, mdeckActive: MDECK.active, mdeckMode: MDECK.mode, mdeckId: MDECK.id })
+     };`,
+    Object.assign(ctx, { __calls: calls, __customWorkDocs: customWorkDocs })
+  );
+  return { ctx, api: ctx.api, els, calls, docListeners };
+}
+
+test('hr.html 파일 무결성·CRLF·BOM 0·staff-ai-drawer.js 버전·z-index 계층', () => {
+  const buf = fs.readFileSync(path.join(ROOT, 'hr.html'));
+  assert.notEqual(buf[0], 0xef, 'BOM 금지');
+  assert.equal((hrRaw.match(/[^\r]\n/g) || []).length, 0, 'LF 단독 줄바꿈 금지(CRLF 보존)');
+  assert.match(hr, /<script src="staff-ai-drawer\.js\?v=2026122801"><\/script>/);
+  assert.match(hr, /id="hubSearchBtn"/);
+  assert.match(hr, /id="hubSearchMask"/);
+
+  const fabZ = Number(drawer.match(/\.sai-fab\{[^}]*z-index:(\d+)/)[1]);
+  const backdropZ = Number(drawer.match(/\.sai-backdrop\{[^}]*z-index:(\d+)/)[1]);
+  const drawerZ = Number(drawer.match(/\.sai-drawer\{[^}]*z-index:(\d+)/)[1]);
+  const saiModalZ = Number(drawer.match(/\.sai-modal-mask\{[^}]*z-index:(\d+)/)[1]);
+  const searchZ = Number(hr.match(/\.hub-search-mask\{[^}]*z-index:(\d+)/)[1]);
+  const pendingZ = Number(hr.match(/id="pendingGate"[^>]*z-index:(\d+)/)[1]);
+  const gateZ = Number(hr.match(/\.gate\{[^}]*z-index:(\d+)/)[1]);
+
+  assert.ok(fabZ < backdropZ && backdropZ < drawerZ && drawerZ < saiModalZ, 'staff-ai 계층 보존');
+  assert.ok(saiModalZ < searchZ && searchZ < pendingZ && pendingZ < gateZ,
+    `검색 모달 z-index(${searchZ})는 staff-ai 모달(${saiModalZ}) 위, pendingGate(${pendingZ})/gate(${gateZ}) 아래여야 함`);
+  assert.match(hr, /body\.hub2 #app > header \.me > #hubSearchBtn:not\(\[hidden\]\)/, 'hub-shell.css 모바일 숨김 규칙 오버라이드 필수');
+  assert.match(hr, /@media screen and \(max-width:640px\)\{[\s\S]*?\.hub-search-label,\.hub-search-kbd,\.hub-search-foot\{display:none\}[\s\S]*?\.hub-search-input\{font-size:16px\}/);
+});
+
+test('역할별 권한 필터링: 비권한 탭·도구·타부서 업무자료·비공개 매뉴얼 누출 0건', () => {
+  const sampleDecks = [
+    { id: UUID_1, title: '접수 응대 가이드', category: '데스크', published: true },
+    { id: UUID_2, title: '원장 내부 초안', category: '행정', published: false },
+    { id: 'not-a-uuid', title: '잘못된 덱', category: '데스크', published: true }
+  ];
+
+  // staff(데스크): owner/traffic/pay/aicost/actlog/confid/consult, progress_board, 진료 매뉴얼, 비공개 덱, 잘못된 UUID 0건
+  const staff = makeHarness({
+    role: 'staff', dept: '데스크', mdeckDecks: sampleDecks,
+    tabOverrides: { u1: { traffic: true, owner: true, actlog: true } }
+  });
+  const sItems = plain(staff.api.hubSearchBuildItems());
+  const sTabKeys = sItems.filter(x => x.kind === 'tab').map(x => x.key);
+  for (const forbidden of ['owner', 'traffic', 'pay', 'aicost', 'actlog', 'confid', 'consult']) {
+    assert.equal(sTabKeys.includes(forbidden), false, `staff에게 ${forbidden} 탭 누출`);
+  }
+  const sTools = sItems.filter(x => x.kind === 'tool').map(x => x.code);
+  assert.equal(sTools.includes('manual_deck'), true, 'manual_deck 포함');
+  assert.equal(sTools.includes('progress_board'), false, '원장 전용 도구 누출');
+  const sDocs = sItems.filter(x => x.kind === 'workdoc').map(x => x.title);
+  assert.equal(sDocs.includes('진료 매뉴얼'), false, '데스크 직원에게 진료 매뉴얼 누출');
+  assert.equal(sDocs.includes('필요물품 요청·구매현황'), true);
+  const sDecks = sItems.filter(x => x.kind === 'manual_deck').map(x => x.id);
+  assert.deepEqual(sDecks, [UUID_1], '공개·정상 UUID 덱만 노출');
+
+  // staff(진료실): 진료 매뉴얼 노출
+  const clinicStaff = makeHarness({ role: 'staff', dept: '진료실', mdeckDecks: sampleDecks });
+  assert.equal(clinicStaff.api.hubSearchBuildItems().some(x => x.kind === 'workdoc' && x.title === '진료 매뉴얼'), true);
+
+  // manager(마케팅비 on): aicost는 '📣 마케팅비'로 보이고 'AI비용' 검색어로 누출되지 않음
+  const mgr = makeHarness({
+    role: 'manager', dept: '상담', mdeckDecks: sampleDecks,
+    settings: { 'marketing.manager_view_enabled': true, 'tools.who.saju': 'owner' }
+  });
+  const mItems = mgr.api.hubSearchBuildItems();
+  assert.equal(mItems.some(x => x.kind === 'tab' && x.key === 'traffic'), false, '매니저에게 traffic 누출');
+  assert.equal(mItems.some(x => x.kind === 'tab' && x.key === 'aicost' && x.title === '📣 마케팅비'), true);
+  assert.equal(mgr.api.hubSearchFilterItems(mItems, 'AI비용').length, 0, '매니저에게 원장 전용 AI비용 라벨 누출 금지');
+  assert.equal(mItems.some(x => x.kind === 'tool' && x.code === 'saju'), false, 'owner 설정 도구 매니저 노출 금지');
+  assert.equal(mItems.some(x => x.kind === 'manual_deck' && x.id === UUID_2), false, '비공개 덱 매니저 노출 금지');
+
+  // manager(마케팅비 off): aicost도 g-owner도 노출 0건
+  const mgrOff = makeHarness({
+    role: 'manager', dept: '상담', mdeckDecks: sampleDecks,
+    settings: { 'marketing.manager_view_enabled': false }
+  });
+  assert.equal(mgrOff.api.hubSearchBuildItems().some(x => x.kind === 'tab' && (x.key === 'aicost' || x.key === 'traffic')), false);
+
+  // owner: owner 전용 탭·도구·비공개 덱 모두 노출
+  const owner = makeHarness({ role: 'owner', dept: 'Dr.', confidAccess: true, mdeckDecks: sampleDecks });
+  const oItems = owner.api.hubSearchBuildItems();
+  for (const key of ['owner', 'traffic', 'pay', 'aicost', 'actlog', 'confid']) {
+    assert.equal(oItems.some(x => x.kind === 'tab' && x.key === key), true, `owner ${key} 누락`);
+  }
+  assert.equal(oItems.some(x => x.kind === 'tool' && x.code === 'progress_board'), true);
+  assert.deepEqual(plain(oItems).filter(x => x.kind === 'manual_deck').map(x => x.id), [UUID_1, UUID_2]);
+
+  // deputy: 근로계약서 1건만, 도구/업무자료/매뉴얼 0건
+  const deputy = makeHarness({ role: 'deputy', dept: '', mdeckDecks: sampleDecks });
+  const dItems = plain(deputy.api.hubSearchBuildItems());
+  assert.deepEqual(dItems.map(x => [x.kind, x.key]), [['tab', 'contract']]);
+
+  // 미승인 계정: 결과 0건 + 열기 차단
+  const unapproved = makeHarness({ role: 'owner', approved: false, mdeckDecks: sampleDecks });
+  assert.deepEqual(plain(unapproved.api.hubSearchBuildItems()), []);
+  assert.equal(unapproved.api.openHubSearch(), false);
+});
+
+test('검색 매칭(빈 검색어·다중 토큰·한/영 대소문자)·XSS 이스케이프', () => {
+  const h = makeHarness({
+    role: 'owner',
+    dept: '진료실',
+    mdeckDecks: [{ id: UUID_1, title: '<img src=x onerror=alert(1)>', category: '<b>데스크</b>', published: true }]
+  });
+  const items = h.api.hubSearchBuildItems();
+  assert.equal(h.api.hubSearchFilterItems(items, '').length, items.length);
+  assert.ok(h.api.hubSearchFilterItems(items, 'ORTHO').some(x => x.kind === 'tool' && x.code === 'ortho'));
+  assert.ok(h.api.hubSearchFilterItems(items, '진료 매뉴얼').some(x => x.kind === 'workdoc' && x.title === '진료 매뉴얼'));
+  assert.ok(h.api.hubSearchFilterItems(items, '업무 매뉴얼').some(x => x.kind === 'tool' && x.code === 'manual_deck'));
+
+  const html = h.api.hubSearchRenderHtml(h.api.hubSearchFilterItems(items, 'onerror'), 0, '<script>alert(1)</script>');
+  assert.doesNotMatch(html, /<img src=x/);
+  assert.match(html, /&lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.match(html, /&lt;b&gt;데스크&lt;\/b&gt;/);
+  assert.doesNotMatch(html, /onclick=/, '인라인 onclick 문자열 조립 금지');
+
+  const emptyHtml = h.api.hubSearchRenderHtml([], 0, '<script>x</script>');
+  assert.doesNotMatch(emptyHtml, /<script>/);
+  assert.match(emptyHtml, /&lt;script&gt;x&lt;\/script&gt;/);
+});
+
+test('점프 실행 시 권한 재검증(fail-closed)·비-HTTP URL 및 비-UUID 차단·bonusCanLeave 가드', () => {
+  const unsafeDocs = [
+    { icon: '⚠', category: '테스트', title: 'JS링크', description: '차단', depts: [], manual: false, url: 'javascript:alert(1)' },
+    { icon: '⚠', category: '테스트', title: 'DATA링크', description: '차단', depts: [], manual: false, url: 'data:text/html,hi' },
+    { icon: '📄', category: '정상', title: '정상링크', description: '열림', depts: [], manual: false, url: 'https://example.com/doc' },
+    { icon: '📄', category: '무주소', title: '검색이동', description: '이동', depts: [], manual: false, url: '' }
+  ];
+  const staff = makeHarness({
+    role: 'staff', dept: '데스크', customWorkDocs: unsafeDocs,
+    mdeckDecks: [{ id: UUID_1, title: '접수 덱', category: '데스크', published: true }, { id: UUID_2, title: '비공개 덱', category: '데스크', published: false }]
+  });
+  assert.equal(staff.api.hubSearchExecute({ kind: 'tab', key: 'owner' }), false);
+  assert.equal(staff.api.hubSearchExecute({ kind: 'tab', key: 'traffic' }), false);
+  assert.equal(staff.api.hubSearchExecute({ kind: 'tool', code: 'progress_board' }), false);
+  assert.equal(staff.api.hubSearchExecute({ kind: 'manual_deck', id: 'bad-id' }), false);
+  assert.equal(staff.api.hubSearchExecute({ kind: 'manual_deck', id: UUID_2 }), false);
+  assert.equal(staff.api.hubSearchSafeUrl('javascript:alert(1)'), '');
+  assert.equal(staff.api.hubSearchSafeUrl('https://user:pass@evil.com/'), '');
+  assert.equal(staff.api.hubSearchSafeUrl('https://example.com/doc'), 'https://example.com/doc');
+
+  const sItems = staff.api.hubSearchBuildItems();
+  assert.equal(staff.api.hubSearchExecute(sItems.find(x => x.title === 'JS링크')), false);
+  assert.equal(staff.api.hubSearchExecute(sItems.find(x => x.title === 'DATA링크')), false);
+  assert.equal(staff.calls.winOpen.length, 0);
+
+  assert.equal(staff.api.hubSearchExecute(sItems.find(x => x.title === '정상링크')), true);
+  assert.equal(staff.calls.winOpen.length, 1);
+  assert.equal(staff.calls.winOpen[0].url, 'https://example.com/doc');
+
+  assert.equal(staff.api.hubSearchExecute(sItems.find(x => x.title === '검색이동')), true);
+  assert.equal(staff.api.getState().TAB, 'workdocs');
+  assert.equal(staff.api.getState().WORK_DOC_QUERY, '검색이동');
+
+  // 정상 manual_deck 점프
+  assert.equal(staff.api.hubSearchExecute({ kind: 'manual_deck', id: UUID_1 }), true);
+  assert.equal(staff.api.getState().TAB, 'tools');
+  assert.equal(staff.api.getState().TOOLS_OPEN, 'manual_deck');
+  assert.equal(staff.api.getState().mdeckActive, true);
+  assert.equal(staff.api.getState().mdeckMode, 'view');
+  assert.equal(staff.api.getState().mdeckId, UUID_1);
+  assert.equal(staff.calls.mdeckOpen.at(-1).id, UUID_1);
+
+  // bonusCanLeave() false 시 점프 차단
+  const bonus = makeHarness({ role: 'owner', initialTab: 'pay', payView: 'bonus', bonusLeaveOk: false, mdeckDecks: [{ id: UUID_1, title: '덱', category: '행정', published: true }] });
+  assert.equal(bonus.api.hubSearchExecute({ kind: 'tool', code: 'ortho' }), false);
+  assert.equal(bonus.api.hubSearchExecute({ kind: 'manual_deck', id: UUID_1 }), false);
+  assert.equal(bonus.api.getState().TAB, 'pay');
+});
+
+test('manual_decks 최초 1회 읽기 전용 조회·MDECK 재사용·deputy 미조회·stale 응답 차단', async () => {
+  // 1) 이미 로드된 MDECK.decks 재사용 -> DB 조회 0회
+  const reused = makeHarness({ role: 'staff', mdeckDecks: [{ id: UUID_1, title: '캐시 덱', category: '데스크', published: true }] });
+  await reused.api.hubSearchEnsureDecks();
+  assert.equal(reused.calls.dbQueries, 0);
+
+  // 2) 미로드 시 최초 1회만 조회
+  const fresh = makeHarness({ role: 'staff', dbDecks: [{ id: UUID_1, title: '조회 덱', category: '데스크', published: true }] });
+  await fresh.api.hubSearchEnsureDecks();
+  await fresh.api.hubSearchEnsureDecks();
+  assert.equal(fresh.calls.dbQueries, 1);
+  assert.equal(fresh.api.hubSearchBuildItems().some(x => x.kind === 'manual_deck' && x.id === UUID_1), true);
+
+  // 3) deputy는 manual_decks 조회 자체를 하지 않음
+  const deputy = makeHarness({ role: 'deputy', dbDecks: [{ id: UUID_1, title: '비밀 덱', category: '행정', published: true }] });
+  await deputy.api.hubSearchEnsureDecks();
+  assert.equal(deputy.calls.dbQueries, 0);
+
+  // 4) 늦게 도착한 이전 사용자(stale) 응답 무시
+  let resolveSlow;
+  const slowPromise = new Promise(r => { resolveSlow = r; });
+  const stale = makeHarness({ role: 'staff' });
+  stale.ctx.sb.from = () => ({
+    select() { return this; },
+    order() { return this; },
+    then(res, rej) { return slowPromise.then(res, rej); }
+  });
+  const pendingLoad = stale.api.hubSearchEnsureDecks();
+  stale.ctx.ME.id = 'u-other';
+  resolveSlow({ data: [{ id: UUID_2, title: '이전 사용자 덱', category: '행정', published: true }], error: null });
+  await pendingLoad;
+  assert.equal(stale.api.HUB_SEARCH.decks, null, '사용자 전환 후 stale 응답은 버려야 함');
+});
+
+test('Ctrl+K / Cmd+K / IME 무시 / Escape stopImmediatePropagation(정플비서 무충돌)', () => {
+  const h = makeHarness({ role: 'staff', mdeckDecks: [{ id: UUID_1, title: '접수', category: '데스크', published: true }] });
+  assert.ok(h.docListeners.some(l => l.t === 'keydown' && l.cap === true), 'capture phase keydown 등록 필수');
+
+  const mkEvent = (key, extra = {}) => {
+    const flags = { prevented: false, stopped: false, stoppedImmediate: false };
+    return Object.assign({
+      key, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, isComposing: false, keyCode: 0,
+      target: h.els.hubSearchInput,
+      preventDefault() { flags.prevented = true; },
+      stopPropagation() { flags.stopped = true; },
+      stopImmediatePropagation() { flags.stoppedImmediate = true; },
+      _flags: flags
+    }, extra);
+  };
+
+  // IME 조합 중 Ctrl+K 무시
+  const imeEvt = mkEvent('k', { ctrlKey: true, isComposing: true });
+  h.api.hubSearchGlobalKeydown(imeEvt);
+  assert.equal(h.api.HUB_SEARCH.open, false);
+
+  // 검색 닫힌 상태에서 Escape는 그대로 통과(정플비서가 받아 닫을 수 있음)
+  const passEsc = mkEvent('Escape');
+  h.api.hubSearchGlobalKeydown(passEsc);
+  assert.equal(passEsc._flags.stoppedImmediate, false);
+
+  // Ctrl+K 열기
+  const openEvt = mkEvent('k', { ctrlKey: true });
+  h.api.hubSearchGlobalKeydown(openEvt);
+  assert.equal(h.api.HUB_SEARCH.open, true);
+  assert.equal(openEvt._flags.prevented, true);
+  assert.equal(h.els.hubSearchInput._focused, true);
+
+  // 방향키 이동
+  const total = h.api.HUB_SEARCH.results.length;
+  h.api.hubSearchGlobalKeydown(mkEvent('ArrowDown'));
+  assert.equal(h.api.HUB_SEARCH.active, 1 % total);
+  h.api.hubSearchGlobalKeydown(mkEvent('ArrowUp'));
+  assert.equal(h.api.HUB_SEARCH.active, 0);
+  h.api.hubSearchGlobalKeydown(mkEvent('ArrowUp'));
+  assert.equal(h.api.HUB_SEARCH.active, total - 1);
+
+  // 검색 열린 상태에서 Escape: 검색만 닫고 stopPropagation + stopImmediatePropagation
+  const escEvt = mkEvent('Escape');
+  h.api.hubSearchGlobalKeydown(escEvt);
+  assert.equal(h.api.HUB_SEARCH.open, false);
+  assert.equal(escEvt._flags.prevented, true);
+  assert.equal(escEvt._flags.stopped, true);
+  assert.equal(escEvt._flags.stoppedImmediate, true);
+  assert.equal(h.els.hubSearchBtn._focused, true, '닫기 시 트리거 버튼으로 포커스 복귀');
+
+  // Cmd+K도 동작
+  h.api.hubSearchGlobalKeydown(mkEvent('K', { metaKey: true }));
+  assert.equal(h.api.HUB_SEARCH.open, true);
+  // Enter로 첫 결과 점프 후 닫힘
+  h.api.hubSearchGlobalKeydown(mkEvent('Enter'));
+  assert.equal(h.api.HUB_SEARCH.open, false);
+  assert.ok(h.calls.go.length === 1);
+});
