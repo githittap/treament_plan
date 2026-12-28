@@ -10291,8 +10291,8 @@ const JEV_TRIGGER_META_MAP={
   copy_print_attempt:{label:'복사·인쇄 시도',badgeText:'📋 복사·인쇄 시도',desc:'복사·인쇄 등 내용 저장 시도가 감지됨'},
   high_action_density:{label:'행동 밀도 높음',badgeText:'⚡ 행동 밀도 높음',desc:'짧은 시간 동안 클릭·이동 행동 밀도가 높음'},
   feature_probe:{label:'기능 탐색',badgeText:'🔍 기능 탐색',desc:'여러 사이트 기능을 눌러 탐색함'},
-  ctrl_shortcut_warn:{label:'단축키 경고(Ctrl)',badgeText:'⚠️ Ctrl 단축키 경고',desc:'화면 확대 포함 Ctrl+다른 키 조합 1~2회 입력이 감지됨'},
-  ctrl_3strike:{label:'단축키 3진 아웃',badgeText:'🚨 Ctrl 3진 아웃',desc:'화면 확대 포함 Ctrl+다른 키 조합 3회 이상 입력으로 즉시 차단됨'},
+  ctrl_shortcut_warn:{label:'단축키 경고(Ctrl)',badgeText:'⚠️ Ctrl 단축키 경고',desc:'같은 방문 내 Ctrl+다른 키 조합 1~2회 또는 확대·축소·입력창 내 단축키 입력이 감지됨'},
+  ctrl_3strike:{label:'단축키 3진 아웃',badgeText:'🚨 Ctrl 3진 아웃',desc:'같은 방문 내 확대·축소 및 입력창 밖 Ctrl+다른 키 조합 3회 이상 입력으로 즉시 차단됨'},
   capture_risk_signal:{label:'채증 위험신호',badgeText:'⚠️ 채증 위험신호',desc:'우클릭 2회 이상·복사·인쇄 등 채증 위험 신호가 누적됨'},
   kr_vpn_detected:{label:'한국어 VPN 감지',badgeText:'🚨 한국어 VPN',desc:'외국어 기기·iCloud 비공개 릴레이가 아닌 한국어 방문자의 VPN 접속이 감지됨'},
   andong_unconditional:{label:'안동 무조건 차단',badgeText:'🚨 안동 차단',desc:'안동 지역은 5G·LTE 모바일·와이파이 무관 무조건 차단됨'},
@@ -10640,7 +10640,7 @@ const JEV_WATCH_DEFAULT_CONFIG={
   target_regions:JEV_WATCH_DEFAULT_REGIONS,
   thresholds:{fits_high:0.70,fits_low:0.30,intensity_high:2.0,periodic_monthly_visits:4,deep_recon_sections:3,out_desktop_min_visits:2,out_desktop_min_sections:2,out_desktop_min_dwell_sec:20,lookback_days:90,recent_days:30},
   auto_ban:{enabled:false,reentry_2track_enabled:true,visits_30d_min:5,sections_30d_min:3,visits_30d_require_sensitive:true,days_7d_min:3,days_7d_min_visits_per_day:2,days_7d_require_sensitive:false,ctrl_window_scope:'session',ctrl_warn_only_zoom_and_input:true,fp4_strict_auto_reban_enabled:false,exemption_override_policy:'allow_critical_only',max_per_run:10},
-  messages:{immediate_title:'🚨 [방문자 감시관] 신고수집·퇴사자·경쟁 정탐 의심 감지',digest_title:'📋 [방문자 감시관] 21:00 일일 요약',hub_url:'https://jung-plant.com/hr.html#traffic',footer_guide:'자동 차단 없음 — 관제 화면에서 원장 확인 후 1클릭 처리'}
+  messages:{immediate_title:'🚨 [방문자 감시관] 신고수집·퇴사자·경쟁 정탐 의심 감지',digest_title:'📋 [방문자 감시관] 21:00 일일 요약',hub_url:'https://jung-plant.com/hr.html#traffic',footer_guide:'자동 차단 활성 — 원장 관제 화면에서 결과 확인·1클릭 복구 가능'}
 };
 function jevJsArg(v){
   return esc(String(v==null?'':v).replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r/g,'').replace(/\n/g,' '));
