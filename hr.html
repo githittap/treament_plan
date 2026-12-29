@@ -10562,8 +10562,9 @@ function jevWatch6ProbsHtml(it){
   if(ph!==null)chips.push(`<span class="b ${ph>=70?'no':'mid'}" style="font-size:10px">신고채증 ${ph}%</span>`);
   const pd=pct(it.deep_recon_prob);
   if(pd!==null)chips.push(`<span class="b ${pd>=70?'wait':'mid'}" style="font-size:10px">넓은정탐 ${pd}%</span>`);
-  const pep=pct(it.evidence_vs_pre_purchase_prob);
-  if(pep!==null)chips.push(`<span class="b ${pep>=70?'no':(pep<30?'ok':'mid')}" style="font-size:10px" title="Q4 구매 직전 환자 확인(낮음) vs 반복 채집·감시(높음) 확률입니다.">채증의도 ${pep}%</span>`);
+  const pepRaw=(it.evidence_vs_pre_purchase_prob!=null&&it.evidence_vs_pre_purchase_prob!==''&&Number.isFinite(Number(it.evidence_vs_pre_purchase_prob)))?Number(it.evidence_vs_pre_purchase_prob):null;
+  const pep=pepRaw!==null?Math.round(pepRaw*100):null;
+  if(pepRaw!==null){const pepTxt=(pepRaw<0.30&&pep>=30)?(Math.floor(pepRaw*1000)/10).toFixed(1):String(pep);const pepCls=pepRaw>=0.70?'no':(pepRaw<0.30?'ok':'mid');chips.push(`<span class="b ${pepCls}" style="font-size:10px" title="Q4 구매 직전 환자 확인(30% 미만) vs 반복 채집·감시(높음) 확률입니다.">채증의도 ${pepTxt}%</span>`);}
   const pl=pct(it.local_patient_prob);
   if(pl!==null)chips.push(`<span class="b ${pl>=60?'ok':'mid'}" style="font-size:10px">동네환자 ${pl}%</span>`);
   if(it.pre_purchase_protected===true)chips.push(`<span class="b ok" style="font-size:10px" title="Q4 채증의도 30% 미만 + 위험신호 0건으로 구매 직전 환자 보호가 적용됐습니다.">🛍️ 구매직전 보호</span>`);
@@ -10571,6 +10572,7 @@ function jevWatch6ProbsHtml(it){
   if(geoRel){
     const geoMap={
       high_fixed:{txt:'유선IP(신뢰높음)',cls:'b mid',tip:'가정·사무실 유선 IP라 지역 정확도가 높습니다.'},
+      unknown_kr_fixed:{txt:'국내IP(통신망미확인)',cls:'b mid',tip:'통신망이 유선/모바일로 명확히 구분되지 않은 국내 접속 IP입니다.'},
       low_mobile_cgnat:{txt:'모바일기지국(위치오차)',cls:'b ok',tip:'통신사 공용 모바일 IP라 아산 환자가 천안·수원·서울로 잡힐 수 있어 지역 감점을 하지 않습니다.'},
       proxy_icloud:{txt:'iCloud 릴레이(위치숨김)',cls:'b ok',tip:'아이폰 기본 개인정보 보호 기능으로 위치가 가려진 상태입니다.'},
       untrusted_vpn_dc:{txt:'VPN·DC(신뢰낮음)',cls:'b no',tip:'우회 VPN 또는 클라우드 서버 IP입니다.'},
@@ -12689,7 +12691,7 @@ function jevWatchGetSortedItems(rep){
     effectiveFilter='all';
     filteredItems=allItems;
   }
-  const actRank={immediate_alert:0,fallback_code_only:1,daily_digest:2};
+  const actRank={immediate_alert:0,fallback_code_only:1,daily_digest:2,warning_only:3,pre_purchase_protected:4};
   const items=filteredItems.slice().sort((a,b)=>{
     if(activeSort==='recent'&&hasAnyTs){
       const ta=a&&a.last_seen&&Number.isFinite(Date.parse(String(a.last_seen)))?Date.parse(String(a.last_seen)):0;
@@ -12909,6 +12911,7 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
       :liveLbl==='watch'?'<span class="b">👁️ 주시</span>':'';
     const actBadge=it.action==='immediate_alert'?'<span class="b no">🚨 즉시</span>'
       :it.action==='warning_only'?'<span class="b wait">⚠️ 경고</span>'
+      :it.action==='pre_purchase_protected'?'<span class="b ok">🛍️ 구매직전</span>'
       :it.action==='fallback_code_only'?'<span class="b mid">⚙️ 코드거름</span>'
       :'<span class="b wait">📋 요약</span>';
     const typeBadge=it.suspect_type==='hostile_reporter_or_ex_staff'?'<span class="b no">🎯 신고·퇴사자</span>'
@@ -13026,7 +13029,7 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
       <h2 style="margin:0">🤖 Jev 의심 리포트 <span class="sub">(원장 1클릭 처리 · v3 통합 규칙 적용)</span></h2>
       <div class="chips">${repStatusTags}</div>
     </div>
-    ${rep?`<div class="hint" style="margin:6px 0 8px">전체 방문군 <b>${Number(s.total_clusters||0)}</b>명 → 코드 거름 <b>${Number(s.candidates||0)}</b>명 · 🚨 즉시 보고 <b>${Number(s.immediate_count||0)}</b>건 · <span style="color:#ffd666;font-weight:700">⚠️ 위험경고 ${warnRepCnt}건</span> · 📋 21:00 요약 <b>${Number(s.digest_count||0)}</b>건 · 정상 제외 <b>${Number(s.dropped_count||0)}</b>건${Number(s.auto_ban_preview_count||0)>0?` · ⚡ 자동BAN 후보 <b>${Number(s.auto_ban_preview_count)}</b>건`:''}${pushKpiHtml}</div>`:''}
+    ${rep?`<div class="hint" style="margin:6px 0 8px">전체 방문군 <b>${Number(s.total_clusters||0)}</b>명 → 코드 거름 <b>${Number(s.candidates||0)}</b>명 · 🚨 즉시 보고 <b>${Number(s.immediate_count||0)}</b>건 · <span style="color:#ffd666;font-weight:700">⚠️ 위험경고 ${warnRepCnt}건</span> · 📋 21:00 요약 <b>${Number(s.digest_count||0)}</b>건 · 정상 제외 <b>${Number(s.dropped_count||0)}</b>건${Number(s.pre_purchase_protected_count||0)>0?` (<span style="color:#7fe0a5;font-weight:700">🛍️ 구매직전 보호 ${Number(s.pre_purchase_protected_count)}건 포함</span>)`:''}${Number(s.auto_ban_preview_count||0)>0?` · ⚡ 자동BAN 후보 <b>${Number(s.auto_ban_preview_count)}</b>건`:''}${pushKpiHtml}</div>`:''}
     ${allItems.length?`<div class="rowflex" style="gap:8px;align-items:center;flex-wrap:wrap;margin:0 0 10px">
       <span class="tr-btn-group">
         <button type="button" class="mini${effectiveFilter==='24h'?' stamp':''}" onclick="jevWatchSetView('24h',null)">오늘(24시간) ${items24h.length}건</button>
@@ -14359,8 +14362,8 @@ const TRAFFIC_USAGE_GUIDE_DATA={
     {title:'단축키 3진 아웃 & 채증 위험신호',desc:'Ctrl 횟수는 현재 방문 단위로 초기화되고 보조키(Shift/Alt/Control 등)는 제외합니다. 화면확대(Ctrl +/-)·입력창 편집은 기본 경고만 기록하며(설정 플래그 분리), 우클릭 2회+·복사·인쇄도 위험신호로 누적합니다.'},
     {title:'초정밀 지문 · 브라우저 표식 복구 확인',desc:'초정밀 지문(fp4_strict)은 차단 시각 이후 접속·공유 여부를 확인해 기본 검토 대상으로 분리합니다. 동일 방문 내 저장소 재발급과 캐시(ETag) 복구가 함께 확인되면 「브라우저 표식 복구 확인」으로 표시합니다.'},
     {title:'Jev 정예 3유형 · 7문항 병렬 · LLM 2차 조언(Helium)',desc:'신고·퇴사자 채증형 / 경쟁·대행사 정탐형 / 주기적 반복 감시형 3유형(광고 부정클릭형 제외)과 Noul 5문항(Q4 evidence_vs_pre_purchase_check 구매직전 분리 포함)+Choice 1+Score 1 총 7문항을 1회 병렬 호출하고, 애매·위험 건은 gemini-4-helium(thinkingLevel: medium, maxOutputTokens: 4096, finishReason 절단 방지 폴백)으로 시간순 쉬운 한글 요약(원문 IP·단축키 미전송)을 생성합니다.'},
-    {title:'신규 의미 표식 5종 · 모바일 기지국 위치 오차 보호',desc:'원시 지문 해시 대신 코드가 검증한 의미 표식 5종(inflow_channel·geo_reliability·exemption_context·revisit_hmac_verified·samsung_noise_filtered)만 Jev에 전달합니다. geo_reliability=low_mobile_cgnat(통신사 모바일)이면 아산 환자가 천안·수원·서울로 잡혀도 지역 감점하지 않습니다.'},
-    {title:'구매 직전 환자 보호 문턱 (Q4 < 0.30)',desc:'의료진·수가를 실제 열람한 방문자에 한해 채증의도(Q4) 30% 미만이면서 즉시경보(fits≥0.75 & 심각≥1.8) 아님 + 위험신호·규정 페이지·반복 감시 0건이면 「구매직전 보호」로 정상 무시합니다. state 1,500자 초과 시 짧은 체류 구역부터 줄이되 risk_signals·geo_reliability·contact_clicked는 끝까지 보호합니다.'},
+    {title:'신규 의미 표식 5종 · 모바일 기지국 위치 오차 보호',desc:'행동 빈도·위험신호·열람 경로·연락 클릭과 함께, 원시 지문 해시 대신 코드가 검증한 신규 의미 표식 5종(inflow_channel·geo_reliability·exemption_context·revisit_hmac_verified·samsung_noise_filtered)을 Jev에 전달합니다. geo_reliability=low_mobile_cgnat(통신사 모바일)이면 아산 환자가 천안·수원·서울로 잡혀도 지역 감점하지 않습니다.'},
+    {title:'구매 직전 환자 보호 문턱 (Q4 < 0.30)',desc:'의료진 또는 수가 중 한쪽이라도 실제 열람한 방문자에 한해 채증의도(Q4) 30% 미만이면서 즉시경보(fits≥0.75 & 심각≥1.8) 아님 + 위험신호·규정 페이지·반복 감시 0건이면 「구매직전 보호」로 Jev 경보·요약을 제외하고(일반 방문밀도 자동 차단 후보도 보류, 안동 무면제 초강력차단·원장 차단 기기 재접속 규칙은 제외) 허브에 별도 보호 배지로 표시합니다. state 1,500자 초과 시 짧은 체류 구역부터 줄이되 risk_signals·geo_reliability·contact_clicked는 끝까지 보호합니다.'},
     {title:'면제부(+1) · 원장 전용 열람',desc:'면제부 O 8종(임플란트·교정 랜딩, AI추천, 당근마켓, 네이버 카페, 티스토리, 외국어기기, SNS)은 보호되며, 검색 3종·유료광고 일반·네이버 지도·네이버 블로그·직접 접속은 면제부 X입니다. 단, 안동 접속은 8종 면제부 예외 없음 — 유입 경로와 무관하게 와이파이/유선 IP + 전체 지문(vid·fp2·fp3) 초강력차단(기존 모바일 vid 차단 기기가 새 고정 와이파이로 접속해도 해당 IP 추가 차단 · 통신사 모바일망은 다중 지문 원자 RPC로 vid+비공유 fp2·fp3 차단하며 미배포 404 시 안전 중단[Fail-Closed · 구 RPC 폴백 없음] · 자동 호출 시 기존 감시/메모 비보호 라벨도 차단 승격). 이 사용법 모달은 원장 전용입니다.'},
     {title:'검색어 보이는 경로 vs 숨겨지는 경로',desc:'PC 네이버 지도(searchText)와 일부 네이버 광고(n_query·utm_term)만 실제 검색어가 주소에 남습니다. 네이버·구글·다음 일반 검색은 포털 정책상 검색어를 넘겨주지 않아 도메인만 보입니다. 일반 검색어(🟢)는 정상 환자 보호 단서, 병원명 직접 검색어(🔎)는 참고 단서로 구분 표시합니다.'}
   ],
