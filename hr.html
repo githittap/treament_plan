@@ -8042,9 +8042,18 @@ async function trafficResolveStrongBanTargets(cleanIp,opts){
   };
   const checkExistingLabel=async key=>{
     try{
-      const cur=await sb.from('visitor_ip_labels').select('key,label').eq('key',key);
+      const keyLow=String(key||'').trim().toLowerCase();
+      const sel=sb.from('visitor_ip_labels').select('key,label');
+      const escRe=keyLow.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+      const cur=(sel&&typeof sel.filter==='function')
+        ?await sel.filter('key','imatch','^\\s*'+escRe+'\\s*$')
+        :await sel.eq('key',key);
       if(!cur||cur.error||!Array.isArray(cur.data))return 'label_check_error';
-      if(cur.data[0]&&cur.data[0].label)return 'existing_label:'+String(cur.data[0].label);
+      const rank=lbl=>lbl==='clinic_ignore'?0:(lbl==='auto_ban_exempt'?1:(lbl==='banned'?2:3));
+      const matched=cur.data
+        .filter(r=>r&&r.label&&String(r.key||'').trim().toLowerCase()===keyLow)
+        .sort((a,b)=>rank(String(a.label))-rank(String(b.label)));
+      if(matched[0]&&matched[0].label)return 'existing_label:'+String(matched[0].label);
       return '';
     }catch(_){return 'label_check_error';}
   };
@@ -8274,16 +8283,26 @@ async function trafficResolveCompanionVid(cleanIp,opts){
   const ciIps=new Set(),ciNet6=new Set(),ciVids=new Set();
   ciRows.forEach(x=>{
     if(!x||typeof x.key!=='string')return;
-    if(x.key.startsWith('ip:')){const n=trafficNormalizeIp(x.key.slice(3));if(n)ciIps.add(n);}
-    else if(x.key.startsWith('net6:')){const n6=trafficNormalizeNet6(x.key.slice(5));if(n6)ciNet6.add(n6);}
-    else if(x.key.startsWith('vid:')){const v=trafficNormalizeVid(x.key.slice(4));if(v)ciVids.add(v);}
+    const k=x.key.trim(),kl=k.toLowerCase();
+    if(kl.startsWith('ip:')){const n=trafficNormalizeIp(k.slice(3));if(n)ciIps.add(n);}
+    else if(kl.startsWith('net6:')){const n6=trafficNormalizeNet6(k.slice(5));if(n6)ciNet6.add(n6);}
+    else if(kl.startsWith('vid:')){const v=trafficNormalizeVid(k.slice(4));if(v)ciVids.add(v);}
   });
   if(ciVids.has(cand))return {vid:'',status:'clinic_vid'};
   try{
-    const curV=await sb.from('visitor_ip_labels').select('key,label').eq('key','vid:'+cand);
+    const vidKey='vid:'+cand;
+    const selV=sb.from('visitor_ip_labels').select('key,label');
+    const escVidRe=vidKey.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    const curV=(selV&&typeof selV.filter==='function')
+      ?await selV.filter('key','imatch','^\\s*'+escVidRe+'\\s*$')
+      :await selV.eq('key',vidKey);
     if(!curV||curV.error||!Array.isArray(curV.data))return {vid:'',status:'label_check_error'};
-    if(curV.data[0]&&curV.data[0].label){
-      return {vid:'',status:'existing_label:'+String(curV.data[0].label)};
+    const rankV=lbl=>lbl==='clinic_ignore'?0:(lbl==='auto_ban_exempt'?1:(lbl==='banned'?2:3));
+    const matchedV=curV.data
+      .filter(r=>r&&r.label&&String(r.key||'').trim().toLowerCase()===vidKey)
+      .sort((a,b)=>rankV(String(a.label))-rankV(String(b.label)));
+    if(matchedV[0]&&matchedV[0].label){
+      return {vid:'',status:'existing_label:'+String(matchedV[0].label)};
     }
   }catch(_){return {vid:'',status:'label_check_error'};}
   /* 역조회로 병원 IP 공유 여부 + cleanIp 실제 귀속 확인(대소문자·공백 비표준 VID 및 전체 건수 대조, 오류·빈 결과·잘림 시 생략) */

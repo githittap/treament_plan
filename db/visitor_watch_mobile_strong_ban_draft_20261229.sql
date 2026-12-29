@@ -21,6 +21,7 @@
 --   4) public.visitor_ban_atomic(...) 보강 (기존 9인자 시그니처·동작 100% 보존):
 --      - [Sol R1 B2] v_ip 의 2026-12-16 레거시 보호 IP 거부(legacy_20261216_excluded)
 --      - [Sol R2 B6] v_alias_keys 및 v_ip_key 의 clinic_ignore·auto_ban_exempt 모두 거부(auto_ban_exempt 덮어쓰기 차단)
+--      - [Sol R3 B3] 동반 브라우저(vid:) 기존 라벨 조회를 lower(btrim(l.key)) = v_vid_key + 보호 우선순위 정렬로 보강(대소문자·공백 비표준 키 누락 차단)
 --   5) [Sol R1 B4] public.visitor_ip_labels 문장 단위 BEFORE 트리거(trg_vw_visitor_ip_labels_advisory_lock):
 --      - 허브의 직접 쓰기(excludeCurrentClinicIp/setVisitorLabel 등)도 차단 RPC와 동일한 pg_advisory_xact_lock(hashtext('visitor_watch_ban_lock'))으로 직렬화
 --      - 잠금 순서: RPC·직접 DML 모두 행 잠금 획득 전에 advisory_xact_lock을 먼저 획득 → 데드락 0 · MVCC 레이스 0
@@ -1309,7 +1310,13 @@ begin
 
   if v_vid <> '' then
     v_vid_key := 'vid:' || v_vid;
-    select l.label into v_cur_vid_label from public.visitor_ip_labels l where l.key = v_vid_key for update;
+    perform 1 from public.visitor_ip_labels l
+    where lower(btrim(l.key)) = v_vid_key
+    for update;
+    select l.label into v_cur_vid_label from public.visitor_ip_labels l
+    where lower(btrim(l.key)) = v_vid_key
+    order by case l.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 when 'banned' then 2 else 3 end
+    limit 1;
     if found then
       v_vid_skip := 'existing_label:' || v_cur_vid_label;
     elsif not exists (

@@ -5133,4 +5133,71 @@ test('Sol R1 B2/B4 회귀: 레거시 2026-12-16 IP 차단 가드(허브·SQL 4�
   // 사용법 모달 문구: 모바일 404 폴백 없음(Fail-Closed) 반영 확인
   assert.doesNotMatch(html, /미적용 시 vid 단일 RPC 자동 폴백|404 시 vid 단일 RPC 폴백/);
   assert.match(html, /미배포 404 시 안전 중단\[Fail-Closed · 구 RPC 폴백 없음\]/);
+
+  // Sol R3 B3: 대소문자·공백 비표준 VID 키 보호 조회 (visitor_ban_atomic SQL + hr.html trafficResolveCompanionVid/trafficResolveStrongBanTargets)
+  assert.match(banAtomicMatch[0], /where lower\(btrim\(l\.key\)\) = v_vid_key\s+order by case l\.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 when 'banned' then 2 else 3 end\s+limit 1;/);
+
+  const makeVidCaseCtx = (labelRows, clinicRows = []) => {
+    const c = makeSandbox({
+      ME: { role: 'owner' },
+      fetchAllTrafficLabels: async () => ({ complete: true, data: clinicRows }),
+      sb: {
+        from: tbl => ({
+          select: () => {
+            if (tbl === 'landing_events') {
+              return {
+                eq: () => ({
+                  limit: async () => ({
+                    data: [{ ip: '203.0.113.55', session_id: 's1', event_type: 'page_view', detail: { vid: 'v_upper01' } }],
+                    count: 1,
+                    error: null,
+                  }),
+                }),
+                filter: () => ({
+                  limit: async () => ({
+                    data: [{ ip: '203.0.113.55', session_id: 's1', event_type: 'page_view', detail: { vid: 'v_upper01' } }],
+                    count: 1,
+                    error: null,
+                  }),
+                }),
+              };
+            }
+            if (tbl === 'visitor_ip_labels') {
+              const allLbls = [...labelRows, ...clinicRows];
+              return {
+                filter: async (_col, op, pat) => {
+                  assert.equal(op, 'imatch');
+                  const re = new RegExp(pat, 'i');
+                  return { data: allLbls.filter(r => re.test(r.key)), error: null };
+                },
+                eq: async (col, val) => ({ data: allLbls.filter(r => r[col] === val), error: null }),
+              };
+            }
+            return {};
+          },
+        }),
+      },
+    });
+    vm.runInContext(outerSlice, c);
+    return c;
+  };
+
+  // 1) 대문자/공백 VID가 auto_ban_exempt(및 동시 watch 존재)일 때 보호 우선순위로 auto_ban_exempt 감지
+  const ctxUpperExempt = makeVidCaseCtx([
+    { key: 'vid:v_upper01', label: 'watch' },
+    { key: ' VID:V_UPPER01 ', label: 'auto_ban_exempt' },
+  ]);
+  const resCompExempt = await ctxUpperExempt.trafficResolveCompanionVid('203.0.113.55', {});
+  assert.equal(resCompExempt.vid, '');
+  assert.equal(resCompExempt.status, 'existing_label:auto_ban_exempt');
+
+  const resStrongExempt = await ctxUpperExempt.trafficResolveStrongBanTargets('203.0.113.55', {});
+  assert.equal(resStrongExempt.vid.value, '');
+  assert.equal(resStrongExempt.vid.status, 'existing_label:auto_ban_exempt');
+
+  // 2) 대문자/공백 VID가 clinic_ignore 목록(fetchAllTrafficLabels)에 있을 때도 clinic_vid로 차단
+  const ctxUpperClinic = makeVidCaseCtx([], [{ key: ' VID:V_UPPER01 ', label: 'clinic_ignore' }]);
+  const resCompClinic = await ctxUpperClinic.trafficResolveCompanionVid('203.0.113.55', {});
+  assert.equal(resCompClinic.vid, '');
+  assert.equal(resCompClinic.status, 'clinic_vid');
 });
