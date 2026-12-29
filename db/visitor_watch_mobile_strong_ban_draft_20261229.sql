@@ -83,6 +83,14 @@ begin
   if public._vw_ip_is_clinic(v_obs_ip) then
     return jsonb_build_object('ok', true, 'applied', false, 'reason', 'clinic_ignore_observed_ip');
   end if;
+  if exists (
+    select 1 from public.visitor_ip_labels l
+    where lower(btrim(l.key)) like 'ip:%'
+      and public._vw_norm_ip(substring(btrim(l.key) from 4)) = v_obs_ip
+      and l.label = 'auto_ban_exempt'
+  ) then
+    return jsonb_build_object('ok', true, 'applied', false, 'reason', 'auto_ban_exempt_observed_ip');
+  end if;
 
   select r.p_ok, r.p_items into v_arch_ok, v_items from public._vw_read_archive_items() r;
   if not v_arch_ok then
