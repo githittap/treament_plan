@@ -478,6 +478,17 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
 #trafficTablesWrap[data-tr-active="memo"] [data-tr-sec]:not([data-tr-sec="memo"]):not([data-tr-sec="always"]){display:none!important}
 #trafficTablesWrap[data-tr-active="cal"] [data-tr-sec]:not([data-tr-sec="cal"]):not([data-tr-sec="always"]){display:none!important}
 #trafficTablesWrap[data-tr-active="cfg"] [data-tr-sec]:not([data-tr-sec="cfg"]):not([data-tr-sec="always"]){display:none!important}
+#trafficTablesWrap[data-tr-active="health"] [data-tr-sec]:not([data-tr-sec="health"]):not([data-tr-sec="always"]){display:none!important}
+.tr-health-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;margin-bottom:10px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.03)}
+.tr-health-strip.ok{border-color:rgba(47,217,196,.42);background:rgba(47,217,196,.08)}
+.tr-health-strip.warn{border-color:rgba(250,173,20,.55);background:rgba(250,173,20,.10)}
+.tr-health-strip.critical{border-color:rgba(255,77,79,.75);background:rgba(255,77,79,.15)}
+.tr-health-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px}
+.tr-health-card{border:1px solid var(--line);border-radius:10px;padding:11px 13px;background:rgba(255,255,255,.02);display:flex;flex-direction:column;gap:6px}
+.tr-health-card.ok{border-color:rgba(47,217,196,.35)}
+.tr-health-card.warn{border-color:rgba(250,173,20,.5);background:rgba(250,173,20,.06)}
+.tr-health-card.bad{border-color:rgba(255,77,79,.65);background:rgba(255,77,79,.09)}
+.tr-health-card.unconnected{border-style:dashed;opacity:.88}
 .tr-ban-filters{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:10px}
 .tr-chip{padding:5px 11px;border-radius:99px;font:inherit;font-size:12.5px;font-weight:600;background:var(--panel);border:1px solid var(--line);color:var(--gray);cursor:pointer;white-space:nowrap}
 .tr-chip:hover{color:var(--ink);border-color:var(--mint)}
@@ -7422,7 +7433,7 @@ function trafficErrorStateHtml(title,desc,actHtml){
   return `<div class="tr-error-state"><div><div class="tr-err-title">${esc(title||'불러오지 못했습니다.')}</div><div class="tr-err-desc">${esc(desc||'')}</div></div>${actHtml?`<div class="tr-err-act">${actHtml}</div>`:''}</div>`;
 }
 function setTrafficSubTab(tab){
-  const allowed=['suspect','ban','memo','cal','cfg'];
+  const allowed=['suspect','ban','memo','cal','health','cfg'];
   if(!allowed.includes(tab))return;
   TRAFFIC_SUB_TAB=tab;
   if(typeof document!=='undefined'){
@@ -8808,6 +8819,17 @@ async function excludeCurrentClinicIp(myIp){
   if(error){alert('등록 실패: '+error.message);return;}
   render();
 }
+async function trafficRefreshVisitorWatchSettings(){
+  if(typeof sb==='undefined'||!sb||typeof sb.from!=='function'||typeof SETTINGS!=='object'||!SETTINGS)return;
+  try{
+    const q=sb.from('app_settings').select('key,value');
+    if(!q||typeof q.in!=='function')return;
+    const res=await q.in('key',['visitor_watch.latest_report','visitor_watch.tracker_health','visitor_watch.worker_heartbeat','visitor_watch.ban_archive','visitor_watch.config']);
+    if(res&&!res.error&&Array.isArray(res.data)){
+      res.data.forEach(s=>{if(s&&s.key)SETTINGS[s.key]=s.value;});
+    }
+  }catch(_){}
+}
 async function renderTraffic(m){
   TRAFFIC_APPLY_FILTER=null;
   if(!trafficCanView()){m.innerHTML='<div class="card"><div class="empty">원장 전용 화면입니다.</div></div>';return;}
@@ -8819,7 +8841,8 @@ async function renderTraffic(m){
     fetchAllTrafficLabels(),
     fetch('https://lp.jung-plant.com/api/my-ip').then(r=>r.ok?r.json():null).catch(()=>null),
     sb.rpc('get_longterm_scouts_v2',{p_days:TRAFFIC_LONG_DAYS}),
-    trafficFetchExcludedEvents365d()
+    trafficFetchExcludedEvents365d(),
+    trafficRefreshVisitorWatchSettings()
   ]);
   if(evRes.error){
     m.innerHTML=`<div class="tr-card"><h2>📡 방문자·광고 관제</h2>${trafficErrorStateHtml('방문 기록을 불러오지 못했습니다',`기록을 불러오지 못했습니다: ${evRes.error.message}`,'<button type="button" class="mini stamp" onclick="render()">🔄 다시 불러오기</button>')}</div>`;
@@ -9527,6 +9550,7 @@ async function renderTraffic(m){
       </span>
     </div>
     ${myIpBar}
+    ${(isOwner&&typeof jevWatchComputeHealthModel==='function'&&typeof jevWatchHealthStripHtml==='function')?jevWatchHealthStripHtml(jevWatchComputeHealthModel({settings:SETTINGS,report:jevWatchReport(SETTINGS)})):''}
     <div class="hint" style="margin-bottom:12px">프리미엄 상담랜딩(lp.jung-plant.com)과 공식 홈페이지(jungplantdental.co.kr)의 실시간 접속·기기 흔적·행동 기록입니다. 감시 딱지(🕵️ 경쟁/📣 대행사)를 붙여 두면 해당 IP나 기기가 다시 들어올 때 텔레그램으로 즉시 알림이 갑니다.</div>
     <div class="rowflex" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">
       <a class="mini stamp" href="https://clarity.microsoft.com/projects/view/${esc((typeof jevWatchClarityProjForSite==='function'?jevWatchClarityProjForSite('landing',''):'')||TRAFFIC_CLARITY_PROJECTS.landing)}/dashboard" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 랜딩 녹화·히트맵 (Clarity)</a>
@@ -9670,6 +9694,14 @@ async function renderTraffic(m){
         :'';
     }
     const memoDbAll=typeof trafficMemoDbCollectRows==='function'?trafficMemoDbCollectRows({labelRows:TRAFFIC_LABEL_ROWS,ipLocMap,report:jevWatchReport(SETTINGS),settings:SETTINGS,sessions:allSessions}):[];
+    const healthModel=(isOwner&&typeof jevWatchComputeHealthModel==='function')?jevWatchComputeHealthModel({settings:SETTINGS,report:jevWatchReport(SETTINGS)}):null;
+    const healthStripEl=document.getElementById('trafficHealthStrip');
+    if(healthStripEl&&healthModel&&typeof jevWatchHealthStripHtml==='function'){
+      healthStripEl.outerHTML=jevWatchHealthStripHtml(healthModel);
+    }
+    const healthBadCnt=healthModel?healthModel.signals.filter(s=>s.level==='bad').length:0;
+    const healthWarnCnt=healthModel?healthModel.signals.filter(s=>s.level==='warn').length:0;
+    const healthBadgeTxt=healthBadCnt>0?String(healthBadCnt):(healthWarnCnt>0?String(healthWarnCnt):'');
     const tabBar=document.getElementById('trafficSubTabs');
     if(tabBar){
       const tabDefs=[
@@ -9677,6 +9709,7 @@ async function renderTraffic(m){
         {id:'ban',label:'🚫 차단·복구함',badge:warnActiveCount>0?String(warnActiveCount):(bannedList.length?String(bannedList.length):''),warn:warnActiveCount>0},
         {id:'memo',label:'📝 IP 메모 DB',badge:memoDbAll.length?String(memoDbAll.length):'',warn:false},
         {id:'cal',label:'📅 날짜·방문통계',badge:'',warn:false},
+        {id:'health',label:'🩺 관제 상태',badge:healthBadgeTxt,warn:Boolean(healthBadCnt>0||healthWarnCnt>0)},
         {id:'cfg',label:'⚙️ 감시·통계 설정',badge:'',warn:false}
       ];
       tabBar.innerHTML=tabDefs.map(t=>`<button type="button" role="tab" aria-selected="${TRAFFIC_SUB_TAB===t.id?'true':'false'}" class="tr-tab${TRAFFIC_SUB_TAB===t.id?' on':''}" data-tr-tab="${t.id}" onclick="setTrafficSubTab('${t.id}')">${esc(t.label)}${t.badge?`<span class="tr-tab-badge${t.warn?' warn':''}">${esc(t.badge)}</span>`:''}</button>`).join('');
@@ -9772,6 +9805,7 @@ async function renderTraffic(m){
     <div class="tblwrap"><table><thead><tr><th>구분</th><th>방문</th><th>평균 체류</th><th>카톡·텔레그램</th><th>상담·전화</th><th>단기이탈</th></tr></thead><tbody>${K.chRows}</tbody></table></div>
   </div>
   ${typeof trafficPersonaCardHtml==='function'?trafficPersonaCardHtml(allRows):''}
+  ${(isOwner&&healthModel&&typeof jevWatchHealthPanelHtml==='function')?jevWatchHealthPanelHtml(healthModel):''}
   ${typeof trafficTrackerHealthCardHtml==='function'?trafficTrackerHealthCardHtml({settings:SETTINGS,rows:allRows,isOwner}):''}
   <div class="card" data-tr-sec="cal">
     <h2>최근 방문자 IP·행동 기록 <span class="sub">(${nq?`${sessFiltered.length}건 일치 · `:''}최신 50건)</span></h2>
@@ -14153,7 +14187,7 @@ function trafficCalApplyUrlDeepLink(){
   window._trafficDeepLinkApplied=true;
   const params=new URLSearchParams(location.search||'');
   const trTab=params.get('tr_tab');
-  if(trTab&&['suspect','ban','cal','cfg'].includes(trTab)){
+  if(trTab&&['suspect','ban','memo','cal','health','cfg'].includes(trTab)){
     if(typeof TRAFFIC_SUB_TAB!=='undefined')TRAFFIC_SUB_TAB=trTab;
   }
   const trCal=params.get('tr_cal')||'';
@@ -16624,6 +16658,295 @@ async function saveJevWatchConfig(root){
   await render();
   const afterMsg=root?root.querySelector('#jevWatchSaveMsg'):(typeof document!=='undefined'?document.querySelector('#jevWatchSaveMsg'):null);
   if(afterMsg)afterMsg.textContent='저장됨';
+}
+function jevWatchParseJsonSafe(raw){
+  if(!raw)return null;
+  if(typeof raw==='object')return raw;
+  if(typeof raw==='string'){try{const p=JSON.parse(raw);return(p&&typeof p==='object')?p:null;}catch(_){return null;}}
+  return null;
+}
+function jevWatchComputeHealthModel({report,trackerHealth,workerHeartbeat,banArchive,calState,timelineCache,settings,nowMs}={}){
+  const effSettings=(settings&&typeof settings==='object')?settings:(typeof SETTINGS==='object'&&SETTINGS?SETTINGS:null);
+  const effReport=(report&&typeof report==='object')?report:(effSettings?jevWatchReport(effSettings):null);
+  const directTh=jevWatchParseJsonSafe(trackerHealth)||jevWatchParseJsonSafe(effSettings&&effSettings['visitor_watch.tracker_health']);
+  const repTh=(effReport&&typeof effReport.tracker_health==='object'&&effReport.tracker_health)?effReport.tracker_health:null;
+  const effTh=(directTh||repTh)?Object.assign({},repTh||{},directTh||{}):null;
+  const directHb=jevWatchParseJsonSafe(workerHeartbeat)||jevWatchParseJsonSafe(effSettings&&effSettings['visitor_watch.worker_heartbeat']);
+  const repHb=(effReport&&typeof effReport.worker_heartbeat==='object'&&effReport.worker_heartbeat)?effReport.worker_heartbeat:null;
+  const effHb=directHb||repHb||null;
+  const directArch=jevWatchParseJsonSafe(banArchive)||(effSettings&&typeof banArchiveGet==='function'?banArchiveGet(effSettings):jevWatchParseJsonSafe(effSettings&&effSettings['visitor_watch.ban_archive']));
+  const effCal=(calState&&typeof calState==='object')?calState:(typeof window!=='undefined'&&window._trafficCalState?window._trafficCalState:null);
+  const effTlCache=(timelineCache&&typeof timelineCache==='object')?timelineCache:(typeof jevWatchTimelineCache==='function'?jevWatchTimelineCache():null);
+  const now=Number.isFinite(Number(nowMs))?Number(nowMs):Date.now();
+  const activeChannels=['homepage','homepage_ru','landing','tistory','relay'];
+
+  // 1. 5채널 수집 신선도 (/bio 제외)
+  let s1;
+  if(!effTh||(effTh.channel_stats==null&&typeof effTh.site_ok!=='boolean'&&typeof effTh.cors_ok!=='boolean')){
+    s1={id:'channels_freshness',title:'5채널 수집 신선도',level:'unconnected',critical:true,summary:'추적기 점검 스냅샷 대기',detail:'homepage·homepage_ru·landing·tistory·relay (bio 은퇴)',targetTab:'cfg',targetFilter:{focusId:'trafficTrackerHealthCard'},drillLabel:'추적기 점검 보기 →'};
+  }else{
+    const cStats=(effTh.channel_stats&&typeof effTh.channel_stats==='object')?effTh.channel_stats:{};
+    const failedCh=[];
+    activeChannels.forEach(ch=>{
+      const rec=cStats[ch];
+      if(rec&&typeof rec==='object'&&(rec.ok===false||rec.site_ok===false))failedCh.push(ch);
+    });
+    const alertsArr=Array.isArray(effTh.site_alerts)?effTh.site_alerts.filter(a=>!/^(?:bio)$/i.test(String((a&&a.site)||a||''))):[];
+    const ageMin=(effTh.checked_at&&Number.isFinite(Date.parse(effTh.checked_at)))?Math.max(0,(now-Date.parse(effTh.checked_at))/60000):null;
+    if(effTh.site_ok===false||effTh.cors_ok===false||failedCh.length>0||alertsArr.length>0){
+      const names=failedCh.length?failedCh.join(', '):(alertsArr.map(a=>(a&&a.site)||a).join(', ')||'채널 급감');
+      s1={id:'channels_freshness',title:'5채널 수집 신선도',level:'bad',critical:true,summary:`채널 이상 감지 (${names})`,detail:String(effTh.site_note||effTh.cors_note||'24h vs 4주 중앙값 기준 미달'),targetTab:'cfg',targetFilter:{focusId:'trafficTrackerHealthCard'},drillLabel:'원인 확인 →'};
+    }else if(ageMin!==null&&ageMin>120){
+      s1={id:'channels_freshness',title:'5채널 수집 신선도',level:'warn',critical:true,summary:`점검 ${Math.round(ageMin)}분 경과`,detail:String(effTh.site_note||'5채널 정상이나 점검 시각 지연'),targetTab:'cfg',targetFilter:{focusId:'trafficTrackerHealthCard'},drillLabel:'추적기 점검 보기 →'};
+    }else{
+      s1={id:'channels_freshness',title:'5채널 수집 신선도',level:'ok',critical:true,summary:'5채널 정상 수집 (/bio 분리)',detail:String(effTh.site_note||'homepage·ru·landing·tistory·relay 정상'),targetTab:'cfg',targetFilter:{focusId:'trafficTrackerHealthCard'},drillLabel:'추적기 점검 보기 →'};
+    }
+  }
+
+  // 2. 티스토리·홈 Clarity 녹화/연결율
+  let s2;
+  const covObj=(effTh&&effTh.clarity_coverage&&typeof effTh.clarity_coverage==='object')?effTh.clarity_coverage:null;
+  const claritySites=new Set(['homepage','homepage_ru','tistory','landing','implant','ortho']);
+  let clTotal=0,clLinked=0;
+  if(covObj&&Number(covObj.total)>0){
+    clTotal=Number(covObj.total)||0;
+    clLinked=Number(covObj.linked)||0;
+  }else if(effReport&&Array.isArray(effReport.items)){
+    effReport.items.forEach(it=>{
+      if(!it||typeof it!=='object')return;
+      const sites=[];
+      if(it.first_site)sites.push(String(it.first_site).toLowerCase());
+      if(it.site)sites.push(String(it.site).toLowerCase());
+      if(Array.isArray(it.sites))it.sites.forEach(x=>sites.push(String(x||'').toLowerCase()));
+      const isElig=sites.some(x=>claritySites.has(x));
+      if(!isElig)return;
+      clTotal++;
+      const hasSession=Boolean(it.clarity_player_url||it.clarity_session_id||(Array.isArray(it.visit_timeline)&&it.visit_timeline.some(v=>v&&(v.clarity_player_url||v.clarity_session_id))));
+      if(hasSession)clLinked++;
+    });
+  }
+  if(clTotal===0){
+    s2={id:'clarity_coverage',title:'Clarity 녹화·연결율',level:'unconnected',critical:false,summary:'Clarity 표본 없음',detail:'ztdrdbe1m8·ztdr9m0tp8 연결 세션 대기',targetTab:'suspect',targetFilter:{suspectFilter:'all'},drillLabel:'의심 감시 보기 →'};
+  }else{
+    const pct=Math.round((clLinked/clTotal)*100);
+    const lvl=pct>=70?'ok':(pct>=40?'warn':'bad');
+    s2={id:'clarity_coverage',title:'Clarity 녹화·연결율',level:lvl,critical:false,summary:`연결율 ${pct}% (${clLinked}/${clTotal})`,detail:'티스토리·홈(ztdrdbe1m8) · 랜딩(ztdr9m0tp8) _clsk 확보율',targetTab:'suspect',targetFilter:{suspectFilter:'all'},drillLabel:'의심 감시 보기 →'};
+  }
+
+  // 3. Cloudflare WAF 동기화 지연
+  let s3;
+  const cfSync=effReport&&effReport.sync_health&&effReport.sync_health.cf_sync;
+  if(!cfSync||typeof cfSync!=='object'){
+    s3={id:'cf_waf_sync',title:'Cloudflare WAF 동기화',level:'unconnected',critical:true,summary:'CF 동기화 상태 미수신',detail:'cf_waf_sync_last.json 확인 대기',targetTab:'ban',targetFilter:{banFilter:'all'},drillLabel:'차단·복구함 보기 →'};
+  }else{
+    const cfSt=String(cfSync.status||'').trim().toLowerCase();
+    const isStale60=Boolean(cfSync.stale_60m===true||cfSt==='stale_60m');
+    const isFail=Boolean(cfSync.ok===false||cfSt==='failed'||cfSt==='partial_failed');
+    if(isStale60||isFail){
+      s3={id:'cf_waf_sync',title:'Cloudflare WAF 동기화',level:'bad',critical:true,summary:String(cfSync.reason||(isStale60?'60분+ 미갱신':'동기화 오류')),detail:`상태: ${cfSt||'error'}${cfSync.age_min!=null?` · ${Math.round(cfSync.age_min)}분 경과`:''}`,targetTab:'ban',targetFilter:{banFilter:'all'},drillLabel:'차단 목록 점검 →'};
+    }else if(cfSync.age_min!=null&&Number(cfSync.age_min)>=45){
+      s3={id:'cf_waf_sync',title:'Cloudflare WAF 동기화',level:'warn',critical:true,summary:`동기화 지연 주의 (${Math.round(cfSync.age_min)}분 전)`,detail:'60분 기준 임박',targetTab:'ban',targetFilter:{banFilter:'all'},drillLabel:'차단 목록 보기 →'};
+    }else{
+      s3={id:'cf_waf_sync',title:'Cloudflare WAF 동기화',level:'ok',critical:true,summary:`정상 동기화${cfSync.age_min!=null?` (${Math.round(cfSync.age_min)}분 전)`:''}`,detail:'IP Access Rules 실시간 일치',targetTab:'ban',targetFilter:{banFilter:'all'},drillLabel:'차단 목록 보기 →'};
+    }
+  }
+
+  // 4. 네이버 6계정·구글 광고 제외 일치
+  let s4;
+  const banWal=effReport&&effReport.sync_health&&effReport.sync_health.ban_wal;
+  const archArr=(directArch&&Array.isArray(directArch.items))?directArch.items:null;
+  if(!archArr&&!banWal){
+    s4={id:'ad_sync_parity',title:'네이버·구글 광고 제외 일치',level:'unconnected',critical:true,summary:'광고 제외 기록부 대기',detail:'ban_archive 및 ban_wal 미로드',targetTab:'ban',targetFilter:{banFilter:'all'},drillLabel:'차단·복구함 보기 →'};
+  }else{
+    let pendingCnt=0,remPendingCnt=0,failCnt=0;
+    (archArr||[]).forEach(it=>{
+      if(!it||typeof it!=='object')return;
+      if(/^(vid|fp2|fp3|fp):/i.test(String(it.key||'')))return;
+      const ad=it.ad_sync&&typeof it.ad_sync==='object'?it.ad_sync:{};
+      const nv=String(ad.naver||''),gg=String(ad.google||'');
+      if(nv==='failed'||gg==='failed'||it.status==='failed')failCnt++;
+      if(nv==='pending'||gg==='pending')pendingCnt++;
+      if(nv==='remove_pending'||gg==='remove_pending')remPendingCnt++;
+    });
+    const walUnres=Number((banWal&&banWal.unresolved_total)||0);
+    const walStale=Boolean(banWal&&(banWal.stale_30m===true||banWal.ok===false));
+    if(failCnt>0||walStale){
+      s4={id:'ad_sync_parity',title:'네이버·구글 광고 제외 일치',level:'bad',critical:true,summary:`실패/지연 감지 (실패 ${failCnt} · WAL ${walUnres})`,detail:`반영대기 ${pendingCnt} · 해제대기 ${remPendingCnt}`,targetTab:'ban',targetFilter:{banFilter:'all'},drillLabel:'차단 기록부 점검 →'};
+    }else if(pendingCnt>0||remPendingCnt>0||walUnres>0){
+      s4={id:'ad_sync_parity',title:'네이버·구글 광고 제외 일치',level:'warn',critical:true,summary:`동기화 대기 (반영 ${pendingCnt} · 해제 ${remPendingCnt})`,detail:`WAL 미처리 ${walUnres}건 · 10분 주기 처리 예정`,targetTab:'ban',targetFilter:{banFilter:remPendingCnt>0?'returned':'all'},drillLabel:'대기 항목 보기 →'};
+    }else{
+      s4={id:'ad_sync_parity',title:'네이버·구글 광고 제외 일치',level:'ok',critical:true,summary:'네이버 6계정·구글 정상 일치',detail:'대기·실패 0건',targetTab:'ban',targetFilter:{banFilter:'all'},drillLabel:'차단·복구함 보기 →'};
+    }
+  }
+
+  // 5. 카페24 자체 통계 매칭 정합성 (M4 이전 fail_open_summary 미존재 시 null/미연결 중립 처리)
+  let s5;
+  const mkStatus=String((effTh&&effTh.mkstat_status)||(effReport&&effReport.mkstat_status)||'').trim().toLowerCase();
+  const hasFeedTrunc=Boolean(effReport&&effReport.sync_health&&Object.prototype.hasOwnProperty.call(effReport.sync_health,'feed_truncated'));
+  const feedTrunc=Boolean(effReport&&effReport.sync_health&&effReport.sync_health.feed_truncated);
+  const foObj=(effReport&&effReport.fail_open_summary&&typeof effReport.fail_open_summary==='object')
+    ?effReport.fail_open_summary
+    :((effTh&&effTh.fail_open_summary&&typeof effTh.fail_open_summary==='object')?effTh.fail_open_summary:null);
+  const failOpenHits=(foObj&&(foObj.total_hits!=null||foObj.hits!=null))?Number(foObj.total_hits!=null?foObj.total_hits:foObj.hits):null;
+  const foTxt=failOpenHits===null?'Fail-Open 미연결':`Fail-Open ${failOpenHits}건`;
+  if(!mkStatus&&failOpenHits===null&&!hasFeedTrunc){
+    s5={id:'cafe24_mkstat',title:'카페24 자체통계 정합성',level:'unconnected',critical:true,summary:'자체통계·Fail-Open 미연결',detail:'feed.php 점검 결과 대기 중',targetTab:'cal',targetFilter:{calMode:'all'},drillLabel:'방문통계 보기 →'};
+  }else if(mkStatus==='error'||mkStatus==='fail'||mkStatus==='failed'){
+    s5={id:'cafe24_mkstat',title:'카페24 자체통계 정합성',level:'bad',critical:true,summary:`자체통계 연동 오류 (${mkStatus})`,detail:foTxt,targetTab:'cal',targetFilter:{calMode:'all'},drillLabel:'방문통계 확인 →'};
+  }else if(feedTrunc||(failOpenHits!==null&&failOpenHits>0)){
+    s5={id:'cafe24_mkstat',title:'카페24 자체통계 정합성',level:'warn',critical:true,summary:`${feedTrunc?'피드 잘림 주의':''}${feedTrunc&&failOpenHits>0?' · ':''}${failOpenHits>0?foTxt:''}`.trim(),detail:'카페24 피드·차단 동기화 확인 필요',targetTab:'cal',targetFilter:{calMode:'all'},drillLabel:'방문통계 확인 →'};
+  }else{
+    s5={id:'cafe24_mkstat',title:'카페24 자체통계 정합성',level:'ok',critical:true,summary:`자체통계 정상 · ${foTxt}`,detail:'세션 매칭·피드 정상',targetTab:'cal',targetFilter:{calMode:'all'},drillLabel:'방문통계 보기 →'};
+  }
+
+  // 6. 감시관(visitor_watch_jev.py) 최근 실행 신선도
+  let s6;
+  if(!effReport||!effReport.generated_at){
+    s6={id:'watcher_freshness',title:'감시관 최근 실행 신선도',level:'unconnected',critical:true,summary:'감시관 리포트 미수신',detail:'visitor_watch.latest_report 없음',targetTab:'suspect',targetFilter:{suspectFilter:'all'},drillLabel:'의심 감시 보기 →'};
+  }else{
+    const genMs=Date.parse(String(effReport.generated_at));
+    if(!Number.isFinite(genMs)){
+      s6={id:'watcher_freshness',title:'감시관 최근 실행 신선도',level:'bad',critical:true,summary:'실행 시각 형식 오류',detail:String(effReport.generated_at),targetTab:'suspect',targetFilter:{suspectFilter:'all'},drillLabel:'의심 감시 확인 →'};
+    }else{
+      const ageMin=Math.max(0,(now-genMs)/60000);
+      if(ageMin>90){
+        s6={id:'watcher_freshness',title:'감시관 최근 실행 신선도',level:'bad',critical:true,summary:`${Math.round(ageMin)}분 경과 (90분 초과)`,detail:'PC 예약작업·감시관 실행 중단 의심',targetTab:'suspect',targetFilter:{suspectFilter:'all'},drillLabel:'의심 감시 확인 →'};
+      }else if(ageMin>65){
+        s6={id:'watcher_freshness',title:'감시관 최근 실행 신선도',level:'warn',critical:true,summary:`${Math.round(ageMin)}분 경과 (지연 주의)`,detail:'정상 주기(60분) 약간 초과',targetTab:'suspect',targetFilter:{suspectFilter:'all'},drillLabel:'의심 감시 보기 →'};
+      }else{
+        s6={id:'watcher_freshness',title:'감시관 최근 실행 신선도',level:'ok',critical:true,summary:`정상 가동 (${Math.round(ageMin)}분 전)`,detail:String(effReport.generated_at).replace('T',' ').slice(0,16),targetTab:'suspect',targetFilter:{suspectFilter:'all'},drillLabel:'의심 감시 보기 →'};
+      }
+    }
+  }
+
+  // 7. DB·조회 오류 및 잘림 건수
+  let s7;
+  const lblTrunc=Boolean(effReport&&(effReport.labels_truncated===true||Number(effReport.labels_truncated)>0));
+  const cfgOk=(effReport&&typeof effReport.config_ok==='boolean')?effReport.config_ok:null;
+  const calErr=(effCal&&effCal.allError)?String(effCal.allError):'';
+  const lblLocked=Boolean(typeof TRAFFIC_LABELS_LOCKED!=='undefined'&&TRAFFIC_LABELS_LOCKED);
+  let tlErrCnt=0;
+  if(effTlCache){
+    Object.keys(effTlCache).forEach(k=>{
+      const e=effTlCache[k];
+      if(e&&(e.status==='error'||e.vidError))tlErrCnt++;
+    });
+  }
+  if(!effReport&&!calErr&&!lblLocked&&tlErrCnt===0){
+    s7={id:'db_errors_truncation',title:'DB·조회 오류 및 잘림',level:'unconnected',critical:true,summary:'DB 점검 스냅샷 대기',detail:'리포트·라벨·달력 조회 상태',targetTab:'cfg',targetFilter:{},drillLabel:'설정 보기 →'};
+  }else if(lblTrunc||cfgOk===false||lblLocked||Boolean(calErr)){
+    const reasons=[lblTrunc?'라벨 잘림':'',cfgOk===false?'설정 미로드(차단보류)':'',lblLocked?'딱지목록 잠금':'',calErr?'달력 조회 오류':''].filter(Boolean);
+    s7={id:'db_errors_truncation',title:'DB·조회 오류 및 잘림',level:'bad',critical:true,summary:reasons.join(' · '),detail:calErr||'Fail-Closed 보호 또는 일부 데이터 잘림',targetTab:calErr?'cal':'cfg',targetFilter:{},drillLabel:calErr?'달력 확인 →':'설정 확인 →'};
+  }else if(tlErrCnt>0){
+    s7={id:'db_errors_truncation',title:'DB·조회 오류 및 잘림',level:'warn',critical:true,summary:`타임라인 부분 오류 ${tlErrCnt}건`,detail:'방문자 상세 타임라인 재조회 필요',targetTab:'suspect',targetFilter:{suspectFilter:'all'},drillLabel:'의심 감시 확인 →'};
+  }else{
+    s7={id:'db_errors_truncation',title:'DB·조회 오류 및 잘림',level:'ok',critical:true,summary:'조회 오류·잘림 0건',detail:'설정 로드·라벨 전체 수신 정상',targetTab:'cfg',targetFilter:{},drillLabel:'설정 보기 →'};
+  }
+
+  // 8. PC 밖 Cloudflare Worker Cron 심박 (SETTINGS['visitor_watch.worker_heartbeat'] 직접 우선)
+  let s8;
+  if(!effHb||typeof effHb!=='object'||!effHb.checked_at){
+    s8={id:'cf_worker_heartbeat',title:'PC 밖 CF Worker 심박',level:'unconnected',critical:true,summary:'미연결 (배포 전 대기)',detail:'visitor_watch.worker_heartbeat 미등록',targetTab:'cfg',targetFilter:{focusId:'trafficWorkerHeartbeatInfo'},drillLabel:'설정 보기 →'};
+  }else{
+    const hbMs=Date.parse(String(effHb.checked_at));
+    const hbAge=Number.isFinite(hbMs)?Math.max(0,(now-hbMs)/60000):Infinity;
+    const issues=Array.isArray(effHb.issues)?effHb.issues.filter(Boolean):[];
+    const srcTag=directHb?'SETTINGS 직접조회':'리포트 보조폴백';
+    if(effHb.ok===false||effHb.ban_check_ok===false||effHb.pc_watch_ok===false||hbAge>60){
+      const why=issues.length?issues.join(', '):(effHb.status||(hbAge>60?`심박 ${Math.round(hbAge)}분 지연`:'이상 감지'));
+      s8={id:'cf_worker_heartbeat',title:'PC 밖 CF Worker 심박',level:'bad',critical:true,summary:`비정상 (${why})`,detail:`${srcTag} · ban-check ${effHb.ban_check_status||'-'} · PC감시 ${effHb.pc_watch_age_min!=null?Math.round(effHb.pc_watch_age_min)+'분전':'-'}`,targetTab:'cfg',targetFilter:{focusId:'trafficWorkerHeartbeatInfo'},drillLabel:'원인 확인 →'};
+    }else if(effHb.supabase_read_ok===false||effHb.tracker_site_ok===false||hbAge>30||issues.length>0){
+      s8={id:'cf_worker_heartbeat',title:'PC 밖 CF Worker 심박',level:'warn',critical:true,summary:`주의 (${hbAge>30?Math.round(hbAge)+'분 경과':issues.join(', ')})`,detail:`${srcTag} · 상태 ${effHb.status||'warn'}`,targetTab:'cfg',targetFilter:{focusId:'trafficWorkerHeartbeatInfo'},drillLabel:'설정 확인 →'};
+    }else{
+      s8={id:'cf_worker_heartbeat',title:'PC 밖 CF Worker 심박',level:'ok',critical:true,summary:`정상 (${Math.round(hbAge)}분 전 확인)`,detail:`${srcTag} · ban-check ${effHb.ban_check_status||200} · PC감시 정상`,targetTab:'cfg',targetFilter:{focusId:'trafficWorkerHeartbeatInfo'},drillLabel:'설정 보기 →'};
+    }
+  }
+
+  const signals=[s1,s2,s3,s4,s5,s6,s7,s8];
+  const measured=signals.filter(s=>s.level!=='unconnected');
+  const coveragePct=Math.round((measured.length/signals.length)*100);
+  const score=measured.length
+    ?Math.round((measured.reduce((acc,s)=>acc+(s.level==='ok'?1:(s.level==='warn'?0.5:0)),0)/measured.length)*100)
+    :0;
+  const hasCriticalBad=signals.some(s=>s.critical&&s.level==='bad');
+  const criticalOverride=hasCriticalBad;
+  const status=hasCriticalBad?'critical':((measured.length===0||signals.some(s=>s.level==='warn'||s.level==='bad'))?'warn':'ok');
+  return {status,score,coveragePct,criticalOverride,signals,workerHeartbeat:effHb,heartbeatSource:directHb?'settings':(repHb?'report':'none')};
+}
+function jevWatchHealthStripHtml(model){
+  const m=model||jevWatchComputeHealthModel({});
+  const badge=m.status==='critical'?'<span class="b no">🔴 치명 고장</span>'
+    :(m.status==='warn'?'<span class="b wait">🟠 주의</span>':'<span class="b ok">🟢 정상</span>');
+  const firstBad=m.signals.find(s=>s.critical&&s.level==='bad')||m.signals.find(s=>s.level==='bad')||m.signals.find(s=>s.level==='warn')||null;
+  const hintTxt=firstBad?` · <span style="color:${firstBad.level==='bad'?'#ff9c9e':'#ffd666'}">${esc(firstBad.title)}: ${esc(firstBad.summary)}</span>`:'';
+  const btnTxt=m.status==='critical'?'🩺 치명 원인 보기 →':'🩺 관제 상태 보기 →';
+  return `<div id="trafficHealthStrip" class="tr-health-strip ${esc(m.status)}">
+    <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px">
+      ${badge}
+      <span>건강점수 <b>${esc(String(m.score))}점</b> · 측정커버리지 <b>${esc(String(m.coveragePct))}%</b></span>${hintTxt}
+    </div>
+    <button type="button" class="mini${m.status==='critical'?' stamp':''}" onclick="setTrafficSubTab('health')">${btnTxt}</button>
+  </div>`;
+}
+function jevWatchHealthPanelHtml(model){
+  const m=model||jevWatchComputeHealthModel({});
+  const statusBadge=m.status==='critical'?'<span class="b no">🔴 치명 고장</span>'
+    :(m.status==='warn'?'<span class="b wait">🟠 주의</span>':'<span class="b ok">🟢 정상</span>');
+  const pillFor=lvl=>lvl==='ok'?'<span class="b ok">🟢 정상</span>'
+    :(lvl==='warn'?'<span class="b wait">🟠 주의</span>'
+      :(lvl==='bad'?'<span class="b no">🔴 고장</span>':'<span class="b mid">⚪ 미연결</span>'));
+  const overrideNotice=m.criticalOverride
+    ?`<div class="tr-warn-banner" style="border-color:rgba(255,77,79,.7);background:rgba(255,77,79,.12);margin-top:8px"><div><b style="color:#ff9c9e">🚨 치명 결함 오버라이드 발동</b> <span class="sub">· 점수(${m.score}점)와 무관하게 핵심 신호등 고장이 감지되어 종합 상태를 치명 고장으로 표시합니다.</span></div></div>`
+    :'';
+  const cards=m.signals.map((sig,idx)=>`<div class="tr-health-card ${esc(sig.level)}" data-health-card="${esc(sig.id)}">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+      <b style="font-size:13px">${idx+1}. ${esc(sig.title)}${sig.critical?' <span class="sub" style="font-weight:400">(핵심)</span>':''}</b>
+      ${pillFor(sig.level)}
+    </div>
+    <div style="font-size:12.5px;font-weight:600">${esc(sig.summary)}</div>
+    <div class="sub">${esc(sig.detail)}</div>
+    <div style="margin-top:auto;padding-top:4px">
+      <button type="button" class="mini${sig.level==='bad'?' stamp':''}" data-health-drill="${esc(sig.id)}" onclick="trafficHealthDrilldown('${jevJsArg(sig.targetTab)}',${esc(JSON.stringify(sig.targetFilter||{}))})">${esc(sig.drillLabel||'원인 화면 이동 →')}</button>
+    </div>
+  </div>`).join('');
+  const hb=m.workerHeartbeat;
+  const hbSummary=hb&&hb.checked_at
+    ?`<div class="hint" id="trafficWorkerHeartbeatInfo" style="margin-top:10px"><b>🛰️ CF Worker Cron 심박 상세 (${esc(m.heartbeatSource==='settings'?'SETTINGS 직접조회':'latest_report 폴백')}):</b> 확인시각 ${esc(String(hb.checked_at).replace('T',' ').slice(0,19))} · 상태 <code>${esc(String(hb.status||'-'))}</code> · ban-check <code>${esc(String(hb.ban_check_status||'-'))}</code> · PC감시 경과 ${hb.pc_watch_age_min!=null?esc(String(Math.round(hb.pc_watch_age_min)))+'분':'-'}</div>`
+    :`<div class="hint" id="trafficWorkerHeartbeatInfo" style="margin-top:10px"><b>🛰️ CF Worker Cron 심박:</b> 아직 <code>visitor_watch.worker_heartbeat</code>가 기록되지 않았습니다 (미연결).</div>`;
+  return `<div class="card" id="trafficHealthPanel" data-tr-sec="health">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+      <h2 style="margin:0">🩺 관제 상태 — 8대 신호등</h2>
+      <div class="chips" style="gap:6px">${statusBadge} <span class="b mid">건강점수 ${esc(String(m.score))}점</span> <span class="b mid">측정커버리지 ${esc(String(m.coveragePct))}%</span></div>
+    </div>
+    <div class="hint" style="margin-top:6px">8대 관제 신호등을 실시간 점검합니다. 각 카드의 버튼을 누르면 원인 탭·필터로 즉시 이동(2클릭 드릴다운)합니다.</div>
+    ${overrideNotice}
+    <div class="tr-health-grid">${cards}</div>
+    ${hbSummary}
+  </div>`;
+}
+function trafficHealthDrilldown(targetTab,targetFilter){
+  const tab=String(targetTab||'cfg').trim();
+  if(typeof setTrafficSubTab==='function')setTrafficSubTab(tab);
+  else if(typeof TRAFFIC_SUB_TAB!=='undefined')TRAFFIC_SUB_TAB=tab;
+  const f=(targetFilter&&typeof targetFilter==='object')?targetFilter:{};
+  if(tab==='suspect'&&f.suspectFilter&&typeof jevWatchSetView==='function'){
+    try{jevWatchSetView(f.suspectFilter,null);}catch(_){}
+  }else if(tab==='ban'&&f.banFilter&&typeof setTrafficBanFilter==='function'){
+    try{setTrafficBanFilter(f.banFilter);}catch(_){}
+  }else if(tab==='cal'&&f.calMode&&typeof trafficCalSetMode==='function'){
+    try{trafficCalSetMode(f.calMode);}catch(_){}
+  }
+  if(f.focusId&&typeof document!=='undefined'){
+    const el=document.getElementById(String(f.focusId));
+    if(el&&typeof el.scrollIntoView==='function'){
+      try{el.scrollIntoView({behavior:'smooth',block:'start'});}catch(_){}
+    }
+  }else if(typeof document!=='undefined'){
+    const wrap=document.getElementById('trafficTablesWrap');
+    if(wrap&&typeof wrap.scrollIntoView==='function'){
+      try{wrap.scrollIntoView({behavior:'smooth',block:'nearest'});}catch(_){}
+    }
+  }
 }
 /* jev-visitor-watch:test-end */
 /* mkstat-config:test-start */

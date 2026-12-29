@@ -6243,3 +6243,205 @@ test('M2-A: 달력 경합 가드(allReqSeq/monthReqSeq/home403ReqSeq), jevWatchI
   assert.equal(unkVisits[0].siteInfo.key, 'implant');
   assert.equal(unkVisits[1].siteInfo.key, 'homepage');
 });
+
+test('M3-A: #trafficHealthStrip · 8대 신호등 · 치명결함 빨간 오버라이드 · 2클릭 드릴다운 · SETTINGS worker_heartbeat 우선', () => {
+  const nowMs = Date.parse('2026-12-29T15:00:00+09:00');
+  const isoAgo = min => new Date(nowMs - min * 60000).toISOString();
+  const baseHealthyArgs = {
+    nowMs,
+    report: {
+      generated_at: isoAgo(10),
+      config_ok: true,
+      labels_truncated: false,
+      mkstat_status: 'ok',
+      fail_open_summary: { total_hits: 0 },
+      sync_health: {
+        cf_sync: { ok: true, status: 'synced', age_min: 5 },
+        ban_wal: { ok: true, unresolved_total: 0, stale_30m: false },
+        feed_truncated: false,
+      },
+      items: [
+        { ip: '1.1.1.1', sites: ['tistory'], clarity_session_id: 'cs1', clarity_player_url: 'https://clarity.microsoft.com/player/ztdrdbe1m8/c1/cs1' },
+        { ip: '2.2.2.2', sites: ['homepage_ru'], clarity_session_id: 'cs2' },
+        { ip: '3.3.3.3', sites: ['bio'] }, // Clarity 대상 외 채널
+      ],
+    },
+    trackerHealth: {
+      checked_at: isoAgo(15),
+      site_ok: true,
+      cors_ok: true,
+      mkstat_status: 'ok',
+      channel_stats: {
+        homepage: { ok: true, count_24h: 10, median_28d: 8 },
+        homepage_ru: { ok: true, count_24h: 4, median_28d: 3 },
+        landing: { ok: true, count_24h: 12, median_28d: 10 },
+        tistory: { ok: true, count_24h: 5, median_28d: 4 },
+        relay: { ok: true, count_24h: 3, median_28d: 3 },
+        bio: { ok: false, count_24h: 0, median_28d: 0 }, // 은퇴 채널은 정상 판정에 영향 없음
+      },
+    },
+    banArchive: { items: [{ key: 'ip:9.9.9.9', ip: '9.9.9.9', ad_sync: { naver: 'synced', google: 'synced' } }] },
+    settings: {
+      'visitor_watch.worker_heartbeat': JSON.stringify({
+        checked_at: isoAgo(5),
+        ok: true,
+        status: 'ok',
+        pc_watch_ok: true,
+        pc_watch_age_min: 10,
+        ban_check_ok: true,
+        ban_check_status: 200,
+        supabase_read_ok: true,
+        tracker_site_ok: true,
+        issues: [],
+      }),
+    },
+    calState: { allError: '' },
+    timelineCache: {},
+  };
+
+  const ctx = makeSandbox({ window: {}, SETTINGS: baseHealthyArgs.settings });
+  const mOk = ctx.jevWatchComputeHealthModel(baseHealthyArgs);
+  assert.equal(mOk.signals.length, 8);
+  assert.equal(mOk.status, 'ok');
+  assert.equal(mOk.score, 100);
+  assert.equal(mOk.coveragePct, 100);
+  assert.equal(mOk.criticalOverride, false);
+  assert.ok(mOk.signals.every(s => s.level === 'ok'));
+
+  // 2) 치명 결함 빨간 오버라이드: 7/8 ok(88점)인데 1개 핵심 신호(cf_waf_sync)가 bad면 critical 강제
+  const critArgs = {
+    ...baseHealthyArgs,
+    report: {
+      ...baseHealthyArgs.report,
+      sync_health: { ...baseHealthyArgs.report.sync_health, cf_sync: { ok: false, status: 'stale_60m', stale_60m: true, age_min: 75 } },
+    },
+  };
+  const mCrit = ctx.jevWatchComputeHealthModel(critArgs);
+  assert.equal(mCrit.score, 88);
+  assert.equal(mCrit.coveragePct, 100);
+  assert.equal(mCrit.criticalOverride, true);
+  assert.equal(mCrit.status, 'critical');
+  const stripCrit = ctx.jevWatchHealthStripHtml(mCrit);
+  assert.match(stripCrit, /id="trafficHealthStrip"/);
+  assert.match(stripCrit, /🔴 치명 고장/);
+  assert.match(stripCrit, /건강점수 <b>88<\/b>|건강점수 <b>88점<\/b>/);
+  assert.match(stripCrit, /측정커버리지 <b>100%<\/b>/);
+  assert.match(stripCrit, /onclick="setTrafficSubTab\('health'\)"/);
+
+  // 비핵심 신호(clarity_coverage)만 bad이면 criticalOverride=false, status='warn'
+  const warnNonCrit = ctx.jevWatchComputeHealthModel({
+    ...baseHealthyArgs,
+    report: {
+      ...baseHealthyArgs.report,
+      items: [
+        { ip: '1.1.1.1', sites: ['tistory'], clarity_session_id: '' },
+        { ip: '2.2.2.2', sites: ['homepage'], clarity_session_id: '' },
+        { ip: '3.3.3.3', sites: ['landing'], clarity_session_id: '' },
+      ],
+    },
+  });
+  assert.equal(warnNonCrit.criticalOverride, false);
+  assert.equal(warnNonCrit.status, 'warn');
+
+  // 3) M4 이전 fail_open_summary 미존재 + worker_heartbeat 미연결 중립 처리 (가짜 치명/0 오인 금지)
+  const preDeployArgs = {
+    ...baseHealthyArgs,
+    report: {
+      ...baseHealthyArgs.report,
+      mkstat_status: undefined,
+      fail_open_summary: undefined,
+      sync_health: { cf_sync: { ok: true, status: 'synced', age_min: 5 }, ban_wal: { ok: true, unresolved_total: 0 } },
+    },
+    trackerHealth: { ...baseHealthyArgs.trackerHealth, mkstat_status: undefined },
+    settings: {},
+  };
+  const ctxPre = makeSandbox({ window: {}, SETTINGS: {} });
+  const mPre = ctxPre.jevWatchComputeHealthModel(preDeployArgs);
+  const sigMk = mPre.signals.find(s => s.id === 'cafe24_mkstat');
+  const sigHb = mPre.signals.find(s => s.id === 'cf_worker_heartbeat');
+  assert.equal(sigMk.level, 'unconnected');
+  assert.match(sigMk.summary, /미연결/);
+  assert.doesNotMatch(sigMk.summary, /0건/);
+  assert.equal(sigHb.level, 'unconnected');
+  assert.equal(mPre.coveragePct, 75);
+  assert.equal(mPre.score, 100);
+  assert.equal(mPre.status, 'ok');
+
+  // mkstat_status='ok' 이고 fail_open_summary만 없을 때는 ok + 'Fail-Open 미연결'
+  const mPreMk = ctxPre.jevWatchComputeHealthModel({
+    ...preDeployArgs,
+    trackerHealth: { ...baseHealthyArgs.trackerHealth, mkstat_status: 'ok' },
+  });
+  const sigMkOk = mPreMk.signals.find(s => s.id === 'cafe24_mkstat');
+  assert.equal(sigMkOk.level, 'ok');
+  assert.match(sigMkOk.summary, /Fail-Open 미연결/);
+
+  // 4) SETTINGS['visitor_watch.worker_heartbeat'] 직접 값이 latest_report 폴백보다 우선
+  const mHbOverride = ctx.jevWatchComputeHealthModel({
+    ...baseHealthyArgs,
+    report: {
+      ...baseHealthyArgs.report,
+      worker_heartbeat: { checked_at: isoAgo(120), ok: false, status: 'stale', pc_watch_ok: false },
+    },
+    settings: {
+      'visitor_watch.worker_heartbeat': JSON.stringify({
+        checked_at: isoAgo(3),
+        ok: true,
+        status: 'ok',
+        pc_watch_ok: true,
+        pc_watch_age_min: 10,
+        ban_check_ok: true,
+        ban_check_status: 200,
+        supabase_read_ok: true,
+        tracker_site_ok: true,
+        issues: [],
+      }),
+    },
+  });
+  assert.equal(mHbOverride.heartbeatSource, 'settings');
+  assert.equal(mHbOverride.signals.find(s => s.id === 'cf_worker_heartbeat').level, 'ok');
+
+  // SETTINGS worker_heartbeat가 stale(>30m warn, >60m/ok=false bad)인 경우
+  const mHbWarn = ctx.jevWatchComputeHealthModel({
+    ...baseHealthyArgs,
+    settings: {
+      'visitor_watch.worker_heartbeat': JSON.stringify({
+        checked_at: isoAgo(40), ok: true, status: 'warn', pc_watch_ok: true, ban_check_ok: true, supabase_read_ok: true,
+      }),
+    },
+  });
+  assert.equal(mHbWarn.signals.find(s => s.id === 'cf_worker_heartbeat').level, 'warn');
+
+  // 5) 관제 상태 패널 렌더 + 2클릭 드릴다운
+  const panelHtml = ctx.jevWatchHealthPanelHtml(mCrit);
+  assert.match(panelHtml, /id="trafficHealthPanel"/);
+  assert.match(panelHtml, /data-tr-sec="health"/);
+  assert.match(panelHtml, /치명 결함 오버라이드 발동/);
+  for (const sig of mCrit.signals) {
+    assert.match(panelHtml, new RegExp(`data-health-card="${sig.id}"`));
+    assert.match(panelHtml, new RegExp(`data-health-drill="${sig.id}"`));
+  }
+
+  const drillCalls = [];
+  const drillCtx = makeSandbox({
+    window: { _jevWatchFilter: '24h' },
+    setTrafficSubTab: tab => drillCalls.push(['tab', tab]),
+    setTrafficBanFilter: f => drillCalls.push(['banFilter', f]),
+    document: {
+      getElementById: () => ({ scrollIntoView: () => drillCalls.push(['scroll']) }),
+    },
+  });
+  drillCtx.trafficHealthDrilldown('ban', { banFilter: 'warn' });
+  drillCtx.trafficHealthDrilldown('suspect', { suspectFilter: 'all' });
+  assert.deepEqual(drillCalls, [['tab', 'ban'], ['banFilter', 'warn'], ['scroll'], ['tab', 'suspect'], ['scroll']]);
+  assert.equal(drillCtx.window._jevWatchFilter, 'all');
+
+  // 6) hr.html 정적 배선 + 기존 기능 보존 확인
+  assert.match(html, /#trafficTablesWrap\[data-tr-active="health"\]/);
+  assert.match(html, /id:'health',label:'🩺 관제 상태'/);
+  assert.match(html, /async function trafficRefreshVisitorWatchSettings\(/);
+  assert.match(html, /jevWatchPushKpi/);
+  assert.match(html, /jevWatchPushHashHtml/);
+  assert.match(html, /allReqSeq/);
+  assert.match(html, /typeof it\.warning_risk==='boolean'/);
+});
