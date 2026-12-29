@@ -76,7 +76,9 @@ function makeHarness({
   tabRoles = {},
   tabOverrides = {},
   mdeckDecks = null,
+  notionNotes = null,
   dbDecks = [],
+  dbNotes = [],
   dbError = null,
   customWorkDocs = null,
   bonusLeaveOk = true,
@@ -109,7 +111,8 @@ function makeHarness({
   if (saiInitiallyOpen) els.saiDrawer.classList.add('open');
   if (saiChatPaneActive) els.saiPaneChat.classList.add('active');
   const docListeners = [];
-  const calls = { go: [], openTool: [], mdeckOpen: [], winOpen: [], saiOpen: 0, saiToggle: 0, dbQueries: 0, renderNav: 0 };
+  const calls = { go: [], openTool: [], mdeckOpen: [], winOpen: [], saiOpen: 0, saiOpenNote: [], saiToggle: 0, dbQueries: 0, dbNotesQueries: 0, renderNav: 0 };
+  const winListeners = {};
   const doc = {
     activeElement: els.hubSearchBtn,
     getElementById: k => els[k] || null,
@@ -119,11 +122,15 @@ function makeHarness({
     open: (url, target, feat) => {
       calls.winOpen.push({ url, target, feat });
       return popupOk ? { opener: 'win' } : null;
-    }
+    },
+    addEventListener: (t, fn) => { (winListeners[t] = winListeners[t] || []).push(fn); },
+    dispatchEvent: evt => { (winListeners[evt.type] || []).forEach(fn => fn(evt)); }
   };
   if (staffAiMode === 'open') {
     win.StaffAiDrawer = {
       open() { calls.saiOpen++; els.saiDrawer.classList.add('open'); els.saiDrawer.setAttribute('aria-hidden', 'false'); },
+      openNote(id) { calls.saiOpenNote.push(id); calls.saiOpen++; els.saiDrawer.classList.add('open'); els.saiDrawer.setAttribute('aria-hidden', 'false'); return Promise.resolve(true); },
+      getNotes() { return Array.isArray(notionNotes) ? notionNotes : []; },
       toggle() { calls.saiToggle++; els.saiDrawer.classList.toggle('open'); }
     };
   } else if (staffAiMode === 'toggle_only') {
@@ -144,13 +151,17 @@ function makeHarness({
   };
   const sb = {
     from(table) {
-      calls.dbQueries++;
+      if (table === 'staff_ai_manual_chunks') calls.dbNotesQueries++;
+      else calls.dbQueries++;
       const q = {
-        table, cols: '', orders: [],
+        table, cols: '', orders: [], filters: [],
         select(c) { this.cols = c; return this; },
+        eq(c, v) { this.filters.push([c, v]); return this; },
         order(col, opt) { this.orders.push({ col, opt }); return this; },
+        limit() { return this; },
         then(res, rej) {
-          const out = dbError ? { data: null, error: dbError } : { data: dbDecks, error: null };
+          const rows = table === 'staff_ai_manual_chunks' ? dbNotes : dbDecks;
+          const out = dbError ? { data: null, error: dbError } : { data: rows, error: null };
           return Promise.resolve(out).then(res, rej);
         }
       };
@@ -199,11 +210,12 @@ function makeHarness({
      const __origRenderNav = renderNav;
      renderNav = function(){ __calls.renderNav++; return __origRenderNav(); };
      if(${JSON.stringify(mdeckDecks !== null)}) MDECK.decks = ${JSON.stringify(mdeckDecks)};
+     if(${JSON.stringify(notionNotes !== null)}) HUB_SEARCH.notes = ${JSON.stringify(notionNotes)};
      this.api = {
        HUB_SEARCH, TABS, MENU, TOOL_CARDS, MDECK,
        visibleTabKeys, toolsVisibleCards, toolCanSee,
        hubSearchCanUseStaffAi, hubSearchSafeUrl, hubSearchBuildItems, hubSearchFilterItems,
-       hubSearchRenderHtml, hubSearchExecute, hubSearchEnsureDecks,
+       hubSearchRenderHtml, hubSearchExecute, hubSearchEnsureDecks, hubSearchEnsureNotes,
        hubSearchRecentStorageKey, hubSearchLoadRecent, hubSearchSaveRecent, hubSearchRecordRecent,
        hubSearchGlobalKeydown, openHubSearch, closeHubSearch, hubSearchActivate,
        getState: () => ({ TAB, TOOLS_OPEN, WORK_DOC_QUERY, WORK_DOC_GUIDE_OPEN, mdeckActive: MDECK.active, mdeckMode: MDECK.mode, mdeckId: MDECK.id })
@@ -217,7 +229,7 @@ test('hr.html 파일 무결성·CRLF·BOM 0·staff-ai-drawer.js 버전·z-index 
   const buf = fs.readFileSync(path.join(ROOT, 'hr.html'));
   assert.notEqual(buf[0], 0xef, 'BOM 금지');
   assert.equal((hrRaw.match(/[^\r]\n/g) || []).length, 0, 'LF 단독 줄바꿈 금지(CRLF 보존)');
-  assert.match(hr, /<script src="staff-ai-drawer\.js\?v=2026122801"><\/script>/);
+  assert.match(hr, /<script src="staff-ai-drawer\.js\?v=2026123001"><\/script>/);
   assert.match(hr, /id="hubSearchBtn"/);
   assert.match(hr, /id="hubSearchMask"/);
 
@@ -579,17 +591,60 @@ test('🤖 정플비서 바로열기: 키워드 매칭·열림 보장(재실행 
   assert.equal(dep.api.hubSearchBuildItems().some(x => x.kind === 'action' && x.id === 'staff_ai'), false);
 });
 
-test('hub-texts.js 캐시 버전 갱신 및 hubsearch.* 26개 문구 정식 등록·기본값 일치', () => {
-  assert.match(hr, /<script src="hub-texts\.js\?v=2026122903"><\/script>/);
+test('통합검색 notion_note 연동: 권한 필터·openNote 실행·deputy 미조회·stale 차단·변경 이벤트 무효화', async () => {
+  const sampleNotes = [
+    { id: 'notion_note:pub-1', source_kind: 'notion_note', dept: '데스크', title: '신환 응대 노션 노트', summary: '접수 인사', keywords: ['응대'], visibility_scope: 'public_all', published: true },
+    { id: 'notion_note:priv-1', source_kind: 'notion_note', dept: '인사·규정', title: '원장 메모 노션 노트', summary: '내부', keywords: [], visibility_scope: 'owner_only_private', published: false },
+    { id: 'notion_note:bad <img src=x>', source_kind: 'notion_note', dept: '데스크', title: 'XSS ID 차단', summary: '', keywords: [], visibility_scope: 'public_all', published: true },
+    { id: 'seed:skip-1', source_kind: 'seed_manual', dept: '공통', title: '시드 제외', summary: '', keywords: [], visibility_scope: 'public_all', published: true }
+  ];
+
+  // staff: public_all+published만 노출, priv-1/잘못된 ID/seed_manual 제외, openNote 실행+최근 기록
+  const staff = makeHarness({ role: 'staff', dept: '데스크', notionNotes: sampleNotes });
+  const sNotes = plain(staff.api.hubSearchBuildItems()).filter(x => x.kind === 'notion_note');
+  assert.deepEqual(sNotes.map(x => x.id), ['notion_note:pub-1']);
+  assert.ok(staff.api.hubSearchFilterItems(staff.api.hubSearchBuildItems(), '신환 응대').some(x => x.id === 'notion_note:pub-1'));
+  assert.equal(staff.api.hubSearchExecute({ kind: 'notion_note', id: 'notion_note:priv-1' }), false);
+  assert.equal(staff.api.hubSearchExecute({ kind: 'notion_note', id: 'notion_note:bad <img src=x>' }), false);
+  assert.equal(staff.api.hubSearchExecute({ kind: 'notion_note', id: 'notion_note:pub-1' }), true);
+  assert.deepEqual(staff.calls.saiOpenNote, ['notion_note:pub-1']);
+  assert.equal(staff.els.saiDrawer.classList.contains('open'), true);
+  assert.deepEqual(plain(staff.api.hubSearchLoadRecent(staff.ctx.ME)), ['note:notion_note:pub-1']);
+
+  // manager: owner_only_private·초안도 노출 + openNote 허용
+  const mgr = makeHarness({ role: 'manager', notionNotes: sampleNotes });
+  const mNotes = plain(mgr.api.hubSearchBuildItems()).filter(x => x.kind === 'notion_note');
+  assert.deepEqual(mNotes.map(x => x.id), ['notion_note:pub-1', 'notion_note:priv-1']);
+  assert.equal(mgr.api.hubSearchExecute({ kind: 'notion_note', id: 'notion_note:priv-1' }), true);
+
+  // deputy: 0건 + DB 조회 자체 안 함
+  const dep = makeHarness({ role: 'deputy', dbNotes: sampleNotes });
+  await dep.api.hubSearchEnsureNotes();
+  assert.equal(dep.calls.dbNotesQueries, 0);
+  assert.equal(dep.api.hubSearchBuildItems().some(x => x.kind === 'notion_note'), false);
+
+  // 최초 1회 조회 + staff-ai:notes-changed 이벤트 시 캐시 무효화
+  const fresh = makeHarness({ role: 'manager', dbNotes: sampleNotes });
+  await fresh.api.hubSearchEnsureNotes();
+  await fresh.api.hubSearchEnsureNotes();
+  assert.equal(fresh.calls.dbNotesQueries, 1);
+  assert.ok(fresh.api.hubSearchBuildItems().some(x => x.id === 'notion_note:priv-1'));
+  fresh.ctx.window.dispatchEvent({ type: 'staff-ai:notes-changed' });
+  assert.equal(fresh.api.HUB_SEARCH.notesFetched, false);
+  assert.equal(fresh.api.HUB_SEARCH.notes, null);
+});
+
+test('hub-texts.js 캐시 버전 갱신 및 hubsearch.* 30개 문구 정식 등록·기본값 일치', () => {
+  assert.match(hr, /<script src="hub-texts\.js\?v=2026123001"><\/script>/);
   const textsSrc = fs.readFileSync(path.join(ROOT, 'hub-texts.js'), 'utf8');
   const textsBlock = between(textsSrc, '/* hub-texts:test-start */', '/* hub-texts:test-end */');
   const c = {};
   vm.createContext(c);
   vm.runInContext(`${textsBlock};this.api={hubTextDefs,hubTextSetOverrides,hubText};`, c);
   const defs = c.api.hubTextDefs().filter(d => d.key.startsWith('hubsearch.'));
-  assert.equal(defs.length, 26, 'hubsearch.* 키 수 = 26');
+  assert.equal(defs.length, 30, 'hubsearch.* 키 수 = 30');
   const byKey = new Map(defs.map(d => [d.key, d]));
-  assert.equal(byKey.size, 26, '중복 키 없음');
+  assert.equal(byKey.size, 30, '중복 키 없음');
   for (const d of defs) {
     assert.equal(d.screen, '🔍 통합 검색');
     assert.ok(d.where && d.def.length > 0, `${d.key} 설명·기본값 필수`);

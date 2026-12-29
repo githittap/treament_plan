@@ -2,7 +2,7 @@
    - 공개 GitHub 저장소 보호 원칙: 병원 매뉴얼 원문·연락처·퀴즈·API 키를 코드에 넣지 않음.
    - 모든 매뉴얼·설정·퀴즈·빈칸 장부는 Supabase RLS 보호 표에서 로그인 직원 JWT로 읽음.
    - 기공차트(ledger)·교정보드(ortho_cases)는 외부 AI 서버로 절대 보내지 않고 로그인 직원 권한으로 직접 조회함.
-   - hr.html은 헤더 버튼 #staffAiBtn, <script src="staff-ai-drawer.js?v=2026122801">, onAuthed()의 StaffAiDrawer.init()만 연결함.
+   - hr.html은 헤더 버튼 #staffAiBtn, <script src="staff-ai-drawer.js?v=2026123001">, onAuthed()의 StaffAiDrawer.init()만 연결함.
    © 2026 Jung · 아산정플란트치과 */
 (function (root) {
   'use strict';
@@ -79,6 +79,14 @@
   };
   const SAI_DEPARTMENTS = ['진료실', '데스크', '기공실', '상담·운영', '원장·실장'];
   const SAI_QUIZ_CATS = ['진료실', '데스크', '기공실', '보철프로토콜'];
+  const SAI_NOTE_DEPTS = ['공통', '진료실', '데스크', '기공실', '상담·운영', '인사·규정'];
+  const SAI_NOTE_ALLOWED_DEPTS = ['진료실', '데스크', '기공실', '상담·운영', '인사·규정'];
+  const SAI_NOTE_SCOPES = [
+    { key: 'owner_only_private', label: '원장전용', pill: 'red' },
+    { key: 'manager_chief_only', label: '관리자', pill: 'amber' },
+    { key: 'dept_only', label: '부서전용', pill: 'blue' },
+    { key: 'public_all', label: '전직원', pill: 'green' }
+  ];
 
   function saiEsc(str) {
     return String(str == null ? '' : str)
@@ -203,6 +211,74 @@
   function saiCanAdmin(me) {
     const role = me && me.role;
     return Boolean(me && me.approved === true && (role === 'owner' || role === 'chief'));
+  }
+
+  function saiCanEditNotes(me) {
+    const role = me && me.role;
+    return Boolean(me && me.approved === true && (role === 'owner' || role === 'chief' || role === 'manager'));
+  }
+
+  function saiNoteScopeMeta(scope) {
+    const s = String(scope || 'owner_only_private');
+    return SAI_NOTE_SCOPES.find(function (x) { return x.key === s; }) || SAI_NOTE_SCOPES[0];
+  }
+
+  function saiValidateNoteDraft(draft) {
+    const d = draft && typeof draft === 'object' ? draft : {};
+    const title = String(d.title || '').trim();
+    if (!title) return { ok: false, error: '제목을 입력해 주세요.' };
+    if (title.length > 120) return { ok: false, error: '제목은 120자 이내로 입력해 주세요.' };
+    const deptRaw = String(d.dept || '공통').trim();
+    const dept = SAI_NOTE_DEPTS.indexOf(deptRaw) !== -1 ? deptRaw : '공통';
+    const scope = String(d.visibility_scope || 'owner_only_private').trim();
+    if (!SAI_NOTE_SCOPES.some(function (x) { return x.key === scope; })) {
+      return { ok: false, error: '공개 범위를 다시 선택해 주세요.' };
+    }
+    const allowedRaw = Array.isArray(d.allowed_depts) ? d.allowed_depts : [];
+    const allowedSeen = {};
+    const allowedDepts = [];
+    allowedRaw.forEach(function (v) {
+      const s = String(v || '').trim();
+      if (SAI_NOTE_ALLOWED_DEPTS.indexOf(s) !== -1 && !allowedSeen[s]) {
+        allowedSeen[s] = true;
+        allowedDepts.push(s);
+      }
+    });
+    if (scope === 'dept_only' && allowedDepts.length === 0) {
+      return { ok: false, error: '부서전용은 허용 부서를 1개 이상 선택해 주세요.' };
+    }
+    const kwSrc = Array.isArray(d.keywords) ? d.keywords.join(',') : String(d.keywords || '');
+    const kwSeen = {};
+    const keywords = [];
+    kwSrc.split(/[,\r\n]+/).forEach(function (v) {
+      const s = v.trim();
+      if (s && !kwSeen[s] && keywords.length < 30) {
+        kwSeen[s] = true;
+        keywords.push(s.slice(0, 40));
+      }
+    });
+    const clSrc = Array.isArray(d.checklist) ? d.checklist.join('\n') : String(d.checklist || '');
+    const checklist = clSrc.split(/\r?\n/).map(function (v) { return v.trim(); }).filter(Boolean).slice(0, 30);
+    return {
+      ok: true,
+      value: {
+        title: title,
+        dept: dept,
+        visibility_scope: scope,
+        allowed_depts: scope === 'dept_only' ? allowedDepts : [],
+        published: d.published === true,
+        summary: String(d.summary || '').trim().slice(0, 2000),
+        body: String(d.body || '').trim().slice(0, 20000),
+        keywords: keywords,
+        checklist: checklist,
+        cautions: String(d.cautions || '').trim().slice(0, 2000)
+      }
+    };
+  }
+
+  function saiBuildNoteId(rawId) {
+    const s = String(rawId || '').trim().replace(/[^A-Za-z0-9._:-]+/g, '');
+    return s ? ('notion_note:' + s.replace(/^notion_note:/, '')) : '';
   }
 
   function saiCanUse(me) {
@@ -496,6 +572,16 @@
   .sai-field{display:flex;flex-direction:column;gap:4px;font-size:12px}
   .sai-field label{color:var(--gray,#8fa5a0);font-weight:700}
   .sai-field input,.sai-field select,.sai-field textarea{width:100%;background:var(--bg,#0d1715);border:1px solid var(--line,#24332f);color:var(--ink,#e6f2ef);border-radius:7px;padding:6px 8px;font-size:12.5px}
+  .sai-note-toolbar{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .sai-note-card{background:var(--panel,#182823);border:1px solid var(--line,#24332f);border-radius:10px;padding:10px;display:flex;flex-direction:column;gap:6px}
+  .sai-note-head{display:flex;justify-content:space-between;align-items:flex-start;gap:6px}
+  .sai-note-title{font-size:13px;font-weight:800;line-height:1.35;word-break:break-word}
+  .sai-note-meta{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:11px;color:var(--gray,#8fa5a0)}
+  .sai-note-actions{display:flex;gap:5px;flex-wrap:wrap;align-items:center}
+  .sai-note-checks{display:flex;flex-wrap:wrap;gap:8px;padding:4px 0}
+  .sai-note-checks label{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--ink,#e6f2ef);font-weight:600;cursor:pointer}
+  .sai-btn-danger{background:rgba(255,123,118,.12);border:1px solid rgba(255,123,118,.45);color:#ffaba8;border-radius:7px;padding:6px 10px;font-size:12px;font-weight:700;cursor:pointer;white-space:nowrap}
+  .sai-audit-item{background:var(--bg,#0d1715);border:1px solid var(--line,#24332f);border-radius:8px;padding:7px 9px;display:flex;flex-direction:column;gap:4px;font-size:11.5px}
   .sai-modal-mask{position:fixed;inset:0;background:rgba(0,0,0,.72);z-index:85;display:none;align-items:center;justify-content:center;padding:16px}
   .sai-modal-mask.open{display:flex}
   .sai-modal{width:min(760px,96vw);max-height:90vh;overflow:auto;background:var(--card,#14201d);border:1px solid var(--line,#24332f);border-radius:12px;padding:14px;color:var(--ink,#e6f2ef);display:flex;flex-direction:column;gap:10px}
@@ -532,6 +618,7 @@
     schemaReady: true,
     quiz: { cat: '진료실', idx: 0, answered: false, stats: {}, resultsById: {}, pendingById: {} },
     admin: { gapSummary: null, quizSummary: null },
+    notes: { filterQ: '', filterScope: 'all', editingId: null, isNew: false, draft: null, msg: '', msgErr: false, saving: false, historyOpen: false, historyChunkId: null, historyRows: [], historyLoading: false, historyError: '' },
     recognition: null,
     listening: false,
     realtimeCh: null
@@ -568,6 +655,7 @@
       '  <div class="sai-tabs" role="tablist">',
       '    <button type="button" class="sai-tab active" role="tab" data-sai-tab="chat" aria-selected="true">💬 빠른 질문</button>',
       '    <button type="button" class="sai-tab" role="tab" data-sai-tab="quiz" aria-selected="false">🎯 훈련·퀴즈</button>',
+      '    <button type="button" class="sai-tab" role="tab" data-sai-tab="notes" aria-selected="false" hidden>📝 지식노트</button>',
       '    <button type="button" class="sai-tab" role="tab" data-sai-tab="admin" aria-selected="false" hidden>⚙️ 원장 관리</button>',
       '  </div>',
       '  <div class="sai-pane active" id="saiPaneChat">',
@@ -605,6 +693,9 @@
       '  <div class="sai-pane" id="saiPaneAdmin">',
       '    <div class="sai-scroll" id="saiAdminHost"></div>',
       '  </div>',
+      '  <div class="sai-pane" id="saiPaneNotes">',
+      '    <div class="sai-scroll" id="saiNotesHost"></div>',
+      '  </div>',
       '</aside>',
       '<div class="sai-modal-mask" id="saiSlideMask">',
       '  <div class="sai-modal">',
@@ -641,6 +732,7 @@
       quizScore: document.getElementById('saiQuizScore'),
       quizCats: document.getElementById('saiQuizCats'),
       quizHost: document.getElementById('saiQuizHost'),
+      notesHost: document.getElementById('saiNotesHost'),
       adminHost: document.getElementById('saiAdminHost'),
       slideMask: document.getElementById('saiSlideMask'),
       slideTitle: document.getElementById('saiSlideTitle'),
@@ -664,6 +756,7 @@
       renderHeaderChips();
       renderQuickPrompts();
       if (state.tab === 'quiz') renderQuiz();
+      if (state.tab === 'notes') renderNotesPane();
       if (state.tab === 'admin') await loadAndRenderAdmin();
       els.status.textContent = '최신 내용을 반영했습니다.';
     });
@@ -773,7 +866,7 @@
       const [cfgRes, chunkRes, pqRes, myQuizRes] = await Promise.all([
         state.sb.from('staff_ai_settings').select('key,value'),
         state.sb.from('staff_ai_manual_chunks')
-          .select('id,source_kind,source_id,dept,title,summary,body,keywords,checklist,cautions,source_label,slide_nos,thumb_path,hub_link,published,updated_at')
+          .select('id,source_kind,source_id,dept,title,summary,body,keywords,checklist,cautions,source_label,slide_nos,thumb_path,hub_link,allowed_depts,visibility_scope,published,updated_at')
           .order('updated_at', { ascending: false })
           .limit(1000),
         state.sb.from('staff_ai_protocols_quizzes')
@@ -871,6 +964,8 @@
     els.modeChip.textContent = strict ? '매뉴얼 전용' : '매뉴얼 우선+보충';
     els.modeChip.className = strict ? 'sai-pill orange' : 'sai-pill amber';
 
+    const notesBtn = document.querySelector('[data-sai-tab="notes"]');
+    if (notesBtn) notesBtn.hidden = !saiCanEditNotes(state.me);
     const adminBtn = document.querySelector('[data-sai-tab="admin"]');
     if (adminBtn) adminBtn.hidden = !saiCanAdmin(state.me);
   }
@@ -1863,7 +1958,458 @@
     h.appendChild(s5);
   }
 
+  function notifyNotesChanged() {
+    try {
+      if (typeof root.dispatchEvent === 'function' && typeof CustomEvent === 'function') {
+        root.dispatchEvent(new CustomEvent('staff-ai:notes-changed'));
+      }
+    } catch (_) {}
+  }
+
+  function newNoteDraft(seed) {
+    const s = seed && typeof seed === 'object' ? seed : {};
+    return {
+      title: s.title || '',
+      dept: s.dept || '공통',
+      visibility_scope: s.visibility_scope || 'owner_only_private',
+      allowed_depts: Array.isArray(s.allowed_depts) ? s.allowed_depts.slice() : [],
+      published: s.published === true,
+      summary: s.summary || '',
+      body: s.body || '',
+      keywords: Array.isArray(s.keywords) ? s.keywords.join(', ') : (s.keywords || ''),
+      checklist: Array.isArray(s.checklist) ? s.checklist.join('\n') : (s.checklist || ''),
+      cautions: s.cautions || ''
+    };
+  }
+
+  function genNoteUuid() {
+    if (root.crypto && typeof root.crypto.randomUUID === 'function') return root.crypto.randomUUID();
+    return 'nn-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+  }
+
+  function getNotionNotes() {
+    return (state.chunks || []).filter(function (c) { return c && c.source_kind === 'notion_note'; });
+  }
+
+  async function loadNoteAudit(chunkId) {
+    if (!saiCanEditNotes(state.me) || !state.sb) return;
+    state.notes.historyOpen = true;
+    state.notes.historyChunkId = chunkId || null;
+    state.notes.historyLoading = true;
+    state.notes.historyError = '';
+    state.notes.historyRows = [];
+    renderNotesPane();
+    try {
+      let q = state.sb.from('staff_ai_chunks_audit')
+        .select('audit_id,chunk_id,source_kind,action,actor_id,old_visibility_scope,new_visibility_scope,old_published,new_published,old_title,new_title,old_row,new_row,changed_at')
+        .eq('source_kind', 'notion_note')
+        .order('changed_at', { ascending: false })
+        .limit(15);
+      if (chunkId) q = q.eq('chunk_id', chunkId);
+      const r = await q;
+      if (r && r.error) throw r.error;
+      state.notes.historyRows = Array.isArray(r?.data) ? r.data : [];
+    } catch (e) {
+      state.notes.historyError = '변경 이력을 불러오지 못했습니다: ' + (e?.message || '권한·DB 상태를 확인하세요.');
+    } finally {
+      state.notes.historyLoading = false;
+      if (state.tab === 'notes') renderNotesPane();
+    }
+  }
+
+  function showLocalNoteInChat(note) {
+    if (!note) return;
+    switchTab('chat');
+    const blocks = [];
+    if (Array.isArray(note.checklist) && note.checklist.length) {
+      blocks.push({ type: 'checklist', title: note.title + ' 체크리스트', items: note.checklist.slice(0, 12), caution: note.cautions || '' });
+    } else if (note.cautions) {
+      blocks.push({ type: 'notice', text: '주의: ' + note.cautions });
+    }
+    const sm = saiNoteScopeMeta(note.visibility_scope);
+    const bodyTxt = [note.summary, note.body].filter(Boolean).join('\n\n') || note.title;
+    appendBotMsg({
+      ok: true,
+      model: 'local-note',
+      externalSent: false,
+      sourceBadge: 'manual',
+      citations: ['지식노트 · ' + note.title + ' (' + sm.label + ' · 외부 미전송)'],
+      blocks: blocks,
+      reply: bodyTxt,
+      gapLogged: false
+    });
+    if (els.chatInput) {
+      try { els.chatInput.focus(); } catch (_) {}
+    }
+  }
+
+  function renderNotesAuditBox(host) {
+    if (!state.notes.historyOpen) return;
+    const box = document.createElement('div');
+    box.className = 'sai-admin-sec';
+    const head = document.createElement('div');
+    head.style.cssText = 'display:flex;justify-content:space-between;align-items:center;gap:6px';
+    const title = document.createElement('h4');
+    title.style.margin = '0';
+    title.textContent = state.notes.historyChunkId ? '선택 노트 변경 이력 (최근 15건)' : '전체 지식노트 변경 이력 (최근 15건)';
+    const clsBtn = document.createElement('button');
+    clsBtn.type = 'button';
+    clsBtn.className = 'sai-ibtn';
+    clsBtn.textContent = '닫기';
+    clsBtn.addEventListener('click', function () { state.notes.historyOpen = false; renderNotesPane(); });
+    head.appendChild(title);
+    head.appendChild(clsBtn);
+    box.appendChild(head);
+
+    if (state.notes.historyLoading) {
+      const m = document.createElement('div');
+      m.style.cssText = 'font-size:12px;color:var(--gray,#8fa5a0)';
+      m.textContent = '변경 이력을 불러오는 중…';
+      box.appendChild(m);
+    } else if (state.notes.historyError) {
+      const m = document.createElement('div');
+      m.className = 'sai-caution';
+      m.textContent = state.notes.historyError;
+      box.appendChild(m);
+    } else if (!state.notes.historyRows.length) {
+      const m = document.createElement('div');
+      m.style.cssText = 'font-size:12px;color:var(--gray,#8fa5a0)';
+      m.textContent = '기록된 변경 이력이 없습니다.';
+      box.appendChild(m);
+    } else {
+      const actLabel = { INSERT: '추가', UPDATE: '수정', DELETE: '삭제' };
+      const actPill = { INSERT: 'green', UPDATE: 'blue', DELETE: 'red' };
+      state.notes.historyRows.forEach(function (row) {
+        const it = document.createElement('div');
+        it.className = 'sai-audit-item';
+        const when = row.changed_at ? String(row.changed_at).replace('T', ' ').slice(0, 16) : '-';
+        const actor = row.actor_id ? String(row.actor_id).slice(0, 8) : '시스템';
+        const oldSc = row.old_visibility_scope ? saiNoteScopeMeta(row.old_visibility_scope).label : '-';
+        const newSc = row.new_visibility_scope ? saiNoteScopeMeta(row.new_visibility_scope).label : '-';
+        const pubTxt = (row.old_published == null ? '-' : (row.old_published ? '발행' : '초안')) + ' → ' + (row.new_published == null ? '-' : (row.new_published ? '발행' : '초안'));
+        it.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px">' +
+          '<span class="sai-pill ' + (actPill[row.action] || 'blue') + '">' + saiEsc(actLabel[row.action] || row.action) + '</span>' +
+          '<span style="color:var(--gray,#8fa5a0)">' + saiEsc(when) + ' · ' + saiEsc(actor) + '</span></div>' +
+          '<div><strong>' + saiEsc(row.new_title || row.old_title || row.chunk_id) + '</strong></div>' +
+          '<div style="color:var(--gray,#8fa5a0)">공개: ' + saiEsc(oldSc) + ' → ' + saiEsc(newSc) + ' · 상태: ' + saiEsc(pubTxt) + '</div>';
+        if (row.old_row && typeof row.old_row === 'object') {
+          const loadBtn = document.createElement('button');
+          loadBtn.type = 'button';
+          loadBtn.className = 'sai-ibtn';
+          loadBtn.style.alignSelf = 'flex-start';
+          loadBtn.textContent = '이전 값 편집창에 불러오기';
+          loadBtn.addEventListener('click', function () {
+            const exists = getNotionNotes().some(function (n) { return n.id === row.chunk_id; });
+            state.notes.editingId = row.chunk_id;
+            state.notes.isNew = !exists;
+            state.notes.draft = newNoteDraft(row.old_row);
+            state.notes.msg = '감사 로그의 이전 값을 편집창에 불러왔습니다. 확인 후 「저장」을 눌러 주세요.';
+            state.notes.msgErr = false;
+            renderNotesPane();
+          });
+          it.appendChild(loadBtn);
+        }
+        box.appendChild(it);
+      });
+    }
+    host.appendChild(box);
+  }
+
+  function renderNotesPane() {
+    if (!els.notesHost || !saiCanEditNotes(state.me)) return;
+    const h = els.notesHost;
+    h.innerHTML = '';
+
+    // 편집 / 생성 모드
+    if (state.notes.draft) {
+      const d = state.notes.draft;
+      const box = document.createElement('div');
+      box.className = 'sai-admin-sec';
+      box.innerHTML = '<h4>' + (state.notes.isNew ? '새 지식노트 추가' : '지식노트 편집') + '</h4>' +
+        '<div style="font-size:11px;color:var(--gray,#8fa5a0)">모든 추가·수정·삭제는 감사 로그에 자동 보존됩니다. 원장 단독 비밀 메모는 이 DB에 넣지 마세요.</div>' +
+        (state.notes.msg ? '<div class="' + (state.notes.msgErr ? 'sai-caution' : 'sai-privacy') + '">' + saiEsc(state.notes.msg) + '</div>' : '') +
+        '<div class="sai-field"><label>제목 (필수)</label><input id="saiNoteTitle" maxlength="120" value="' + saiEsc(d.title) + '"></div>' +
+        '<div class="sai-field"><label>부서</label><select id="saiNoteDept">' +
+        SAI_NOTE_DEPTS.map(function (dep) { return '<option value="' + saiEsc(dep) + '"' + (d.dept === dep ? ' selected' : '') + '>' + saiEsc(dep) + '</option>'; }).join('') +
+        '</select></div>' +
+        '<div class="sai-field"><label>공개 범위</label><select id="saiNoteScope">' +
+        SAI_NOTE_SCOPES.map(function (sc) { return '<option value="' + saiEsc(sc.key) + '"' + (d.visibility_scope === sc.key ? ' selected' : '') + '>' + saiEsc(sc.label + ' (' + sc.key + ')') + '</option>'; }).join('') +
+        '</select></div>' +
+        '<div class="sai-field" id="saiNoteAllowedWrap"' + (d.visibility_scope === 'dept_only' ? '' : ' hidden') + '><label>허용 부서 (부서전용 필수)</label><div class="sai-note-checks">' +
+        SAI_NOTE_ALLOWED_DEPTS.map(function (dep) {
+          const chk = (d.allowed_depts || []).indexOf(dep) !== -1 ? ' checked' : '';
+          return '<label><input type="checkbox" data-sai-allowed-dept="' + saiEsc(dep) + '"' + chk + '> ' + saiEsc(dep) + '</label>';
+        }).join('') + '</div></div>' +
+        '<label class="sai-check-item" style="font-weight:700"><input type="checkbox" id="saiNotePub"' + (d.published ? ' checked' : '') + '> <span>발행 (체크 시 공개 범위 대상 직원에게 노출)</span></label>' +
+        '<div class="sai-field"><label>요약</label><textarea id="saiNoteSummary" rows="2">' + saiEsc(d.summary) + '</textarea></div>' +
+        '<div class="sai-field"><label>본문</label><textarea id="saiNoteBody" rows="6">' + saiEsc(d.body) + '</textarea></div>' +
+        '<div class="sai-field"><label>키워드 (쉼표 구분)</label><input id="saiNoteKw" value="' + saiEsc(d.keywords) + '"></div>' +
+        '<div class="sai-field"><label>체크리스트 (한 줄에 1개)</label><textarea id="saiNoteCheck" rows="3">' + saiEsc(d.checklist) + '</textarea></div>' +
+        '<div class="sai-field"><label>주의사항</label><input id="saiNoteCaution" value="' + saiEsc(d.cautions) + '"></div>' +
+        '<div class="sai-note-actions">' +
+        '  <button type="button" class="sai-send" id="saiNoteSaveBtn"' + (state.notes.saving ? ' disabled' : '') + '>' + (state.notes.saving ? '저장 중…' : '저장') + '</button>' +
+        '  <button type="button" class="sai-ibtn" id="saiNoteCancelBtn">목록으로</button>' +
+        (!state.notes.isNew ? '  <button type="button" class="sai-ibtn" id="saiNoteHistBtn">이력</button>' : '') +
+        (!state.notes.isNew ? '  <button type="button" class="sai-ibtn" id="saiNoteAskBtn">이 노트로 보기</button>' : '') +
+        (!state.notes.isNew ? '  <button type="button" class="sai-btn-danger" id="saiNoteDelBtn"' + (state.notes.saving ? ' disabled' : '') + '>삭제</button>' : '') +
+        '</div>';
+
+      const scopeSel = box.querySelector('#saiNoteScope');
+      const allowedWrap = box.querySelector('#saiNoteAllowedWrap');
+      scopeSel.addEventListener('change', function () {
+        allowedWrap.hidden = scopeSel.value !== 'dept_only';
+      });
+      function collectDraft() {
+        return {
+          title: box.querySelector('#saiNoteTitle').value,
+          dept: box.querySelector('#saiNoteDept').value,
+          visibility_scope: scopeSel.value,
+          allowed_depts: Array.from(box.querySelectorAll('[data-sai-allowed-dept]:checked')).map(function (el) { return el.getAttribute('data-sai-allowed-dept'); }),
+          published: box.querySelector('#saiNotePub').checked,
+          summary: box.querySelector('#saiNoteSummary').value,
+          body: box.querySelector('#saiNoteBody').value,
+          keywords: box.querySelector('#saiNoteKw').value,
+          checklist: box.querySelector('#saiNoteCheck').value,
+          cautions: box.querySelector('#saiNoteCaution').value
+        };
+      }
+      box.querySelector('#saiNoteCancelBtn').addEventListener('click', function () {
+        state.notes.draft = null;
+        state.notes.editingId = null;
+        state.notes.isNew = false;
+        state.notes.msg = '';
+        renderNotesPane();
+      });
+      const histBtn = box.querySelector('#saiNoteHistBtn');
+      if (histBtn) histBtn.addEventListener('click', function () { loadNoteAudit(state.notes.editingId); });
+      const askBtn = box.querySelector('#saiNoteAskBtn');
+      if (askBtn) {
+        askBtn.addEventListener('click', function () {
+          const found = getNotionNotes().find(function (n) { return n.id === state.notes.editingId; });
+          if (found) showLocalNoteInChat(found);
+        });
+      }
+      box.querySelector('#saiNoteSaveBtn').addEventListener('click', async function () {
+        if (state.notes.saving || !state.sb) return;
+        const raw = collectDraft();
+        state.notes.draft = raw;
+        const v = saiValidateNoteDraft(raw);
+        if (!v.ok) {
+          state.notes.msg = v.error;
+          state.notes.msgErr = true;
+          renderNotesPane();
+          return;
+        }
+        state.notes.saving = true;
+        state.notes.msg = '';
+        renderNotesPane();
+        try {
+          if (state.notes.isNew) {
+            const rawUuid = state.notes.editingId ? state.notes.editingId.replace(/^notion_note:/, '') : genNoteUuid();
+            const fullId = saiBuildNoteId(rawUuid);
+            const payload = Object.assign({
+              id: fullId,
+              source_kind: 'notion_note',
+              source_id: fullId.replace(/^notion_note:/, ''),
+              source_label: '지식노트 · ' + v.value.title
+            }, v.value);
+            const r = await state.sb.from('staff_ai_manual_chunks').insert(payload);
+            if (r && r.error) throw r.error;
+          } else {
+            const payload = Object.assign({
+              source_label: '지식노트 · ' + v.value.title
+            }, v.value);
+            const r = await state.sb.from('staff_ai_manual_chunks')
+              .update(payload)
+              .eq('id', state.notes.editingId)
+              .eq('source_kind', 'notion_note');
+            if (r && r.error) throw r.error;
+          }
+          await loadKnowledge(true);
+          notifyNotesChanged();
+          state.notes.draft = null;
+          state.notes.editingId = null;
+          state.notes.isNew = false;
+          state.notes.msg = '저장했습니다. (감사 로그 기록 완료)';
+          state.notes.msgErr = false;
+        } catch (e) {
+          state.notes.msg = '저장 실패: ' + (e?.message || '권한·입력값을 확인하세요.');
+          state.notes.msgErr = true;
+        } finally {
+          state.notes.saving = false;
+          renderNotesPane();
+        }
+      });
+      const delBtn = box.querySelector('#saiNoteDelBtn');
+      if (delBtn) {
+        delBtn.addEventListener('click', async function () {
+          if (state.notes.saving || !state.sb || !state.notes.editingId) return;
+          if (typeof root.confirm === 'function' && !root.confirm('이 지식노트를 삭제할까요?\n변경 감사 로그에는 삭제 전 내용이 보존됩니다.')) return;
+          state.notes.saving = true;
+          renderNotesPane();
+          try {
+            const r = await state.sb.from('staff_ai_manual_chunks')
+              .delete()
+              .eq('id', state.notes.editingId)
+              .eq('source_kind', 'notion_note');
+            if (r && r.error) throw r.error;
+            await loadKnowledge(true);
+            notifyNotesChanged();
+            state.notes.draft = null;
+            state.notes.editingId = null;
+            state.notes.isNew = false;
+            state.notes.msg = '삭제했습니다. (삭제 전 내용은 감사 로그에 보존됨)';
+            state.notes.msgErr = false;
+          } catch (e) {
+            state.notes.msg = '삭제 실패: ' + (e?.message || '권한을 확인하세요.');
+            state.notes.msgErr = true;
+          } finally {
+            state.notes.saving = false;
+            renderNotesPane();
+          }
+        });
+      }
+      h.appendChild(box);
+      renderNotesAuditBox(h);
+      return;
+    }
+
+    // 목록 모드
+    const top = document.createElement('div');
+    top.className = 'sai-admin-sec';
+    const notesAll = getNotionNotes();
+    top.innerHTML = '<div style="display:flex;justify-content:space-between;align-items:center;gap:6px">' +
+      '<h4 style="margin:0">지식노트 관리 (' + notesAll.length + '건)</h4>' +
+      '<div style="display:flex;gap:5px"><button type="button" class="sai-ibtn" id="saiNotesAuditAllBtn">변경 이력</button>' +
+      '<button type="button" class="sai-send" id="saiNotesNewBtn" style="padding:5px 9px;font-size:12px">＋ 새 노트</button></div></div>' +
+      '<div style="font-size:11px;color:var(--gray,#8fa5a0)">원장·실장·매니저 편집 가능 · 모든 변경은 감사 로그에 자동 기록됩니다.</div>' +
+      (state.notes.msg ? '<div class="' + (state.notes.msgErr ? 'sai-caution' : 'sai-privacy') + '">' + saiEsc(state.notes.msg) + '</div>' : '') +
+      '<div class="sai-note-toolbar">' +
+      '  <input type="search" class="sai-input" id="saiNotesSearch" placeholder="제목·부서·키워드 검색" value="' + saiEsc(state.notes.filterQ) + '" style="flex:1;min-width:140px">' +
+      '  <select class="sai-input" id="saiNotesScopeFilter" style="flex:0 0 auto;width:auto">' +
+      '    <option value="all"' + (state.notes.filterScope === 'all' ? ' selected' : '') + '>전체 범위</option>' +
+      SAI_NOTE_SCOPES.map(function (sc) { return '<option value="' + saiEsc(sc.key) + '"' + (state.notes.filterScope === sc.key ? ' selected' : '') + '>' + saiEsc(sc.label) + '</option>'; }).join('') +
+      '  </select></div>';
+    top.querySelector('#saiNotesNewBtn').addEventListener('click', function () {
+      state.notes.editingId = null;
+      state.notes.isNew = true;
+      state.notes.draft = newNoteDraft({});
+      state.notes.msg = '';
+      state.notes.historyOpen = false;
+      renderNotesPane();
+    });
+    top.querySelector('#saiNotesAuditAllBtn').addEventListener('click', function () { loadNoteAudit(null); });
+    const qInp = top.querySelector('#saiNotesSearch');
+    qInp.addEventListener('input', function () {
+      state.notes.filterQ = qInp.value;
+      renderNotesList();
+    });
+    const scSel = top.querySelector('#saiNotesScopeFilter');
+    scSel.addEventListener('change', function () {
+      state.notes.filterScope = scSel.value;
+      renderNotesList();
+    });
+    h.appendChild(top);
+
+    const listHost = document.createElement('div');
+    listHost.style.cssText = 'display:flex;flex-direction:column;gap:8px';
+    h.appendChild(listHost);
+    renderNotesAuditBox(h);
+
+    function renderNotesList() {
+      listHost.innerHTML = '';
+      const qn = saiNorm(state.notes.filterQ);
+      const scf = state.notes.filterScope;
+      const filtered = notesAll.filter(function (n) {
+        if (scf !== 'all' && n.visibility_scope !== scf) return false;
+        if (!qn) return true;
+        const hay = saiNorm([n.title, n.dept, n.summary, Array.isArray(n.keywords) ? n.keywords.join(' ') : ''].join(' '));
+        return hay.indexOf(qn) !== -1;
+      });
+      if (!filtered.length) {
+        const empty = document.createElement('div');
+        empty.className = 'sai-admin-sec';
+        empty.style.cssText = 'font-size:12px;color:var(--gray,#8fa5a0)';
+        empty.textContent = notesAll.length ? '조건에 맞는 지식노트가 없습니다.' : '등록된 지식노트가 없습니다. 「＋ 새 노트」로 추가해 보세요.';
+        listHost.appendChild(empty);
+        return;
+      }
+      filtered.forEach(function (n) {
+        const sm = saiNoteScopeMeta(n.visibility_scope);
+        const card = document.createElement('div');
+        card.className = 'sai-note-card';
+        const dt = n.updated_at ? String(n.updated_at).replace('T', ' ').slice(0, 16) : '';
+        card.innerHTML = '<div class="sai-note-head"><div class="sai-note-title">' + saiEsc(n.title) + '</div>' +
+          '<span class="sai-pill ' + sm.pill + '">' + saiEsc(sm.label) + '</span></div>' +
+          '<div class="sai-note-meta">' +
+          '<span class="sai-pill ' + (n.published ? 'green' : 'amber') + '">' + (n.published ? '발행' : '초안') + '</span>' +
+          '<span>' + saiEsc(n.dept || '공통') + '</span>' +
+          (dt ? '<span>' + saiEsc(dt) + '</span>' : '') + '</div>' +
+          (n.summary ? '<div style="font-size:12px;color:var(--gray,#8fa5a0);line-height:1.4">' + saiEsc(n.summary.slice(0, 100)) + '</div>' : '');
+        const act = document.createElement('div');
+        act.className = 'sai-note-actions';
+        const editBtn = document.createElement('button');
+        editBtn.type = 'button';
+        editBtn.className = 'sai-ibtn';
+        editBtn.textContent = '편집';
+        editBtn.addEventListener('click', function () {
+          state.notes.editingId = n.id;
+          state.notes.isNew = false;
+          state.notes.draft = newNoteDraft(n);
+          state.notes.msg = '';
+          state.notes.historyOpen = false;
+          renderNotesPane();
+        });
+        const viewBtn = document.createElement('button');
+        viewBtn.type = 'button';
+        viewBtn.className = 'sai-ibtn';
+        viewBtn.textContent = '채팅에 보기';
+        viewBtn.addEventListener('click', function () { showLocalNoteInChat(n); });
+        const histBtn = document.createElement('button');
+        histBtn.type = 'button';
+        histBtn.className = 'sai-ibtn';
+        histBtn.textContent = '이력';
+        histBtn.addEventListener('click', function () { loadNoteAudit(n.id); });
+        act.appendChild(editBtn);
+        act.appendChild(viewBtn);
+        act.appendChild(histBtn);
+        card.appendChild(act);
+        listHost.appendChild(card);
+      });
+    }
+    renderNotesList();
+  }
+
+  async function openNote(chunkId) {
+    if (!state.initialized || !saiCanUse(state.me)) return false;
+    open();
+    const id = String(chunkId || '').trim();
+    if (!id) return false;
+    let found = getNotionNotes().find(function (n) { return n.id === id; });
+    if (!found) {
+      await loadKnowledge(true);
+      found = getNotionNotes().find(function (n) { return n.id === id; });
+    }
+    if (!found) return false;
+    if (saiCanEditNotes(state.me)) {
+      state.notes.editingId = found.id;
+      state.notes.isNew = false;
+      state.notes.draft = newNoteDraft(found);
+      state.notes.msg = '';
+      state.notes.historyOpen = false;
+      switchTab('notes');
+      const titleInp = document.getElementById('saiNoteTitle');
+      if (titleInp && typeof titleInp.focus === 'function') {
+        try { titleInp.focus(); } catch (_) {}
+      }
+      return true;
+    }
+    showLocalNoteInChat(found);
+    return true;
+  }
+
   function switchTab(tab) {
+    if (tab === 'notes' && !saiCanEditNotes(state.me)) tab = 'chat';
     if (tab === 'admin' && !saiCanAdmin(state.me)) tab = 'chat';
     state.tab = tab;
     document.querySelectorAll('[data-sai-tab]').forEach(function (b) {
@@ -1873,8 +2419,11 @@
     });
     document.getElementById('saiPaneChat').classList.toggle('active', tab === 'chat');
     document.getElementById('saiPaneQuiz').classList.toggle('active', tab === 'quiz');
+    const np = document.getElementById('saiPaneNotes');
+    if (np) np.classList.toggle('active', tab === 'notes');
     document.getElementById('saiPaneAdmin').classList.toggle('active', tab === 'admin');
     if (tab === 'quiz') renderQuiz();
+    if (tab === 'notes') renderNotesPane();
     if (tab === 'admin') loadAndRenderAdmin();
   }
 
@@ -1936,6 +2485,8 @@
     open: open,
     close: close,
     toggle: toggle,
+    openNote: openNote,
+    getNotes: getNotionNotes,
     refreshKnowledge: function () { return loadKnowledge(true); }
   };
 })(typeof window !== 'undefined' ? window : globalThis);

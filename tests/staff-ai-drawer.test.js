@@ -21,7 +21,8 @@ function loadDrawerPure() {
     `${m[1]}
     this.api = {
       saiEsc, saiSafeUrl, saiSafeProxyUrl, saiMaskPii, saiIsLabBoardQuery, saiIsOrthoBoardQuery, saiIsProsthoQuery,
-      saiIsSensitiveQuery, saiResolveDept, saiCanAdmin, saiCanUse, saiIsOwner, saiSearchChunks, saiSearchSlides,
+      saiIsSensitiveQuery, saiResolveDept, saiCanAdmin, saiCanEditNotes, saiCanUse, saiIsOwner,
+      saiNoteScopeMeta, saiValidateNoteDraft, saiBuildNoteId, saiSearchChunks, saiSearchSlides,
       saiMapLedgerRows, saiMapOrthoRows, saiBuildReminderText, saiPromptsForDept, saiBadgeMeta, saiResolveUiLabels
     };`,
     ctx
@@ -31,7 +32,7 @@ function loadDrawerPure() {
 
 test('hr.html에 AI 도우미 2차 서랍(정플비서) 진입점·스크립트·init이 정확히 연결되고 기존 AI 도우미 탭은 유지된다', () => {
   assert.match(hrSrc, /id="staffAiBtn"[^>]*>🤖 정플비서<\/button>/);
-  assert.match(hrSrc, /<script src="staff-ai-drawer\.js\?v=2026122801"><\/script>/);
+  assert.match(hrSrc, /<script src="staff-ai-drawer\.js\?v=2026123001"><\/script>/);
   assert.match(hrSrc, /StaffAiDrawer\.init\(\{sb,me:ME,settings:SETTINGS/);
   assert.match(hrSrc, /\{key:'ai',\s*label:'🤖 AI 도우미',roles:\['staff','manager','chief','owner'\]\}/);
 });
@@ -74,6 +75,8 @@ test('공개 저장소 변경 파일 전체에 내부 사설 IP·전화번호·�
     'workers/staff-ai-proxy/src/index.js',
     'db/staff_ai_assistant_v2_20261224.sql',
     'db/staff_ai_assistant_v2_20261224_rollback.sql',
+    'db/staff_ai_notion_note_audit_20261230.sql',
+    'db/staff_ai_notion_note_audit_20261230_rollback.sql',
     'tests/staff-ai-drawer.test.js',
     'tests/sql/pglite-staff-ai-v2.mjs',
   ];
@@ -102,9 +105,36 @@ test('staff-ai-drawer 순수 로직: 권한·부서·프록시URL·보드라우�
   assert.equal(a.saiCanUse({ approved: false, role: 'owner' }), false);
   assert.equal(a.saiCanAdmin({ approved: true, role: 'staff' }), false);
   assert.equal(a.saiCanAdmin({ approved: true, role: 'chief' }), true);
+  assert.equal(a.saiCanAdmin({ approved: true, role: 'manager' }), false);
   assert.equal(a.saiCanAdmin({ approved: true, role: 'owner' }), true);
+  assert.equal(a.saiCanEditNotes({ approved: true, role: 'owner' }), true);
+  assert.equal(a.saiCanEditNotes({ approved: true, role: 'chief' }), true);
+  assert.equal(a.saiCanEditNotes({ approved: true, role: 'manager' }), true);
+  assert.equal(a.saiCanEditNotes({ approved: true, role: 'staff' }), false);
+  assert.equal(a.saiCanEditNotes({ approved: true, role: 'deputy' }), false);
+  assert.equal(a.saiCanEditNotes({ approved: false, role: 'manager' }), false);
   assert.equal(a.saiIsOwner({ approved: true, role: 'chief' }), false);
   assert.equal(a.saiIsOwner({ approved: true, role: 'owner' }), true);
+
+  // 지식노트 편집 UI 유효성·공개범위·ID 헬퍼 + 마크업·감사 테이블 연결
+  assert.equal(a.saiNoteScopeMeta('public_all').label, '전직원');
+  assert.equal(a.saiNoteScopeMeta('unknown_scope').key, 'owner_only_private');
+  assert.equal(a.saiBuildNoteId('abc-123'), 'notion_note:abc-123');
+  assert.equal(a.saiBuildNoteId('notion_note:abc-123'), 'notion_note:abc-123');
+  assert.equal(a.saiValidateNoteDraft({ title: '  ' }).ok, false);
+  assert.equal(a.saiValidateNoteDraft({ title: '부서노트', visibility_scope: 'dept_only', allowed_depts: [] }).ok, false);
+  const vOk = a.saiValidateNoteDraft({
+    title: '임플란트 주의사항', dept: '진료실', visibility_scope: 'dept_only',
+    allowed_depts: ['진료실', '진료실', '없는부서'], published: true,
+    keywords: '임플란트, 소독, 임플란트', checklist: '준비1\n\n준비2\n'
+  });
+  assert.equal(vOk.ok, true);
+  assert.deepEqual([...vOk.value.allowed_depts], ['진료실']);
+  assert.deepEqual([...vOk.value.keywords], ['임플란트', '소독']);
+  assert.deepEqual([...vOk.value.checklist], ['준비1', '준비2']);
+  assert.match(drawerSrc, /data-sai-tab="notes"/);
+  assert.match(drawerSrc, /staff_ai_chunks_audit/);
+  assert.match(drawerSrc, /openNote:\s*openNote/);
 
   // 부서 자동 매핑
   assert.equal(a.saiResolveDept({ role: 'owner' }), '원장·실장');

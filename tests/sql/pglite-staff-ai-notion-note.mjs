@@ -32,6 +32,8 @@ const writeGuardMigration = fs.readFileSync(path.resolve('db/staff_ai_notion_not
 const writeGuardRollback = fs.readFileSync(path.resolve('db/staff_ai_notion_note_write_guard_20261229_rollback.sql'), 'utf8');
 const mgrRwMigration = fs.readFileSync(path.resolve('db/staff_ai_notion_note_mgr_rw_20261229.sql'), 'utf8');
 const mgrRwRollback = fs.readFileSync(path.resolve('db/staff_ai_notion_note_mgr_rw_20261229_rollback.sql'), 'utf8');
+const auditMigration = fs.readFileSync(path.resolve('db/staff_ai_notion_note_audit_20261230.sql'), 'utf8');
+const auditRollback = fs.readFileSync(path.resolve('db/staff_ai_notion_note_audit_20261230_rollback.sql'), 'utf8');
 
 const U = {
   owner: '10000000-0000-4000-8000-000000000001',
@@ -480,6 +482,92 @@ try {
     checks++;
   }
 
+  // ── 3단계(audit): notion_note 변경 감사 로그 검증 ──
+  await db.exec('reset role');
+  await db.exec(auditMigration);
+  await db.exec(auditMigration); // idempotent 재적용
+  checks++;
+
+  // anon 실행·조회 차단 검증
+  await db.exec('set role anon');
+  let anonAuditErr = '';
+  try { await query(`select count(*) from public.staff_ai_chunks_audit`); } catch (e) { anonAuditErr = String(e); }
+  assert.match(anonAuditErr, /permission denied/i, 'anon audit SELECT 차단');
+  let anonFnErr = '';
+  try { await query(`select public.staff_ai_chunks_audit_trg()`); } catch (e) { anonFnErr = String(e); }
+  assert.match(anonFnErr, /permission denied/i, 'anon audit trigger fn 실행 차단');
+  checks += 2;
+
+  // authenticated: owner/chief/manager 변경 시 INSERT/UPDATE/DELETE 기록 + 비-notion_note 미기록 + 직접 쓰기 차단
+  await db.exec('set role authenticated');
+  await as(U.manager);
+  await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title, visibility_scope, published) values ('notion_note:aud_1', 'notion_note', 'p-aud-1', '감사 시험 초안', 'owner_only_private', false)`);
+  await query(`update public.staff_ai_manual_chunks set title='감사 시험 공개', visibility_scope='public_all', published=true where id='notion_note:aud_1'`);
+  await query(`delete from public.staff_ai_manual_chunks where id='notion_note:aud_1'`);
+  // 직접 INSERT/UPDATE/DELETE 차단 (추가 전용 불변성)
+  for (const who of ['owner', 'manager']) {
+    await as(U[who]);
+    let wAudErr = '';
+    try { await query(`insert into public.staff_ai_chunks_audit(chunk_id, source_kind, source_id, action) values ('x', 'notion_note', 'x', 'INSERT')`); } catch (e) { wAudErr = String(e); }
+    assert.match(wAudErr, /permission denied/i, `${who} audit 직접 INSERT 차단`);
+    let uAudErr = '';
+    try { await query(`update public.staff_ai_chunks_audit set action='DELETE'`); } catch (e) { uAudErr = String(e); }
+    assert.match(uAudErr, /permission denied/i, `${who} audit 직접 UPDATE 차단`);
+    let dAudErr = '';
+    try { await query(`delete from public.staff_ai_chunks_audit`); } catch (e) { dAudErr = String(e); }
+    assert.match(dAudErr, /permission denied/i, `${who} audit 직접 DELETE 차단`);
+  }
+  checks += 2;
+
+  // 비-notion_note(seed_manual) 변경은 감사 로그에 기록되지 않아야 함
+  await as(U.chief);
+  await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title) values ('seed:aud_skip', 'seed_manual', 's-aud-skip', '감사 제외')`);
+  await query(`delete from public.staff_ai_manual_chunks where id='seed:aud_skip'`);
+  const mgrAudRows = await query(`select action, actor_id, old_visibility_scope, new_visibility_scope, old_published, new_published, old_title, new_title, (old_row is not null) has_old, (new_row is not null) has_new from public.staff_ai_chunks_audit where chunk_id='notion_note:aud_1' order by audit_id asc`);
+  assert.equal(mgrAudRows.length, 3);
+  assert.deepEqual(mgrAudRows.map(r => r.action), ['INSERT', 'UPDATE', 'DELETE']);
+  assert.equal(mgrAudRows[0].actor_id, U.manager);
+  assert.equal(mgrAudRows[0].old_visibility_scope, null);
+  assert.equal(mgrAudRows[0].new_visibility_scope, 'owner_only_private');
+  assert.equal(mgrAudRows[1].old_visibility_scope, 'owner_only_private');
+  assert.equal(mgrAudRows[1].new_visibility_scope, 'public_all');
+  assert.equal(mgrAudRows[1].old_published, false);
+  assert.equal(mgrAudRows[1].new_published, true);
+  assert.equal(mgrAudRows[2].old_title, '감사 시험 공개');
+  assert.equal(mgrAudRows[2].new_title, null);
+  assert.equal(mgrAudRows[2].has_old, true);
+  assert.equal(mgrAudRows[2].has_new, false);
+  assert.equal((await query(`select count(*)::int n from public.staff_ai_chunks_audit where chunk_id='seed:aud_skip'`))[0].n, 0);
+  // owner/manager 조회 허용, staff/deputy/비활성·차단·미승인 조회 차단
+  await as(U.owner);
+  assert.equal((await query(`select count(*)::int n from public.staff_ai_chunks_audit where chunk_id='notion_note:aud_1'`))[0].n, 3);
+  await as(U.manager);
+  assert.equal((await query(`select count(*)::int n from public.staff_ai_chunks_audit where chunk_id='notion_note:aud_1'`))[0].n, 3);
+  for (const who of ['staffClinic', 'deputy', 'mgrInactive', 'mgrBlocked', 'mgrPending', 'nobody']) {
+    await as(U[who]);
+    assert.equal((await query(`select count(*)::int n from public.staff_ai_chunks_audit`))[0].n, 0, `${who} audit SELECT 차단`);
+  }
+  checks += 6;
+
+  // 감사 롤백 안전 장치: 기록 존재 시 중단 → force 플래그로 원복 → 재적용 왕복
+  await db.exec('reset role');
+  let auditRbBlockErr = '';
+  try { await db.exec(auditRollback); } catch (e) { auditRbBlockErr = String(e); }
+  assert.match(auditRbBlockErr, /staff_ai_chunks_audit rows exist/);
+  await db.exec('rollback');
+  assert.equal((await query(`select count(*)::int n from public.staff_ai_chunks_audit`))[0].n, 3);
+  await query(`begin`);
+  await query(`select set_config('app.force_staff_ai_notion_audit_rollback', 'true', true)`);
+  await db.exec(auditRollback.replace(/^\s*begin;\s*/i, '').replace(/\s*commit;\s*$/i, ''));
+  await query(`commit`);
+  assert.equal((await query(`select to_regclass('public.staff_ai_chunks_audit') as r`))[0].r, null);
+  assert.equal((await query(`select count(*)::int n from pg_trigger where tgrelid='public.staff_ai_manual_chunks'::regclass and tgname='staff_ai_chunks_audit_after'`))[0].n, 0);
+  await db.exec(auditMigration);
+  assert.ok((await query(`select to_regclass('public.staff_ai_chunks_audit') as r`))[0].r !== null);
+  // 이후 기존 mgr_rw 롤백 검증 진행 전 audit 객체 깨끗이 정리
+  await db.exec(auditRollback);
+  checks += 4;
+
   // mgr_rw 롤백 검증: 정확히 이전 정책 스냅샷(staff_ai_notion_note + write_guard)과 일치해야 함
   await db.exec('reset role');
   await db.exec(mgrRwRollback);
@@ -532,13 +620,14 @@ try {
   await db.exec(migration);
   await db.exec(writeGuardMigration);
   await db.exec(mgrRwMigration);
+  await db.exec(auditMigration);
   const reappliedCols = (await query(`select column_name from information_schema.columns where table_schema='public' and table_name='staff_ai_manual_chunks' and column_name='visibility_scope'`)).length;
   assert.equal(reappliedCols, 1);
   const reappliedTrig = (await query(`select count(*)::int n from pg_trigger where tgrelid='public.staff_ai_manual_chunks'::regclass and tgname='staff_ai_chunks_visibility_default'`))[0].n;
   assert.equal(reappliedTrig, 1);
   checks += 10;
 
-  console.log(`PGLITE_STAFF_AI_NOTION_NOTE_PASS: ${checks} checks (6역할+세부부서x4스코프 RLS·mgr_rw 실장/매니저 CRUD·비-notion_note 차단·기본값트리거·부분유니크·기존4종회귀·정확정책롤백왕복)`);
+  console.log(`PGLITE_STAFF_AI_NOTION_NOTE_PASS: ${checks} checks (6역할+세부부서x4스코프 RLS·mgr_rw 실장/매니저 CRUD·감사로그 불변성/RLS·비-notion_note 차단·기본값트리거·부분유니크·기존4종회귀·정확정책롤백왕복)`);
 } finally {
   await db.close();
 }

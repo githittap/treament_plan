@@ -593,7 +593,7 @@ tr.ban-warn-row td:first-child{box-shadow:inset 3px 0 0 #faad14}
   <div class="hub-search-dialog">
     <div class="hub-search-top">
       <span class="hub-search-icon" aria-hidden="true">🔍</span>
-      <input type="search" id="hubSearchInput" class="hub-search-input" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="hubSearchList" aria-activedescendant="" placeholder="메뉴·도구·업무자료·매뉴얼·정플비서 검색" data-hubph="hubsearch.placeholder" autocomplete="off" spellcheck="false" enterkeyhint="go">
+      <input type="search" id="hubSearchInput" class="hub-search-input" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="hubSearchList" aria-activedescendant="" placeholder="메뉴·도구·업무자료·매뉴얼·지식노트·정플비서 검색" data-hubph="hubsearch.placeholder" autocomplete="off" spellcheck="false" enterkeyhint="go">
       <button type="button" class="hub-search-clear" id="hubSearchClear" aria-label="검색어 지우기" data-hubk="hubsearch.clear" hidden>지우기</button>
       <button type="button" class="hub-search-close" id="hubSearchClose" aria-label="검색창 닫기" onclick="closeHubSearch(true)">✕</button>
     </div>
@@ -601,7 +601,7 @@ tr.ban-warn-row td:first-child{box-shadow:inset 3px 0 0 #faad14}
     <div class="hub-search-list" id="hubSearchList" role="listbox" aria-label="검색 결과"></div>
     <div class="hub-search-foot" aria-hidden="true">
       <span data-hubk="hubsearch.foot_keys">↑↓ 이동 · Enter 열기 · Esc 닫기</span>
-      <span data-hubk="hubsearch.foot_scope">메뉴 · 도구 · 업무자료 · 매뉴얼 · 정플비서</span>
+      <span data-hubk="hubsearch.foot_scope">메뉴 · 도구 · 업무자료 · 매뉴얼 · 지식노트 · 정플비서</span>
     </div>
   </div>
 </div>
@@ -724,7 +724,7 @@ tr.ban-warn-row td:first-child{box-shadow:inset 3px 0 0 #faad14}
 <script src="hub-updates.js?v=2026120701"></script>
 <script src="hub-help.js?v=2026122803"></script>
 <script src="hub-shell.js?v=2026120801"></script>
-<script src="hub-texts.js?v=2026122903"></script>
+<script src="hub-texts.js?v=2026123001"></script>
 <script src="hub-activity.js?v=2026101110"></script>
 <script src="security-pledge.js?v=20261003p9d"></script>
 <script src="wage-hourly.js?v=2026101110"></script>
@@ -3887,10 +3887,11 @@ function renderMdeckTool(m){
 /* 상단 통합 검색창 + Ctrl+K 점프(2026-12-29): 메뉴/탭·도구(manual_deck 포함)·업무자료·업무매뉴얼 덱 제목 통합 검색.
    권한 없는 항목 노출 0건 + 점프 실행 시 재검증(fail-closed). staff-ai-drawer.js Escape 무충돌(capture phase). */
 const HUB_SEARCH_UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const HUB_SEARCH_KIND_ORDER=['tab','action','tool','workdoc','manual_deck'];
+const HUB_SEARCH_NOTE_ID_RE=/^notion_note:[A-Za-z0-9._:-]+$/;
+const HUB_SEARCH_KIND_ORDER=['tab','action','tool','workdoc','manual_deck','notion_note'];
 const HUB_SEARCH_RECENT_MAX=3;
 const HUB_SEARCH_RECENT_PREFIX='jp_hub_search_recent_v1:';
-const HUB_SEARCH={open:false,query:'',active:0,results:[],decks:null,decksLoading:false,decksFetched:false,decksError:'',loadedUserId:'',loadSeq:0,returnFocusEl:null,bound:false};
+const HUB_SEARCH={open:false,query:'',active:0,results:[],decks:null,decksLoading:false,decksFetched:false,decksError:'',loadedUserId:'',loadSeq:0,notes:null,notesLoading:false,notesFetched:false,notesError:'',notesLoadedUserId:'',notesLoadSeq:0,returnFocusEl:null,bound:false};
 function hubSearchRecentStorageKey(me){
   return me&&me.id?HUB_SEARCH_RECENT_PREFIX+String(me.id):'';
 }
@@ -3955,6 +3956,7 @@ function hubSearchItemKey(item){
   if(item.kind==='action')return 'action:'+item.id;
   if(item.kind==='tool')return 'tool:'+item.code;
   if(item.kind==='manual_deck')return 'mdeck:'+item.id;
+  if(item.kind==='notion_note')return 'note:'+item.id;
   return 'workdoc:'+String(item.title||'')+'|'+String(item.url||item.rawUrl||'');
 }
 function hubSearchBuildItems(opts){
@@ -3968,6 +3970,7 @@ function hubSearchBuildItems(opts){
   const workDocs=o.workDocs!==undefined?o.workDocs:(typeof workDocumentItems==='function'?workDocumentItems():[]);
   const profile=o.profile!==undefined?o.profile:hubSearchProfile();
   const decks=o.manualDecks!==undefined?o.manualDecks:(typeof MDECK!=='undefined'&&Array.isArray(MDECK.decks)?MDECK.decks:HUB_SEARCH.decks);
+  const notes=o.notionNotes!==undefined?o.notionNotes:HUB_SEARCH.notes;
   const items=[];
   for(const t of tabs||[]){
     if(!t||!vis.has(t.key))continue;
@@ -4046,6 +4049,27 @@ function hubSearchBuildItems(opts){
       });
     });
   }
+  if(hubSearchCanUseStaffAi(me)&&Array.isArray(notes)){
+    const canSeeAllNotes=me.role==='owner'||me.role==='chief'||me.role==='manager';
+    const scopeLbls={owner_only_private:'원장전용',manager_chief_only:'관리자',dept_only:'부서전용',public_all:'전직원'};
+    for(const n of notes){
+      if(!n||n.source_kind!=='notion_note')continue;
+      const id=String(n.id||'');
+      if(!HUB_SEARCH_NOTE_ID_RE.test(id))continue;
+      if(!canSeeAllNotes&&(n.published===false||n.visibility_scope==='owner_only_private'||n.visibility_scope==='manager_chief_only'))continue;
+      const title=String(n.title||'').trim();
+      if(!title)continue;
+      const dept=String(n.dept||'').trim();
+      const scLbl=scopeLbls[n.visibility_scope]||'';
+      const isDraft=n.published===false;
+      items.push({
+        kind:'notion_note',id,icon:'📝',title,
+        subtitle:[dept,scLbl,isDraft?'초안':''].filter(Boolean).join(' · ')||hubT('hubsearch.badge_note','지식노트'),
+        group:dept,badge:hubT('hubsearch.badge_note','지식노트'),
+        keywords:[dept,n.summary||'',Array.isArray(n.keywords)?n.keywords.join(' '):'','지식노트','노션','정플비서'].filter(Boolean).join(' ')
+      });
+    }
+  }
   return items;
 }
 function hubSearchScoreItem(item,qNorm,tokens){
@@ -4091,6 +4115,7 @@ function hubSearchGroupTitle(kind){
   if(kind==='tool')return hubT('hubsearch.group_tool','도구');
   if(kind==='workdoc')return hubT('hubsearch.group_workdoc','업무자료');
   if(kind==='manual_deck')return hubT('hubsearch.group_mdeck','업무매뉴얼');
+  if(kind==='notion_note')return hubT('hubsearch.group_note','지식노트');
   return kind;
 }
 function hubSearchRenderHtml(results,activeIdx,query){
@@ -4210,6 +4235,28 @@ function hubSearchExecute(item){
     hubSearchRecordRecent(item,ME);
     return true;
   }
+  if(item.kind==='notion_note'){
+    if(!hubSearchCanUseStaffAi(ME))return false;
+    const id=String(item.id||'');
+    if(!HUB_SEARCH_NOTE_ID_RE.test(id))return false;
+    const api=typeof window!=='undefined'?window.StaffAiDrawer:null;
+    if(!api)return false;
+    const canSeeAllNotes=ME.role==='owner'||ME.role==='chief'||ME.role==='manager';
+    const knownNotes=Array.isArray(HUB_SEARCH.notes)?HUB_SEARCH.notes:(typeof api.getNotes==='function'?api.getNotes():[]);
+    const note=Array.isArray(knownNotes)?knownNotes.find(n=>n&&n.id===id):null;
+    if(note&&!canSeeAllNotes&&(note.published===false||note.visibility_scope==='owner_only_private'||note.visibility_scope==='manager_chief_only'))return false;
+    if(typeof api.openNote==='function'){
+      api.openNote(id);
+    }else if(typeof api.open==='function'){
+      api.open();
+    }else{
+      return false;
+    }
+    const drAfter=typeof document!=='undefined'?document.getElementById('saiDrawer'):null;
+    if(!drAfter||!drAfter.classList||!drAfter.classList.contains('open'))return false;
+    hubSearchRecordRecent(item,ME);
+    return true;
+  }
   return false;
 }
 function hubSearchCanOpen(){
@@ -4252,9 +4299,10 @@ function hubSearchRender(preserveKey){
   }
   if(clearBtn)clearBtn.hidden=!String(HUB_SEARCH.query||'').length;
   if(status){
-    status.textContent=HUB_SEARCH.decksLoading
-      ?hubT('hubsearch.mdeck_loading','업무매뉴얼 목록 불러오는 중…')
-      :(HUB_SEARCH.decksError||'');
+    status.textContent=[
+      HUB_SEARCH.decksLoading?hubT('hubsearch.mdeck_loading','업무매뉴얼 목록 불러오는 중…'):(HUB_SEARCH.decksError||''),
+      HUB_SEARCH.notesLoading?hubT('hubsearch.note_loading','지식노트 목록 불러오는 중…'):(HUB_SEARCH.notesError||'')
+    ].filter(Boolean).join(' · ');
   }
   if(list)list.innerHTML=hubSearchRenderHtml(filtered,HUB_SEARCH.active,HUB_SEARCH.query);
   if(inp)inp.setAttribute('aria-activedescendant',filtered.length?'hubSearchOpt-'+HUB_SEARCH.active:'');
@@ -4290,6 +4338,38 @@ async function hubSearchEnsureDecks(){
     }
   }
 }
+async function hubSearchEnsureNotes(){
+  if(typeof ME==='undefined'||!ME||!ME.id||ME.approved!==true)return;
+  if(!hubSearchCanUseStaffAi(ME))return;
+  if(HUB_SEARCH.notesLoadedUserId!==ME.id){
+    HUB_SEARCH.notesLoadedUserId=ME.id;HUB_SEARCH.notes=null;HUB_SEARCH.notesFetched=false;HUB_SEARCH.notesError='';HUB_SEARCH.notesLoading=false;HUB_SEARCH.notesLoadSeq++;
+  }
+  if(HUB_SEARCH.notesFetched||HUB_SEARCH.notesLoading)return;
+  if(typeof sb==='undefined'||!sb||typeof sb.from!=='function')return;
+  const seq=++HUB_SEARCH.notesLoadSeq,uid=ME.id;
+  HUB_SEARCH.notesLoading=true;HUB_SEARCH.notesError='';
+  if(HUB_SEARCH.open)hubSearchRender(hubSearchItemKey(HUB_SEARCH.results[HUB_SEARCH.active]));
+  try{
+    const r=await sb.from('staff_ai_manual_chunks')
+      .select('id,source_kind,source_id,dept,title,summary,keywords,visibility_scope,published,updated_at')
+      .eq('source_kind','notion_note')
+      .order('updated_at',{ascending:false})
+      .limit(200);
+    if(seq!==HUB_SEARCH.notesLoadSeq||typeof ME==='undefined'||!ME||ME.id!==uid)return;
+    if(r&&r.error)throw r.error;
+    HUB_SEARCH.notes=Array.isArray(r?.data)?r.data:[];
+    HUB_SEARCH.notesFetched=true;
+  }catch(e){
+    if(seq!==HUB_SEARCH.notesLoadSeq||typeof ME==='undefined'||!ME||ME.id!==uid)return;
+    HUB_SEARCH.notes=[];HUB_SEARCH.notesFetched=true;
+    HUB_SEARCH.notesError=hubT('hubsearch.note_error','지식노트 제목을 불러오지 못했습니다.');
+  }finally{
+    if(seq===HUB_SEARCH.notesLoadSeq){
+      HUB_SEARCH.notesLoading=false;
+      if(HUB_SEARCH.open)hubSearchRender(hubSearchItemKey(HUB_SEARCH.results[HUB_SEARCH.active]));
+    }
+  }
+}
 function hubSearchActivate(idx){
   const item=HUB_SEARCH.results[idx];
   if(!item)return false;
@@ -4314,9 +4394,11 @@ function openHubSearch(){
       HUB_SEARCH.query='';
       inp.value='';
       HUB_SEARCH.decks=null;HUB_SEARCH.decksFetched=false;HUB_SEARCH.decksError='';HUB_SEARCH.decksLoading=false;HUB_SEARCH.loadSeq++;
+      HUB_SEARCH.notesLoadedUserId=ME.id;HUB_SEARCH.notes=null;HUB_SEARCH.notesFetched=false;HUB_SEARCH.notesError='';HUB_SEARCH.notesLoading=false;HUB_SEARCH.notesLoadSeq++;
     }
     hubSearchRender();
     hubSearchEnsureDecks();
+    hubSearchEnsureNotes();
   }
   try{inp.focus();if(typeof inp.select==='function')inp.select();}catch(_){}
   return true;
@@ -4394,6 +4476,12 @@ function hubSearchBind(){
     const idx=Number(btn.dataset.hsIdx);
     if(Number.isInteger(idx)&&idx>=0)hubSearchActivate(idx);
   });
+  if(typeof window!=='undefined'&&typeof window.addEventListener==='function'){
+    window.addEventListener('staff-ai:notes-changed',()=>{
+      HUB_SEARCH.notes=null;HUB_SEARCH.notesFetched=false;HUB_SEARCH.notesError='';HUB_SEARCH.notesLoading=false;HUB_SEARCH.notesLoadSeq++;
+      if(HUB_SEARCH.open)hubSearchEnsureNotes();
+    });
+  }
 }
 if(typeof document!=='undefined'&&typeof document.addEventListener==='function')hubSearchBind();
 /* hub-search:test-end */
@@ -16948,7 +17036,7 @@ setInterval(pollInboxMissedUrgent,30000);
 setTimeout(pollInboxMissedUrgent,4000);
 </script>
 <script src="ai-assistants.js?v=2026122902"></script>
-<script src="staff-ai-drawer.js?v=2026122801"></script>
+<script src="staff-ai-drawer.js?v=2026123001"></script>
 <script>/* 새 버전 알림(원장 12-16): 허브를 켜 둔 채 쓰는 직원 화면이 옛 판에 머물지 않게, 5분마다·화면으로 돌아올 때 hr.html 판 표시(ETag·Last-Modified)를 비교해 바뀌면 새로고침 띠를 띄움. 입력 중 글이 날아가지 않게 자동 새로고침은 하지 않음 */
 (function(){var base=null,shown=false;function sig(){return fetch(location.pathname,{method:'HEAD',cache:'no-store'}).then(function(r){return r.ok?(r.headers.get('etag')||r.headers.get('last-modified')||''):'';}).catch(function(){return '';});}
 function t(k,d){return typeof hubText==='function'?hubText(k,d):d;}

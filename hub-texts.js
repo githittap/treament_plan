@@ -178,16 +178,17 @@ function hubTextDefsMdeck(add){
 function hubTextDefsHubSearch(add){
   const S='🔍 통합 검색';
   add('hubsearch.btn_label',S,'머리줄 검색 단추 글(PC)','검색');
-  add('hubsearch.placeholder',S,'검색 입력칸 흐린 안내 글','메뉴·도구·업무자료·매뉴얼·정플비서 검색');
+  add('hubsearch.placeholder',S,'검색 입력칸 흐린 안내 글','메뉴·도구·업무자료·매뉴얼·지식노트·정플비서 검색');
   add('hubsearch.clear',S,'검색어 지우기 단추 글','지우기');
   add('hubsearch.foot_keys',S,'검색창 아래 왼쪽 단축키 안내(PC)','↑↓ 이동 · Enter 열기 · Esc 닫기');
-  add('hubsearch.foot_scope',S,'검색창 아래 오른쪽 검색 범위 안내(PC)','메뉴 · 도구 · 업무자료 · 매뉴얼 · 정플비서');
+  add('hubsearch.foot_scope',S,'검색창 아래 오른쪽 검색 범위 안내(PC)','메뉴 · 도구 · 업무자료 · 매뉴얼 · 지식노트 · 정플비서');
   add('hubsearch.group_recent',S,'빈 검색어일 때 맨 위 최근 연 항목 묶음 제목','최근 연 항목');
   add('hubsearch.group_tab',S,'메뉴·탭 묶음 제목','메뉴 · 탭');
   add('hubsearch.group_action',S,'빠른 실행(정플비서 등) 묶음 제목','빠른 실행');
   add('hubsearch.group_tool',S,'도구 묶음 제목','도구');
   add('hubsearch.group_workdoc',S,'업무자료 묶음 제목','업무자료');
   add('hubsearch.group_mdeck',S,'업무매뉴얼 묶음 제목','업무매뉴얼');
+  add('hubsearch.group_note',S,'정플비서 지식노트 묶음 제목','지식노트');
   add('hubsearch.kind_tab',S,'묶음이 없는 메뉴 항목 보조 글','메뉴');
   add('hubsearch.badge_tab',S,'메뉴 항목 오른쪽 표시','메뉴');
   add('hubsearch.badge_action',S,'빠른 실행 항목 오른쪽 표시','바로열기');
@@ -199,10 +200,13 @@ function hubTextDefsHubSearch(add){
   add('hubsearch.badge_workdoc',S,'업무자료 항목 오른쪽 표시','업무자료');
   add('hubsearch.kind_mdeck',S,'분류가 없는 업무매뉴얼 항목 보조 글','업무매뉴얼');
   add('hubsearch.badge_mdeck',S,'업무매뉴얼 항목 오른쪽 표시','매뉴얼');
+  add('hubsearch.badge_note',S,'정플비서 지식노트 항목 오른쪽 표시','지식노트');
   add('hubsearch.empty',S,'보여 줄 항목이 없을 때 안내 글','표시할 항목이 없습니다.');
   add('hubsearch.empty_query',S,'검색 결과가 없을 때 안내 글 — {q}는 입력한 검색어','"{q}"에 맞는 결과가 없습니다.',['q']);
   add('hubsearch.mdeck_loading',S,'업무매뉴얼 제목을 불러오는 동안 안내 글','업무매뉴얼 목록 불러오는 중…');
   add('hubsearch.mdeck_error',S,'업무매뉴얼 제목을 불러오지 못했을 때 안내 글','업무매뉴얼 제목을 불러오지 못했습니다.');
+  add('hubsearch.note_loading',S,'지식노트 제목을 불러오는 동안 안내 글','지식노트 목록 불러오는 중…');
+  add('hubsearch.note_error',S,'지식노트 제목을 불러오지 못했을 때 안내 글','지식노트 제목을 불러오지 못했습니다.');
 }
 // 모든 메뉴와 화면 안 탭의 안내 목록. 탭 추가 시 tests/tab-help.test.js도 목록을 대조합니다.
 const HUB_HELP_TABS=[
