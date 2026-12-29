@@ -266,16 +266,9 @@ begin
 end;
 $fn$;
 
--- [N1] visitor_strong_ban_atomic 자동 호출 출처 보존 패치 참고:
--- 운영 적용 시 visitor_strong_ban_atomic 내부의 'source', 'manual_owner_strong' / 'batch', 'hub_strong'
--- 대입부를 아래와 같이 p_ip_archive->>'source'가 명시적 자동 출처('andong_unconditional', 'auto_ban')일 때 보존하도록 교체 검토:
---   v_eff_source := case
---     when coalesce(p_ip_archive->>'source', '') in ('andong_unconditional', 'auto_ban')
---       then p_ip_archive->>'source'
---     else 'manual_owner_strong'
---   end;
---   v_eff_batch := case
---     when v_eff_source <> 'manual_owner_strong' then 'auto_strong'
---     else 'hub_strong'
---   end;
+-- [N1 · 3차:B1 · 3차:B3] 기존 운영 RPC 보강 초안 참고 (운영 DB DDL 미적용):
+--   1) visitor_strong_ban_atomic: p_ip_archive->>'source'가 'andong_unconditional'/'auto_ban'일 때 source/batch 보존
+--   2) visitor_strong_ban_atomic: 비표준 IPv6 별칭 watch/competitor/agency 행이 있는 경우 v_alias_keys 기반 p_expected_ip_label 비교 및 정리
+--   3) visitor_strong_ban_atomic: 자동 호출(v_eff_source <> 'manual_owner_strong') 시 IP 차단 전에 v_vid/v_fp2/v_fp3의 auto_ban_exempt 여부도 먼저 재검사
+--   4) visitor_auto_ban_atomic: v_obs_ip(관측 IP)의 clinic_ignore뿐 아니라 auto_ban_exempt 여부도 트랜잭션 안에서 재검사
 -- 롤백(초안 삭제): drop function if exists public.visitor_mobile_strong_ban_atomic(text, text, text, text, text, jsonb, text, text);
