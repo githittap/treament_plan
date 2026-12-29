@@ -271,4 +271,5 @@ $fn$;
 --   2) visitor_strong_ban_atomic: 비표준 IPv6 별칭 watch/competitor/agency 행이 있는 경우 v_alias_keys 기반 p_expected_ip_label 비교 및 정리
 --   3) visitor_strong_ban_atomic: 자동 호출(v_eff_source <> 'manual_owner_strong') 시 IP 차단 전에 v_vid/v_fp2/v_fp3의 auto_ban_exempt 여부도 먼저 재검사
 --   4) visitor_auto_ban_atomic: v_obs_ip(관측 IP)의 clinic_ignore뿐 아니라 auto_ban_exempt 여부도 트랜잭션 안에서 재검사
+--   5) [4차:B1] visitor_strong_ban_atomic: vid:/fp2:/fp3:에 기존 watch/competitor/agency 라벨이 있는 경우 건너뛰지 않고 banned로 승격(보호 라벨 clinic_ignore/auto_ban_exempt는 유지)
 -- 롤백(초안 삭제): drop function if exists public.visitor_mobile_strong_ban_atomic(text, text, text, text, text, jsonb, text, text);
