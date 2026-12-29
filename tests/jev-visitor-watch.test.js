@@ -5789,3 +5789,35 @@ test('T8 UX 보안·XSS: 신규 타임라인·Clarity·차단기록·배지의 X
   assert.doesNotMatch(blockXss, /<script>|<img src=x/);
   assert.match(blockXss, /&lt;img src=x onerror=alert\(9\)&gt;메모/);
 });
+
+test('T8 UX 검증 보완 3건: visit_dates 날짜전용 가짜 09:00 방지·homepage_ru 분류·최초 2,000건 문구', () => {
+  const ctx = makeSandbox();
+
+  // 1) visit_dates 날짜 전용("2026-12-23") 폴백 시 "12-23"만 출력(가짜 "12-23 09:00" 금지) + 절단 시 "(최초 2,000건 기준)"
+  const tlHtml = ctx.jevWatchVisitorTimelineHtml({
+    item: {
+      ip: '1.2.3.4',
+      visit_dates: ['2026-12-25', '2026-12-23'],
+      last_seen: '2026-12-29T14:10:00+09:00',
+      sites: ['homepage_ru'],
+      visits_30d: 2,
+      total_dwell_sec: 45,
+    },
+    timelineEntry: { status: 'ready', visits: [], truncated: true, error: '' },
+  });
+  assert.match(tlHtml, /<b>12-23<\/b>/);
+  assert.doesNotMatch(tlHtml, /12-23 09:00/);
+  assert.match(tlHtml, /🇷🇺 러시아어 홈/);
+  assert.match(tlHtml, /\(최초 2,000건 기준\)/);
+  assert.doesNotMatch(tlHtml, /\(최근 2,000건 기준\)/);
+
+  // 2) jevWatchReviewOnlyBadgesHtml: sites=['homepage_ru'] 오분류 방지 + 구리포트 visit_dates 폴백
+  const ruBadgeHtml = ctx.jevWatchReviewOnlyBadgesHtml({
+    visit_dates: ['2026-12-26', '2026-12-23'],
+    sites: ['homepage_ru'],
+    first_inflow_channel: 'direct',
+    visit_ids: ['v6visit_abcdef1234567890'],
+  });
+  assert.match(ruBadgeHtml, /🚪 최초 진입: 12-23 러시아어 홈\(직접 접속\)/);
+  assert.doesNotMatch(ruBadgeHtml, /상담 랜딩/);
+});

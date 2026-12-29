@@ -10048,10 +10048,12 @@ function jevWatchReviewOnlyBadgesHtml(obj){
   const mainChips=[];
   // 1) 최초 진입 / 중계 유입 경로 (쉬운 한글)
   const firstTl=(Array.isArray(obj.visit_timeline)&&obj.visit_timeline.length)?obj.visit_timeline[0]:null;
-  const firstSeenRaw=String((firstTl&&firstTl.started_at)||obj.first_seen||'').trim();
-  const firstDateShort=firstSeenRaw?(typeof jevWatchFmtDtKst==='function'?jevWatchFmtDtKst(firstSeenRaw).slice(0,5):firstSeenRaw.slice(5,10)):'';
-  const rawSite=(firstTl&&(firstTl.ad||firstTl.site))||obj.first_ad||obj.first_site||(Array.isArray(obj.sites)&&obj.sites[0])||'';
-  const siteKo=rawSite&&typeof jevWatchSiteInfo==='function'?jevWatchSiteInfo(firstTl?firstTl.site:obj.first_site,firstTl?firstTl.ad:(obj.first_ad||rawSite),firstTl?firstTl.path:'').label:'';
+  const firstVisitDate=(Array.isArray(obj.visit_dates)&&obj.visit_dates.length)?obj.visit_dates.filter(Boolean).slice().sort()[0]:'';
+  const firstSeenRaw=String((firstTl&&firstTl.started_at)||obj.first_seen||firstVisitDate||'').trim();
+  const firstDateShort=firstSeenRaw?(/^\d{4}-\d{2}-\d{2}$/.test(firstSeenRaw)?firstSeenRaw.slice(5):(typeof jevWatchFmtDtKst==='function'?jevWatchFmtDtKst(firstSeenRaw).slice(0,5):firstSeenRaw.slice(5,10))):'';
+  const siteArg=String((firstTl&&firstTl.site)||obj.first_site||(Array.isArray(obj.sites)&&obj.sites[0])||'').trim();
+  const adArg=String((firstTl&&firstTl.ad)||obj.first_ad||obj.ad||'').trim();
+  const siteKo=(siteArg||adArg)&&typeof jevWatchSiteInfo==='function'?jevWatchSiteInfo(siteArg,adArg,firstTl?firstTl.path:'').label:'';
   const rawInflow=(firstTl&&firstTl.inflow_channel)||obj.first_inflow_channel||obj.traffic_source||'';
   const inflowKo=rawInflow?(typeof jevKoInflowChannel==='function'?jevKoInflowChannel(rawInflow):jevKoSrcWord(rawInflow)):'';
   if(firstDateShort||siteKo){
@@ -12929,16 +12931,23 @@ function jevWatchVisitorTimelineHtml({item,timelineEntry}={}){
     ...visits.map(v=>v.ip).filter(x=>x&&x!=='-')
   ])).length;
 
+  const fmtDtOrDate=raw=>{
+    const s=String(raw||'').trim();
+    if(!s)return '미기록';
+    if(/^\d{4}-\d{2}-\d{2}$/.test(s))return s.slice(5);
+    return jevWatchFmtDtKst(s)||s.slice(5,16);
+  };
+
   const stripHtml=`<div class="jw-tl-strip">
     <div class="jw-tl-stat">
       <div class="jw-tl-stat-ttl">🚪 최초 진입</div>
-      <div><b>${esc(firstAtRaw?jevWatchFmtDtKst(firstAtRaw):'미기록')}</b> <span class="${esc(firstSiteInfo.cls)}" style="font-size:10.5px">${esc(firstSiteInfo.badge)}</span></div>
+      <div><b>${esc(fmtDtOrDate(firstAtRaw))}</b> <span class="${esc(firstSiteInfo.cls)}" style="font-size:10.5px">${esc(firstSiteInfo.badge)}</span></div>
       <div class="sub">유입: ${esc(firstInflow)}</div>
       <div class="sub" title="${esc((firstV&&firstV.entryTitle)||firstPathTxt)}">진입 페이지: ${esc(firstPathTxt)}</div>
     </div>
     <div class="jw-tl-stat">
       <div class="jw-tl-stat-ttl">🕒 최근 접속</div>
-      <div><b>${esc(lastAtRaw?jevWatchFmtDtKst(lastAtRaw):'미기록')}</b></div>
+      <div><b>${esc(fmtDtOrDate(lastAtRaw))}</b></div>
       <div class="sub">IP: <span class="jw-ip">${esc((lastV&&lastV.ip)||item.ip||'-')}</span></div>
       ${lastV?`<div class="sub">${esc(lastV.siteInfo.label)} · ${esc(lastV.inflowLabel)}</div>`:''}
     </div>
@@ -13000,7 +13009,7 @@ function jevWatchVisitorTimelineHtml({item,timelineEntry}={}){
   }
 
   const loadingTag=isLoading?' <span class="b mid" style="font-size:10.5px">불러오는 중…</span>':'';
-  const truncNote=(timelineEntry&&timelineEntry.truncated)?' <span class="sub">(최근 2,000건 기준)</span>':'';
+  const truncNote=(timelineEntry&&timelineEntry.truncated)?' <span class="sub">(최초 2,000건 기준)</span>':'';
   return `<div class="jw-tl-card">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
       <b style="font-size:13px">🧭 시간순 전체 방문 타임라인 (최초 진입 → 최신순)</b>
