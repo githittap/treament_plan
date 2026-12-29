@@ -9,13 +9,20 @@
 --      - pg_advisory_xact_lock 아래 observed_ip/vid/fp2/fp3의 clinic_ignore + auto_ban_exempt, 병원 IP 공유, 공유 지문(vid>=3 또는 cid>=3) 재검증
 --      - vid:/fp2:/fp3: 기존 라벨이 보호·이미차단('clinic_ignore','auto_ban_exempt','banned') 밖(watch/memo/competitor/agency 등)이면 UPDATE로 'banned' 승격 + 비표준 별칭 정리
 --   2) public.visitor_strong_ban_atomic(...) 보강 (기존 9인자 시그니처·수동 동작 100% 보존):
+--      - [Sol R1 B2] 2026-12-16 레거시 보호 IP(2001:2d8:71b1:98df:2084:c48a:7515:c1ea) 거부(legacy_20261216_excluded)
 --      - [4차:N1] p_ip_archive->>'source'가 'andong_unconditional'/'auto_ban'일 때 source/batch 보존 (및 service_role 자동BAN 호출 보존; 수동 원장 호출은 기존 'manual_owner_strong'/'hub_strong' 유지)
 --      - [4차:B1] 파생 vid:/fp2:/fp3: 기존 라벨이 ('clinic_ignore','auto_ban_exempt','banned') 밖(watch/memo/competitor/agency 등)이면 모든 안전검증 통과 후 UPDATE로 'banned' 승격 + 비표준 별칭 정리
 --      - [3차:B3] 자동 호출(v_eff_source <> 'manual_owner_strong') 시 IP 차단 전에 v_vid/v_fp2/v_fp3의 clinic_ignore·auto_ban_exempt(및 vid 병원망 공유) 선재검증
 --      - [3차:B1] 비표준 IPv6 별칭(v_alias_keys)에 watch/memo/competitor/agency가 있을 때 p_expected_ip_label 안전 대조 및 표준 키 승격 후 비표준 비보호 별칭 행 정리
 --   3) public.visitor_auto_ban_atomic(...) 보강 (기존 8인자 시그니처·동작 100% 보존):
+--      - [Sol R1 B2] v_target_ip / v_obs_ip 의 2026-12-16 레거시 보호 IP 거부(legacy_20261216_excluded)
 --      - [3차:B3] 트랜잭션 내 v_obs_ip(관측 IP)의 auto_ban_exempt 여부도 clinic_ignore와 함께 재검증 (대소문자/공백 별칭 키 포함)
 --      - [4차:N1 연계] source_not_manual_owner 판정에 'andong_unconditional' 및 파생 자동 출처 포함
+--   4) public.visitor_ban_atomic(...) 보강 (기존 9인자 시그니처·동작 100% 보존):
+--      - [Sol R1 B2] v_ip 의 2026-12-16 레거시 보호 IP 거부(legacy_20261216_excluded)
+--   5) [Sol R1 B4] public.visitor_ip_labels 문장 단위 BEFORE 트리거(trg_vw_visitor_ip_labels_advisory_lock):
+--      - 허브의 직접 쓰기(excludeCurrentClinicIp/setVisitorLabel 등)도 차단 RPC와 동일한 pg_advisory_xact_lock(hashtext('visitor_watch_ban_lock'))으로 직렬화
+--      - 잠금 순서: RPC·직접 DML 모두 행 잠금 획득 전에 advisory_xact_lock을 먼저 획득 → 데드락 0 · MVCC 레이스 0
 -- ============================================================================
 -- 롤백 절차:
 --   문제 발생 시 아래 백업 파일 전체를 단일 트랜잭션으로 실행하면
@@ -461,6 +468,9 @@ begin
   end if;
   if not public._vw_ip_is_public(v_ip) then
     return jsonb_build_object('ok', false, 'reason', 'non_public_ip');
+  end if;
+  if v_ip = '2001:2d8:71b1:98df:2084:c48a:7515:c1ea' then
+    return jsonb_build_object('ok', false, 'reason', 'legacy_20261216_excluded');
   end if;
   if v_vid_raw <> '' then
     if v_vid_raw !~ '^v_[a-z0-9_-]{3,32}$' then
@@ -1011,6 +1021,11 @@ begin
     return jsonb_build_object('ok', false, 'applied', false, 'reason', 'invalid_key');
   end if;
 
+  if v_target_ip = '2001:2d8:71b1:98df:2084:c48a:7515:c1ea'
+     or v_obs_ip = '2001:2d8:71b1:98df:2084:c48a:7515:c1ea' then
+    return jsonb_build_object('ok', true, 'applied', false, 'reason', 'legacy_20261216_excluded');
+  end if;
+
   perform pg_advisory_xact_lock(hashtext('visitor_watch_ban_lock'));
 
   if v_target_ip <> '' and public._vw_ip_is_clinic(v_target_ip) then
@@ -1176,7 +1191,182 @@ end;
 $fn$;
 
 -- ----------------------------------------------------------------------------
--- 4) 실행 권한 (운영 proacl={postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}와 동일)
+-- 4) public.visitor_ban_atomic (기존 9인자 시그니처 보존 + Sol R1 B2 레거시 IP 보호)
+-- ----------------------------------------------------------------------------
+create or replace function public.visitor_ban_atomic(
+  p_ip text,
+  p_memo text,
+  p_net6 text default ''::text,
+  p_vid text default ''::text,
+  p_vid_memo text default ''::text,
+  p_ip_archive jsonb default null::jsonb,
+  p_vid_archive jsonb default null::jsonb,
+  p_now_iso text default ''::text,
+  p_expected_ip_label text default null::text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare
+  v_ip text := public._vw_norm_ip(p_ip);
+  v_vid text := public._vw_norm_vid(p_vid);
+  v_now timestamptz := now();
+  v_now_iso text := coalesce(nullif(btrim(coalesce(p_now_iso, '')), ''), to_char(now() at time zone 'Asia/Seoul', 'YYYY-MM-DD"T"HH24:MI:SS"+09:00"'));
+  v_ip_key text;
+  v_vid_key text;
+  v_cur_ip_label text;
+  v_ip_exists boolean := false;
+  v_cur_vid_label text;
+  v_vid_banned boolean := false;
+  v_vid_skip text := '';
+  v_arch_ok boolean;
+  v_items jsonb;
+  v_new_items jsonb := '[]'::jsonb;
+  v_elem jsonb;
+begin
+  if coalesce(auth.role(), '') <> 'service_role' and public.my_role() <> 'owner' then
+    raise exception 'owner_only';
+  end if;
+  if v_ip = '' then
+    return jsonb_build_object('ok', false, 'reason', 'invalid_ip');
+  end if;
+  if v_ip = '2001:2d8:71b1:98df:2084:c48a:7515:c1ea' then
+    return jsonb_build_object('ok', false, 'reason', 'legacy_20261216_excluded');
+  end if;
+  if v_vid <> '' and v_vid !~ '^v_[a-z0-9_-]{3,32}$' then
+    return jsonb_build_object('ok', false, 'reason', 'invalid_vid');
+  end if;
+  if p_ip_archive is not null and jsonb_typeof(p_ip_archive) <> 'object' then
+    return jsonb_build_object('ok', false, 'reason', 'invalid_archive_entry');
+  end if;
+  if p_vid_archive is not null and jsonb_typeof(p_vid_archive) <> 'object' then
+    return jsonb_build_object('ok', false, 'reason', 'invalid_vid_archive_entry');
+  end if;
+
+  perform pg_advisory_xact_lock(hashtext('visitor_watch_ban_lock'));
+
+  if public._vw_ip_is_clinic(v_ip) then
+    return jsonb_build_object('ok', false, 'reason', 'clinic_ignore');
+  end if;
+
+  v_ip_key := 'ip:' || v_ip;
+  select l.label into v_cur_ip_label from public.visitor_ip_labels l where l.key = v_ip_key for update;
+  v_ip_exists := found;
+  if v_ip_exists and v_cur_ip_label = 'clinic_ignore' then
+    return jsonb_build_object('ok', false, 'reason', 'clinic_ignore');
+  end if;
+  if p_expected_ip_label is not null then
+    if p_expected_ip_label = '' and v_ip_exists then
+      return jsonb_build_object('ok', false, 'reason', 'stale');
+    elsif p_expected_ip_label <> '' and (not v_ip_exists or v_cur_ip_label <> p_expected_ip_label) then
+      return jsonb_build_object('ok', false, 'reason', 'stale');
+    end if;
+  end if;
+
+  select r.p_ok, r.p_items into v_arch_ok, v_items from public._vw_read_archive_items() r;
+  if not v_arch_ok then
+    return jsonb_build_object('ok', false, 'reason', 'corrupted_archive');
+  end if;
+
+  if v_ip_exists then
+    update public.visitor_ip_labels
+    set label = 'banned', memo = coalesce(nullif(btrim(coalesce(p_memo, '')), ''), '영구 차단'), updated_at = v_now
+    where key = v_ip_key;
+  else
+    insert into public.visitor_ip_labels (key, label, memo, updated_at)
+    values (v_ip_key, 'banned', coalesce(nullif(btrim(coalesce(p_memo, '')), ''), '영구 차단'), v_now);
+  end if;
+
+  if v_vid <> '' then
+    v_vid_key := 'vid:' || v_vid;
+    select l.label into v_cur_vid_label from public.visitor_ip_labels l where l.key = v_vid_key for update;
+    if found then
+      v_vid_skip := 'existing_label:' || v_cur_vid_label;
+    elsif not exists (
+      select 1 from public.landing_events e
+      where public._vw_norm_ip(e.ip) = v_ip
+        and public._vw_norm_vid(e.detail->>'vid') = v_vid
+    ) then
+      v_vid_skip := 'vid_not_on_ip';
+    elsif exists (
+      select 1 from public.landing_events e
+      where public._vw_norm_ip(e.ip) = v_ip
+        and public._vw_norm_vid(e.detail->>'vid') ~ '^v_[a-z0-9_-]{3,32}$'
+        and public._vw_norm_vid(e.detail->>'vid') <> v_vid
+    ) then
+      v_vid_skip := 'multiple_vids_on_ip';
+    elsif exists (
+      select 1 from public.landing_events e
+      where public._vw_norm_vid(e.detail->>'vid') = v_vid
+        and public._vw_ip_is_clinic(e.ip)
+    ) then
+      v_vid_skip := 'shared_with_clinic';
+    else
+      insert into public.visitor_ip_labels (key, label, memo, updated_at)
+      values (
+        v_vid_key, 'banned',
+        coalesce(nullif(btrim(coalesce(p_vid_memo, '')), ''), '원장 수동차단 동반 브라우저 차단 (원본 ' || v_ip || ')'),
+        v_now
+      );
+      v_vid_banned := true;
+    end if;
+  end if;
+
+  if p_ip_archive is not null then
+    v_new_items := v_new_items || jsonb_build_array(
+      p_ip_archive || jsonb_build_object('key', v_ip_key, 'ip', v_ip, 'status', 'banned', 'banned_at', coalesce(nullif(p_ip_archive->>'banned_at', ''), v_now_iso))
+    );
+  end if;
+  if v_vid_banned and p_vid_archive is not null then
+    v_new_items := v_new_items || jsonb_build_array(
+      p_vid_archive || jsonb_build_object('key', v_vid_key, 'vid', v_vid, 'ip', '', 'reentry_source_ip', v_ip, 'status', 'banned', 'banned_at', coalesce(nullif(p_vid_archive->>'banned_at', ''), v_now_iso))
+    );
+  end if;
+
+  for v_elem in select value from jsonb_array_elements(v_items) loop
+    if jsonb_typeof(v_elem) <> 'object' then continue; end if;
+    if coalesce(v_elem->>'key', '') = v_ip_key then continue; end if;
+    if coalesce(v_elem->>'key', '') not like 'vid:%' and public._vw_norm_ip(v_elem->>'ip') = v_ip then continue; end if;
+    if v_vid_banned and coalesce(v_elem->>'key', '') = v_vid_key then continue; end if;
+    v_new_items := v_new_items || jsonb_build_array(v_elem);
+  end loop;
+
+  insert into public.app_settings (key, value, updated_at)
+  values ('visitor_watch.ban_archive', jsonb_build_object('updated_at', v_now_iso, 'items', v_new_items)::text, v_now)
+  on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at;
+
+  return jsonb_build_object('ok', true, 'ip_banned', true, 'vid_banned', v_vid_banned, 'vid_skip_reason', v_vid_skip, 'archive_updated', true);
+end;
+$fn$;
+
+-- ----------------------------------------------------------------------------
+-- 5) [Sol R1 B4] visitor_ip_labels 직접 쓰기 직렬화 문장 트리거
+--    - 허브 excludeCurrentClinicIp / setVisitorLabel 등 직접 INSERT/UPDATE/DELETE와
+--      모든 차단 RPC가 동일한 advisory_xact_lock('visitor_watch_ban_lock') 아래 직렬화됨.
+--    - 잠금 순서: 항상 행 잠금 획득 이전에 BEFORE STATEMENT 트리거/RPC 선두에서 획득 → 데드락 0.
+-- ----------------------------------------------------------------------------
+create or replace function public._vw_labels_advisory_lock_trg()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+begin
+  perform pg_advisory_xact_lock(hashtext('visitor_watch_ban_lock'));
+  return null;
+end;
+$fn$;
+
+drop trigger if exists trg_vw_visitor_ip_labels_advisory_lock on public.visitor_ip_labels;
+create trigger trg_vw_visitor_ip_labels_advisory_lock
+  before insert or update or delete on public.visitor_ip_labels
+  for each statement
+  execute function public._vw_labels_advisory_lock_trg();
+
+-- ----------------------------------------------------------------------------
+-- 6) 실행 권한 (운영 proacl={postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}와 동일)
 -- ----------------------------------------------------------------------------
 revoke all on function public.visitor_mobile_strong_ban_atomic(text, text, text, text, text, jsonb, text, text) from public, anon;
 grant execute on function public.visitor_mobile_strong_ban_atomic(text, text, text, text, text, jsonb, text, text) to authenticated, service_role;
@@ -1186,6 +1376,12 @@ grant execute on function public.visitor_strong_ban_atomic(text, text, text, tex
 
 revoke all on function public.visitor_auto_ban_atomic(text, text, jsonb, text, text, text, text, text) from public, anon;
 grant execute on function public.visitor_auto_ban_atomic(text, text, jsonb, text, text, text, text, text) to authenticated, service_role;
+
+revoke all on function public.visitor_ban_atomic(text, text, text, text, text, jsonb, jsonb, text, text) from public, anon;
+grant execute on function public.visitor_ban_atomic(text, text, text, text, text, jsonb, jsonb, text, text) to authenticated, service_role;
+
+revoke all on function public._vw_labels_advisory_lock_trg() from public, anon;
+grant execute on function public._vw_labels_advisory_lock_trg() to authenticated, service_role;
 
 notify pgrst, 'reload schema';
 

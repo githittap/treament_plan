@@ -5003,3 +5003,72 @@ test('Sol R4 회귀(B14·B17): 홈페이지 대표 URL이 있는 과거 리포�
   assert.match(warnHtml, /동네환자 가능 88%/);
   assert.doesNotMatch(warnHtml, /fp2_abcdef12/);
 });
+
+test('Sol R1 B2/B4 회귀: 레거시 2026-12-16 IP 차단 가드(허브·SQL 4개 RPC) 및 visitor_ip_labels 직렬화 트리거', async () => {
+  const LEGACY_IP = '2001:2d8:71b1:98df:2084:c48a:7515:c1ea';
+  const LEGACY_IP_EXPANDED = '2001:02d8:71b1:98df:2084:c48a:7515:c1ea';
+  const outerStart = html.indexOf('function trafficParseIpv6Groups(');
+  const outerEnd = html.indexOf('async function setVisitorLabel(');
+  assert.ok(outerStart > 0 && outerEnd > outerStart);
+  const outerSlice = html.slice(outerStart, outerEnd);
+
+  const alerts = [];
+  const rpcCalls = [];
+  const ctx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: 'stale',
+    TRAFFIC_MY_IP: '1.2.3.4',
+    TRAFFIC_LABEL_MAP: new Map(),
+    TRAFFIC_LABEL_ROWS: [],
+    alert: msg => alerts.push(String(msg)),
+    confirm: () => true,
+    prompt: (_t, d) => d || '메모',
+    render: async () => {},
+    trafficClinicProtectedLive: async () => ({ ok: true, protected: false }),
+    trafficResolveStrongBanTargets: async () => ({ vid: { status: 'none' }, fp2: { status: 'none' }, fp3: { status: 'none' } }),
+    trafficResolveCompanionVid: async () => ({ status: 'none', vid: '' }),
+    sb: {
+      from: () => ({ select: () => ({ eq: async () => ({ data: [], error: null }) }) }),
+      rpc: async (name, args) => {
+        rpcCalls.push({ name, args });
+        return { data: { ok: false, reason: 'legacy_20261216_excluded' }, error: null };
+      },
+    },
+  });
+  vm.runInContext(outerSlice, ctx);
+
+  await ctx.strongBanVisitor(LEGACY_IP, '', '테스트', {});
+  await ctx.strongBanVisitor(LEGACY_IP_EXPANDED, '', '테스트', {});
+  await ctx.banVisitorPermanently(LEGACY_IP, '', '테스트', {});
+  await ctx.banVisitorPermanently(LEGACY_IP_EXPANDED, '', '테스트', {});
+  assert.equal(rpcCalls.length, 0, '레거시 보호 IP는 RPC 호출 전에 허브에서 차단되어야 함');
+  assert.equal(alerts.length, 4);
+  for (const a of alerts) assert.match(a, /2026-12-16 레거시 보호 대상 IP/);
+
+  // RPC가 legacy_20261216_excluded를 반환할 때도 한글 안내를 표시하는지 검증
+  alerts.length = 0;
+  await ctx.strongBanVisitor('203.0.113.99', '', '테스트', {});
+  await ctx.banVisitorPermanently('203.0.113.99', '', '테스트', {});
+  assert.equal(rpcCalls.length, 2);
+  assert.match(alerts[0], /2026-12-16 레거시 보호 대상 IP로 강력차단에서 제외/);
+  assert.match(alerts[1], /2026-12-16 레거시 보호 대상 IP로 차단에서 제외/);
+
+  // 마이그레이션 SQL: 4개 차단 RPC 레거시 가드 + visitor_ip_labels 직렬화 트리거 확인
+  const migSql = fs.readFileSync('db/visitor_watch_mobile_strong_ban_draft_20261229.sql', 'utf8');
+  for (const fnName of [
+    'visitor_mobile_strong_ban_atomic',
+    'visitor_strong_ban_atomic',
+    'visitor_auto_ban_atomic',
+    'visitor_ban_atomic',
+  ]) {
+    const m = migSql.match(new RegExp(`create or replace function public\\.${fnName}\\([\\s\\S]*?\\$fn\\$;`));
+    assert.ok(m, `${fnName} 정의가 마이그레이션 SQL에 있어야 함`);
+    assert.match(m[0], /2001:2d8:71b1:98df:2084:c48a:7515:c1ea/);
+    assert.match(m[0], /legacy_20261216_excluded/);
+  }
+  assert.match(migSql, /create or replace function public\._vw_labels_advisory_lock_trg\(\)/);
+  assert.match(migSql, /perform pg_advisory_xact_lock\(hashtext\('visitor_watch_ban_lock'\)\);/);
+  assert.match(migSql, /create trigger trg_vw_visitor_ip_labels_advisory_lock\s+before insert or update or delete on public\.visitor_ip_labels\s+for each statement\s+execute function public\._vw_labels_advisory_lock_trg\(\);/);
+});
