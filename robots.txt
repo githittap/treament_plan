@@ -1,0 +1,10 @@
+# 아산정플란트치과 내부 직원 허브 (noindex, nofollow — 외부 검색·학습 수집 차단)
+User-agent: CCBot
+User-agent: Bytespider
+User-agent: Amazonbot
+User-agent: GPTBot
+User-agent: Google-Extended
+Disallow: /
+
+User-agent: *
+Disallow: /

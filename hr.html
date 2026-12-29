@@ -14337,8 +14337,9 @@ function openTrafficGuideModal(){
 
 /* ===== 📖 방문자관제 사용법 모달 (원장 전용 · 구조화 데이터로 누적 갱신) ===== */
 const TRAFFIC_USAGE_GUIDE_DATA={
-  updated_at:'2026-12-29',
+  updated_at:'2026-12-30',
   principles:[
+    {title:'크롤러 영구 차단 3종 + B안 학습 5종 분리',desc:'① 서버 누적 속도 차단(카페24 jp_ban_sync.extend.php): 1분 25페이지 초과 또는 10분 60페이지 초과 시 즉시 24시간 로컬 차단 후 감시관이 영구 차단으로 자동 승격(CF·네이버·구글 전파). ② 보이지 않는 덫 링크 허니팟(/bbs/_jp_nav_idx.php): robots.txt 전 허용 그룹 Disallow, 1회 접근 즉시 24시간 차단 및 영구 차단 승격. ③ 클라우드플레어 위장 브라우저·가짜 AI/검색 봇 확인창 + 공식 IP/ASN·CIDR·FCrDNS 이중 검증(HubSpot 차단 포함). B안에 따라 AI 학습·데이터셋 전용 5종(CCBot·Bytespider·Amazonbot·GPTBot·Google-Extended)만 분리 차단하고 검색·인용 AI 봇(및 ClaudeBot·AdsBot-Google·Yeti)은 허용 유지함. jung-plant.com·lp.jung-plant.com robots.txt도 신설 완료.'},
     {title:'v3 통합 차단 원칙 (보완 수리)',desc:'7일 규칙(days_7d_require_sensitive=false)과 30일 규칙(visits_30d_require_sensitive=true)을 독립 분리하고, 동일 기간 구역·30분 공백 세션을 집계합니다. 실행 상한은 CF 안전밸브와 동일하게 10건입니다.'},
     {title:'러시아어 전환 우회 차단 & VPN 가드',desc:'휴대폰 자체 언어(browser_lang)가 비한국어일 때만 외국어 기기 면제를 허용합니다. 안동·VPN 판정은 현재 접속 IP·시각과 일치할 때만 적용하며, 모바일은 통신사 공용 IP 대신 기기 표식(vid:)만 분리 조치합니다.'},
     {title:'단축키 3진 아웃 & 채증 위험신호',desc:'Ctrl 횟수는 현재 방문 단위로 초기화되고 보조키(Shift/Alt/Control 등)는 제외합니다. 화면확대(Ctrl +/-)·입력창 편집은 기본 경고만 기록하며(설정 플래그 분리), 우클릭 2회+·복사·인쇄도 위험신호로 누적합니다.'},
@@ -14400,6 +14401,7 @@ const TRAFFIC_USAGE_GUIDE_DATA={
     {term:'강력차단',cls:'b no',desc:'IP + 고유 브라우저(vid) + 비공유 정밀지문(fp2/fp3) 동시 3중 차단.'}
   ],
   changelog:[
+    {date:'2026-12-30',note:'크롤러 영구 차단 3종 + B안 통합 반영: 서버 누적 차단(1분 25p/10분 60p) · 투명 덫 링크(/bbs/_jp_nav_idx.php) · robots.txt 전 허용 그룹 Disallow · 공식 CIDR/FCrDNS 이중 검증(HubSpot 차단) · AI 학습 전용 5종(CCBot·Bytespider·Amazonbot·GPTBot·Google-Extended) 분리 차단 · 누락 robots.txt 2곳(jung-plant.com · lp.jung-plant.com) 신설 · visitor_watch_jev.py 영구 차단 자동 승격 연동',owner:'T4'},
     {date:'2026-12-29',note:'안동 무면제 초강력차단 후속 정비 반영: 8종 면제부·외국어기기·동네환자 보류 예외 없이 즉시 초강력차단 + 모바일 다중지문 원자 RPC(visitor_mobile_strong_ban_atomic: vid+비공유 fp2·fp3, 미배포 404 시 안전 중단[Fail-Closed · 구 RPC 폴백 없음]) · 자동 호출 시 비보호 감시/메모 라벨 차단 승격(N1) · vid 기차단 기기의 새 고정 와이파이/유선 IP 추가 차단(N6) · 자동 출처 보존 및 운영 RPC 백업 완료',owner:'T4'},
     {date:'2026-12-29',note:'T4 검색어 표시·연동 반영: PC 네이버 지도(searchText)·네이버 광고(n_query·utm_term) 검색어 안전 추출(255자 절단 복구·완성 n_query 우선) · 일반 검색어(🟢)/병원명 직접 검색어(🔎) 칩 표시 · 용어/사용법 설명 동기화',owner:'T4'},
     {date:'2026-12-29',note:'T4 3차 v3 통합 완료: 7일 하루2회×3일 민감구역 필수 해제 · 러시아어 전환 우회 차단 · 한국어 VPN 1회/안동 무조건 차단 · Ctrl 1~2회 경고/3회 BAN · fp4_strict/쿠키복구 · Jev 정예 3유형+6문항 Fan-Out · 날짜별 위험경고 배지/필터 · ban_archive 89건 출처 수리 · LLM 2차 시간순 조언 연동',owner:'T4'},
