@@ -25,15 +25,48 @@
 --   5) [Sol R1 B4] public.visitor_ip_labels 문장 단위 BEFORE 트리거(trg_vw_visitor_ip_labels_advisory_lock):
 --      - 허브의 직접 쓰기(excludeCurrentClinicIp/setVisitorLabel 등)도 차단 RPC와 동일한 pg_advisory_xact_lock(hashtext('visitor_watch_ban_lock'))으로 직렬화
 --      - 잠금 순서: RPC·직접 DML 모두 행 잠금 획득 전에 advisory_xact_lock을 먼저 획득 → 데드락 0 · MVCC 레이스 0
+--      - [Sol R4 B1] 자동 호출(v_eff_source <> 'manual_owner_strong') 시 단일 p_vid/p_fp2/p_fp3뿐 아니라 v_ip에서 관측된 모든 landing_events vid/fp2/fp3 및 p_ip_archive.check_vids/check_fp2s/check_fp3s 전체의 clinic_ignore·auto_ban_exempt 선재검증
+--      - [Sol R4 B2] 4개 차단 RPC 및 _vw_ip_is_clinic 전체의 라벨 키 공백 제거를 regexp_replace(coalesce(..., ''), '^\s+|\s+$', '', 'g')로 통일(탭·개행 포함 비표준 공백 키 보호 누락 차단)
 -- ============================================================================
 -- 롤백 절차:
 --   문제 발생 시 아래 백업 파일 전체를 단일 트랜잭션으로 실행하면
---   visitor_mobile_strong_ban_atomic이 제거되고 visitor_strong_ban_atomic·visitor_auto_ban_atomic이
---   적용 직전 운영 정의·권한으로 100% 원복됩니다:
+--   visitor_mobile_strong_ban_atomic·트리거가 제거되고 _vw_ip_is_clinic·visitor_strong_ban_atomic·
+--   visitor_auto_ban_atomic·visitor_ban_atomic이 적용 직전 운영 정의·권한으로 100% 원복됩니다:
 --     Z:\12_외부AI\Antigravity\방문자_의심감시관_Jev\backup_andong_sql_20261229\pre_apply_rpc_backup.sql
 -- ============================================================================
 
 begin;
+
+-- ----------------------------------------------------------------------------
+-- 0) public._vw_ip_is_clinic (Sol R4 B2: 탭·개행 포함 공백 키 정규화 보강)
+-- ----------------------------------------------------------------------------
+create or replace function public._vw_ip_is_clinic(p_ip text)
+returns boolean
+language plpgsql
+stable
+set search_path = ''
+as $fn$
+declare
+  v_nip text := public._vw_norm_ip(p_ip);
+  v_n6 text := '';
+begin
+  if v_nip = '' then return false; end if;
+  if position(':' in v_nip) > 0 then
+    v_n6 := public._vw_norm_net6(v_nip);
+  end if;
+  return exists (
+    select 1 from public.visitor_ip_labels l
+    where l.label = 'clinic_ignore'
+      and (
+        (lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) like 'ip:%'
+         and public._vw_norm_ip(substring(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g') from 4)) = v_nip)
+        or (v_n6 <> ''
+            and lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) like 'net6:%'
+            and public._vw_norm_net6(substring(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g') from 6)) = v_n6)
+      )
+  );
+end;
+$fn$;
 
 -- ----------------------------------------------------------------------------
 -- 1) public.visitor_mobile_strong_ban_atomic (신규)
@@ -67,6 +100,9 @@ declare
   v_now_iso text := coalesce(nullif(btrim(coalesce(p_now_iso, '')), ''), to_char(now() at time zone 'Asia/Seoul', 'YYYY-MM-DD"T"HH24:MI:SS"+09:00"'));
   v_cur_label text;
   v_canon_exists boolean := false;
+  v_chk_vids text[] := array[]::text[];
+  v_chk_fp2s text[] := array[]::text[];
+  v_chk_fp3s text[] := array[]::text[];
   v_vid_banned boolean := false;
   v_vid_skip text := '';
   v_fp2_banned boolean := false;
@@ -123,46 +159,111 @@ begin
   end if;
   if exists (
     select 1 from public.visitor_ip_labels l
-    where lower(btrim(l.key)) like 'ip:%'
-      and public._vw_norm_ip(substring(btrim(l.key) from 4)) = v_obs_ip
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) like 'ip:%'
+      and public._vw_norm_ip(substring(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g') from 4)) = v_obs_ip
       and l.label = 'auto_ban_exempt'
   ) then
     return jsonb_build_object('ok', true, 'applied', false, 'reason', 'auto_ban_exempt_observed_ip');
   end if;
 
+  -- [Sol R4 B1] 단일 v_vid/v_fp2/v_fp3 + v_vid의 landing_events 관측 fp2/fp3 + p_archive_entry.check_* 전체 보호 선재검증
+  select coalesce(array_agg(distinct s.k), array[]::text[]) into v_chk_vids
+  from (
+    select v_vid as k
+    union
+    select public._vw_norm_vid(x.val) as k
+    from jsonb_array_elements_text(
+      case when p_archive_entry is not null and jsonb_typeof(p_archive_entry->'check_vids') = 'array'
+           then p_archive_entry->'check_vids' else '[]'::jsonb end
+    ) as x(val)
+    where public._vw_norm_vid(x.val) ~ '^v_[a-z0-9_-]{3,32}$'
+  ) s
+  where s.k <> '';
+
   perform 1 from public.visitor_ip_labels l
-  where lower(btrim(l.key)) = 'vid:' || v_vid
+  where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) in (
+    select 'vid:' || u from unnest(v_chk_vids) as u
+  )
   for update;
   select l.label into v_cur_label from public.visitor_ip_labels l
-  where lower(btrim(l.key)) = 'vid:' || v_vid
-  order by case l.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 when 'banned' then 2 else 3 end
+  where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) in (
+    select 'vid:' || u from unnest(v_chk_vids) as u
+  )
+    and l.label in ('clinic_ignore', 'auto_ban_exempt')
+  order by case l.label when 'clinic_ignore' then 0 else 1 end
   limit 1;
-  if found and v_cur_label in ('clinic_ignore', 'auto_ban_exempt') then
+  if found then
     return jsonb_build_object('ok', true, 'applied', false, 'reason', 'protected_vid:' || v_cur_label);
   end if;
 
-  if v_fp2 <> '' then
+  select coalesce(array_agg(distinct s.k), array[]::text[]) into v_chk_fp2s
+  from (
+    select v_fp2 as k where v_fp2 <> ''
+    union
+    select public._vw_norm_fp2(e.detail->>'device_fp_v2') as k
+    from public.landing_events e
+    where public._vw_norm_vid(e.detail->>'vid') = any(v_chk_vids)
+      and public._vw_norm_fp2(e.detail->>'device_fp_v2') <> ''
+    union
+    select public._vw_norm_fp2(x.val) as k
+    from jsonb_array_elements_text(
+      case when p_archive_entry is not null and jsonb_typeof(p_archive_entry->'check_fp2s') = 'array'
+           then p_archive_entry->'check_fp2s' else '[]'::jsonb end
+    ) as x(val)
+    where public._vw_norm_fp2(x.val) <> ''
+  ) s
+  where s.k <> '';
+
+  if array_length(v_chk_fp2s, 1) is not null then
     perform 1 from public.visitor_ip_labels l
-    where lower(btrim(l.key)) = 'fp2:' || v_fp2
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) in (
+      select 'fp2:' || u from unnest(v_chk_fp2s) as u
+    )
     for update;
     select l.label into v_cur_label from public.visitor_ip_labels l
-    where lower(btrim(l.key)) = 'fp2:' || v_fp2
-    order by case l.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 when 'banned' then 2 else 3 end
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) in (
+      select 'fp2:' || u from unnest(v_chk_fp2s) as u
+    )
+      and l.label in ('clinic_ignore', 'auto_ban_exempt')
+    order by case l.label when 'clinic_ignore' then 0 else 1 end
     limit 1;
-    if found and v_cur_label in ('clinic_ignore', 'auto_ban_exempt') then
+    if found then
       return jsonb_build_object('ok', true, 'applied', false, 'reason', 'protected_fp2:' || v_cur_label);
     end if;
   end if;
 
-  if v_fp3 <> '' then
+  select coalesce(array_agg(distinct s.k), array[]::text[]) into v_chk_fp3s
+  from (
+    select v_fp3 as k where v_fp3 <> ''
+    union
+    select public._vw_norm_fp3(e.detail->>'device_fp_v3') as k
+    from public.landing_events e
+    where public._vw_norm_vid(e.detail->>'vid') = any(v_chk_vids)
+      and public._vw_norm_fp3(e.detail->>'device_fp_v3') <> ''
+    union
+    select public._vw_norm_fp3(x.val) as k
+    from jsonb_array_elements_text(
+      case when p_archive_entry is not null and jsonb_typeof(p_archive_entry->'check_fp3s') = 'array'
+           then p_archive_entry->'check_fp3s' else '[]'::jsonb end
+    ) as x(val)
+    where public._vw_norm_fp3(x.val) <> ''
+  ) s
+  where s.k <> '';
+
+  if array_length(v_chk_fp3s, 1) is not null then
     perform 1 from public.visitor_ip_labels l
-    where lower(btrim(l.key)) = 'fp3:' || v_fp3
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) in (
+      select 'fp3:' || u from unnest(v_chk_fp3s) as u
+    )
     for update;
     select l.label into v_cur_label from public.visitor_ip_labels l
-    where lower(btrim(l.key)) = 'fp3:' || v_fp3
-    order by case l.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 when 'banned' then 2 else 3 end
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) in (
+      select 'fp3:' || u from unnest(v_chk_fp3s) as u
+    )
+      and l.label in ('clinic_ignore', 'auto_ban_exempt')
+    order by case l.label when 'clinic_ignore' then 0 else 1 end
     limit 1;
-    if found and v_cur_label in ('clinic_ignore', 'auto_ban_exempt') then
+    if found then
       return jsonb_build_object('ok', true, 'applied', false, 'reason', 'protected_fp3:' || v_cur_label);
     end if;
   end if;
@@ -176,7 +277,7 @@ begin
   end if;
   if exists (
     select 1 from public.landing_events e
-    where public._vw_norm_vid(e.detail->>'vid') = v_vid
+    where public._vw_norm_vid(e.detail->>'vid') = any(v_chk_vids)
       and public._vw_ip_is_clinic(e.ip)
   ) then
     return jsonb_build_object('ok', true, 'applied', false, 'reason', 'vid_shared_with_clinic');
@@ -189,7 +290,7 @@ begin
 
   -- 1) vid: 이미 banned이면 건너뛰고, 비보호 기존 라벨(watch/memo/competitor/agency 등)이면 banned로 승격(UPDATE)
   select l.label into v_cur_label from public.visitor_ip_labels l
-  where lower(btrim(l.key)) = 'vid:' || v_vid
+  where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) = 'vid:' || v_vid
   order by case l.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 when 'banned' then 2 else 3 end
   limit 1;
   if found and v_cur_label = 'banned' then
@@ -208,7 +309,7 @@ begin
       values ('vid:' || v_vid, 'banned', v_memo, v_now);
     end if;
     delete from public.visitor_ip_labels
-    where lower(btrim(key)) = 'vid:' || v_vid
+    where lower(regexp_replace(coalesce(key, ''), '^\s+|\s+$', '', 'g')) = 'vid:' || v_vid
       and key <> ('vid:' || v_vid)
       and label not in ('clinic_ignore', 'auto_ban_exempt', 'banned');
     v_vid_banned := true;
@@ -218,7 +319,7 @@ begin
   -- 2) 비공유 fp2: (동일 트랜잭션 내 보호·이미차단·귀속·병원공유·공유 vid3/cid3 검증 후 신규 또는 비보호 라벨 UPDATE 승격)
   if v_fp2 <> '' then
     select l.label into v_cur_label from public.visitor_ip_labels l
-    where lower(btrim(l.key)) = 'fp2:' || v_fp2
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) = 'fp2:' || v_fp2
     order by case l.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 when 'banned' then 2 else 3 end
     limit 1;
     if found and v_cur_label in ('clinic_ignore', 'auto_ban_exempt', 'banned') then
@@ -258,7 +359,7 @@ begin
           values ('fp2:' || v_fp2, 'banned', '자동BAN (안동 모바일 동반 정밀지문v2 · 원본 vid:' || v_vid || ')', v_now);
         end if;
         delete from public.visitor_ip_labels
-        where lower(btrim(key)) = 'fp2:' || v_fp2
+        where lower(regexp_replace(coalesce(key, ''), '^\s+|\s+$', '', 'g')) = 'fp2:' || v_fp2
           and key <> ('fp2:' || v_fp2)
           and label not in ('clinic_ignore', 'auto_ban_exempt', 'banned');
         v_fp2_banned := true;
@@ -270,7 +371,7 @@ begin
   -- 3) 비공유 fp3: (동일 트랜잭션 내 보호·이미차단·귀속·병원공유·공유 vid3/cid3 검증 후 신규 또는 비보호 라벨 UPDATE 승격)
   if v_fp3 <> '' then
     select l.label into v_cur_label from public.visitor_ip_labels l
-    where lower(btrim(l.key)) = 'fp3:' || v_fp3
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) = 'fp3:' || v_fp3
     order by case l.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 when 'banned' then 2 else 3 end
     limit 1;
     if found and v_cur_label in ('clinic_ignore', 'auto_ban_exempt', 'banned') then
@@ -310,7 +411,7 @@ begin
           values ('fp3:' || v_fp3, 'banned', '자동BAN (안동 모바일 동반 정밀지문v3 · 원본 vid:' || v_vid || ')', v_now);
         end if;
         delete from public.visitor_ip_labels
-        where lower(btrim(key)) = 'fp3:' || v_fp3
+        where lower(regexp_replace(coalesce(key, ''), '^\s+|\s+$', '', 'g')) = 'fp3:' || v_fp3
           and key <> ('fp3:' || v_fp3)
           and label not in ('clinic_ignore', 'auto_ban_exempt', 'banned');
         v_fp3_banned := true;
@@ -363,7 +464,7 @@ begin
 
   for v_elem in select value from jsonb_array_elements(v_items) loop
     if jsonb_typeof(v_elem) <> 'object' then continue; end if;
-    v_ek := lower(btrim(coalesce(v_elem->>'key', '')));
+    v_ek := lower(regexp_replace(coalesce(v_elem->>'key', ''), '^\s+|\s+$', '', 'g'));
     if v_vid_banned and v_ek = 'vid:' || v_vid then continue; end if;
     if v_fp2_banned and v_ek = 'fp2:' || v_fp2 then continue; end if;
     if v_fp3_banned and v_ek = 'fp3:' || v_fp3 then continue; end if;
@@ -445,6 +546,9 @@ declare
   v_ek text;
   v_cur_label text;
   v_canon_exists boolean := false;
+  v_chk_vids text[] := array[]::text[];
+  v_chk_fp2s text[] := array[]::text[];
+  v_chk_fp3s text[] := array[]::text[];
   v_vid_banned boolean := false;
   v_vid_skip text := '';
   v_fp2_banned boolean := false;
@@ -536,8 +640,8 @@ begin
 
   select coalesce(array_agg(l.key), array[]::text[]) into v_alias_keys
   from public.visitor_ip_labels l
-  where lower(btrim(l.key)) like 'ip:%'
-    and public._vw_norm_ip(substring(btrim(l.key) from 4)) = v_ip;
+  where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) like 'ip:%'
+    and public._vw_norm_ip(substring(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g') from 4)) = v_ip;
 
   if array_length(v_alias_keys, 1) is not null then
     perform 1 from public.visitor_ip_labels l where l.key = any(v_alias_keys) for update;
@@ -557,11 +661,31 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'auto_ban_exempt');
   end if;
 
-  -- [3차:B3] 자동 호출 시 IP를 쓰기 전에 파생 기기(vid/fp2/fp3) 보호(clinic_ignore/auto_ban_exempt·vid 병원공유) 선재검증
+  -- [3차:B3 · Sol R4 B1] 자동 호출 시 IP를 쓰기 전에 단일 인자 + v_ip 관측 landing_events + p_ip_archive.check_* 전체 기기 보호 선재검증
   if v_eff_source <> 'manual_owner_strong' then
-    if v_vid <> '' then
+    select coalesce(array_agg(distinct s.k), array[]::text[]) into v_chk_vids
+    from (
+      select v_vid as k where v_vid <> ''
+      union
+      select public._vw_norm_vid(e.detail->>'vid') as k
+      from public.landing_events e
+      where public._vw_norm_ip(e.ip) = v_ip
+        and public._vw_norm_vid(e.detail->>'vid') ~ '^v_[a-z0-9_-]{3,32}$'
+      union
+      select public._vw_norm_vid(x.val) as k
+      from jsonb_array_elements_text(
+        case when p_ip_archive is not null and jsonb_typeof(p_ip_archive->'check_vids') = 'array'
+             then p_ip_archive->'check_vids' else '[]'::jsonb end
+      ) as x(val)
+      where public._vw_norm_vid(x.val) ~ '^v_[a-z0-9_-]{3,32}$'
+    ) s
+    where s.k <> '';
+
+    if array_length(v_chk_vids, 1) is not null then
       select l.label into v_cur_label from public.visitor_ip_labels l
-      where lower(btrim(l.key)) = 'vid:' || v_vid
+      where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) in (
+        select 'vid:' || u from unnest(v_chk_vids) as u
+      )
         and l.label in ('clinic_ignore', 'auto_ban_exempt')
       order by case l.label when 'clinic_ignore' then 0 else 1 end
       limit 1 for update;
@@ -570,15 +694,36 @@ begin
       end if;
       if exists (
         select 1 from public.landing_events e
-        where public._vw_norm_vid(e.detail->>'vid') = v_vid
+        where public._vw_norm_vid(e.detail->>'vid') = any(v_chk_vids)
           and public._vw_ip_is_clinic(e.ip)
       ) then
         return jsonb_build_object('ok', false, 'reason', 'vid_shared_with_clinic');
       end if;
     end if;
-    if v_fp2 <> '' then
+
+    select coalesce(array_agg(distinct s.k), array[]::text[]) into v_chk_fp2s
+    from (
+      select v_fp2 as k where v_fp2 <> ''
+      union
+      select public._vw_norm_fp2(e.detail->>'device_fp_v2') as k
+      from public.landing_events e
+      where public._vw_norm_ip(e.ip) = v_ip
+        and public._vw_norm_fp2(e.detail->>'device_fp_v2') <> ''
+      union
+      select public._vw_norm_fp2(x.val) as k
+      from jsonb_array_elements_text(
+        case when p_ip_archive is not null and jsonb_typeof(p_ip_archive->'check_fp2s') = 'array'
+             then p_ip_archive->'check_fp2s' else '[]'::jsonb end
+      ) as x(val)
+      where public._vw_norm_fp2(x.val) <> ''
+    ) s
+    where s.k <> '';
+
+    if array_length(v_chk_fp2s, 1) is not null then
       select l.label into v_cur_label from public.visitor_ip_labels l
-      where lower(btrim(l.key)) = 'fp2:' || v_fp2
+      where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) in (
+        select 'fp2:' || u from unnest(v_chk_fp2s) as u
+      )
         and l.label in ('clinic_ignore', 'auto_ban_exempt')
       order by case l.label when 'clinic_ignore' then 0 else 1 end
       limit 1 for update;
@@ -586,9 +731,30 @@ begin
         return jsonb_build_object('ok', false, 'reason', 'protected_fp2:' || v_cur_label);
       end if;
     end if;
-    if v_fp3 <> '' then
+
+    select coalesce(array_agg(distinct s.k), array[]::text[]) into v_chk_fp3s
+    from (
+      select v_fp3 as k where v_fp3 <> ''
+      union
+      select public._vw_norm_fp3(e.detail->>'device_fp_v3') as k
+      from public.landing_events e
+      where public._vw_norm_ip(e.ip) = v_ip
+        and public._vw_norm_fp3(e.detail->>'device_fp_v3') <> ''
+      union
+      select public._vw_norm_fp3(x.val) as k
+      from jsonb_array_elements_text(
+        case when p_ip_archive is not null and jsonb_typeof(p_ip_archive->'check_fp3s') = 'array'
+             then p_ip_archive->'check_fp3s' else '[]'::jsonb end
+      ) as x(val)
+      where public._vw_norm_fp3(x.val) <> ''
+    ) s
+    where s.k <> '';
+
+    if array_length(v_chk_fp3s, 1) is not null then
       select l.label into v_cur_label from public.visitor_ip_labels l
-      where lower(btrim(l.key)) = 'fp3:' || v_fp3
+      where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) in (
+        select 'fp3:' || u from unnest(v_chk_fp3s) as u
+      )
         and l.label in ('clinic_ignore', 'auto_ban_exempt')
       order by case l.label when 'clinic_ignore' then 0 else 1 end
       limit 1 for update;
@@ -664,10 +830,10 @@ begin
   -- 1) 파생 브라우저 표식(vid:) — [4차:B1 · Sol R2 B6] 자동 호출에서만 비보호 기존 라벨을 안전검증 통과 시 UPDATE로 banned 승격 (수동 호출은 기존처럼 건너뜀)
   if v_vid <> '' then
     perform 1 from public.visitor_ip_labels l
-    where lower(btrim(l.key)) = 'vid:' || v_vid
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) = 'vid:' || v_vid
     for update;
     select l.label into v_cur_label from public.visitor_ip_labels l
-    where lower(btrim(l.key)) = 'vid:' || v_vid
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) = 'vid:' || v_vid
     order by case l.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 when 'banned' then 2 else 3 end
     limit 1;
     if found and (v_eff_source = 'manual_owner_strong' or v_cur_label in ('clinic_ignore', 'auto_ban_exempt', 'banned')) then
@@ -705,7 +871,7 @@ begin
         values ('vid:' || v_vid, 'banned', v_vid_memo, v_now);
       end if;
       delete from public.visitor_ip_labels
-      where lower(btrim(key)) = 'vid:' || v_vid
+      where lower(regexp_replace(coalesce(key, ''), '^\s+|\s+$', '', 'g')) = 'vid:' || v_vid
         and key <> ('vid:' || v_vid)
         and label not in ('clinic_ignore', 'auto_ban_exempt', 'banned');
       v_vid_banned := true;
@@ -716,10 +882,10 @@ begin
   -- 2) 파생 비공유 정밀 지문 v2(fp2:) — [4차:B1 · Sol R2 B6] 자동 호출에서만 비보호 기존 라벨을 안전검증 통과 시 UPDATE로 banned 승격 (수동 호출은 기존처럼 건너뜀)
   if v_fp2 <> '' then
     perform 1 from public.visitor_ip_labels l
-    where lower(btrim(l.key)) = 'fp2:' || v_fp2
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) = 'fp2:' || v_fp2
     for update;
     select l.label into v_cur_label from public.visitor_ip_labels l
-    where lower(btrim(l.key)) = 'fp2:' || v_fp2
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) = 'fp2:' || v_fp2
     order by case l.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 when 'banned' then 2 else 3 end
     limit 1;
     if found and (v_eff_source = 'manual_owner_strong' or v_cur_label in ('clinic_ignore', 'auto_ban_exempt', 'banned')) then
@@ -763,7 +929,7 @@ begin
             values ('fp2:' || v_fp2, 'banned', v_fp2_memo, v_now);
           end if;
           delete from public.visitor_ip_labels
-          where lower(btrim(key)) = 'fp2:' || v_fp2
+          where lower(regexp_replace(coalesce(key, ''), '^\s+|\s+$', '', 'g')) = 'fp2:' || v_fp2
             and key <> ('fp2:' || v_fp2)
             and label not in ('clinic_ignore', 'auto_ban_exempt', 'banned');
           v_fp2_banned := true;
@@ -776,10 +942,10 @@ begin
   -- 3) 파생 비공유 정밀 지문 v3(fp3:) — [4차:B1 · Sol R2 B6] 자동 호출에서만 비보호 기존 라벨을 안전검증 통과 시 UPDATE로 banned 승격 (수동 호출은 기존처럼 건너뜀)
   if v_fp3 <> '' then
     perform 1 from public.visitor_ip_labels l
-    where lower(btrim(l.key)) = 'fp3:' || v_fp3
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) = 'fp3:' || v_fp3
     for update;
     select l.label into v_cur_label from public.visitor_ip_labels l
-    where lower(btrim(l.key)) = 'fp3:' || v_fp3
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) = 'fp3:' || v_fp3
     order by case l.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 when 'banned' then 2 else 3 end
     limit 1;
     if found and (v_eff_source = 'manual_owner_strong' or v_cur_label in ('clinic_ignore', 'auto_ban_exempt', 'banned')) then
@@ -823,7 +989,7 @@ begin
             values ('fp3:' || v_fp3, 'banned', v_fp3_memo, v_now);
           end if;
           delete from public.visitor_ip_labels
-          where lower(btrim(key)) = 'fp3:' || v_fp3
+          where lower(regexp_replace(coalesce(key, ''), '^\s+|\s+$', '', 'g')) = 'fp3:' || v_fp3
             and key <> ('fp3:' || v_fp3)
             and label not in ('clinic_ignore', 'auto_ban_exempt', 'banned');
           v_fp3_banned := true;
@@ -835,10 +1001,10 @@ begin
 
   for v_elem in select value from jsonb_array_elements(v_items) loop
     if jsonb_typeof(v_elem) <> 'object' then continue; end if;
-    v_ek := lower(btrim(coalesce(v_elem->>'key', '')));
+    v_ek := lower(regexp_replace(coalesce(v_elem->>'key', ''), '^\s+|\s+$', '', 'g'));
     if v_ek ~ '^(vid|fp2|fp3|fp):' then continue; end if;
     if v_ek = v_ip_key
-       or public._vw_norm_ip(coalesce(nullif(btrim(coalesce(v_elem->>'ip', '')), ''), case when v_ek like 'ip:%' then substring(btrim(v_elem->>'key') from 4) else '' end)) = v_ip then
+       or public._vw_norm_ip(coalesce(nullif(btrim(coalesce(v_elem->>'ip', '')), ''), case when v_ek like 'ip:%' then substring(regexp_replace(coalesce(v_elem->>'key', ''), '^\s+|\s+$', '', 'g') from 4) else '' end)) = v_ip then
       if v_prev_ip_arch is null
          or (v_prev_ip_arch_status <> 'banned' and coalesce(v_elem->>'status', '') = 'banned') then
         v_prev_ip_arch := v_elem;
@@ -930,9 +1096,9 @@ begin
 
   for v_elem in select value from jsonb_array_elements(v_items) loop
     if jsonb_typeof(v_elem) <> 'object' then continue; end if;
-    v_ek := lower(btrim(coalesce(v_elem->>'key', '')));
+    v_ek := lower(regexp_replace(coalesce(v_elem->>'key', ''), '^\s+|\s+$', '', 'g'));
     if v_ek = v_ip_key then continue; end if;
-    if v_ek !~ '^(vid|fp2|fp3|fp):' and public._vw_norm_ip(coalesce(nullif(btrim(coalesce(v_elem->>'ip', '')), ''), case when v_ek like 'ip:%' then substring(btrim(v_elem->>'key') from 4) else '' end)) = v_ip then continue; end if;
+    if v_ek !~ '^(vid|fp2|fp3|fp):' and public._vw_norm_ip(coalesce(nullif(btrim(coalesce(v_elem->>'ip', '')), ''), case when v_ek like 'ip:%' then substring(regexp_replace(coalesce(v_elem->>'key', ''), '^\s+|\s+$', '', 'g') from 4) else '' end)) = v_ip then continue; end if;
     if v_vid_banned and v_ek = 'vid:' || v_vid then continue; end if;
     if v_fp2_banned and v_ek = 'fp2:' || v_fp2 then continue; end if;
     if v_fp3_banned and v_ek = 'fp3:' || v_fp3 then continue; end if;
@@ -978,7 +1144,7 @@ security definer
 set search_path = ''
 as $fn$
 declare
-  v_raw_key text := btrim(coalesce(p_key, ''));
+  v_raw_key text := regexp_replace(coalesce(p_key, ''), '^\s+|\s+$', '', 'g');
   v_key text;
   v_target_ip text := '';
   v_source_ip text := public._vw_norm_ip(p_source_ip);
@@ -1035,13 +1201,13 @@ begin
   end if;
   if v_target_ip <> '' and exists (
     select 1 from public.visitor_ip_labels l
-    where lower(btrim(l.key)) like 'ip:%'
-      and public._vw_norm_ip(substring(btrim(l.key) from 4)) = v_target_ip
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) like 'ip:%'
+      and public._vw_norm_ip(substring(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g') from 4)) = v_target_ip
       and l.label in ('clinic_ignore', 'auto_ban_exempt', 'banned')
   ) then
     select l.label into v_cur_label from public.visitor_ip_labels l
-    where lower(btrim(l.key)) like 'ip:%'
-      and public._vw_norm_ip(substring(btrim(l.key) from 4)) = v_target_ip
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) like 'ip:%'
+      and public._vw_norm_ip(substring(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g') from 4)) = v_target_ip
       and l.label in ('clinic_ignore', 'auto_ban_exempt', 'banned')
     order by case l.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 else 2 end
     limit 1;
@@ -1053,15 +1219,15 @@ begin
   -- [3차:B3] 관측 IP(v_obs_ip)의 auto_ban_exempt 여부도 트랜잭션 내 재검증
   if v_obs_ip <> '' and exists (
     select 1 from public.visitor_ip_labels l
-    where lower(btrim(l.key)) like 'ip:%'
-      and public._vw_norm_ip(substring(btrim(l.key) from 4)) = v_obs_ip
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) like 'ip:%'
+      and public._vw_norm_ip(substring(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g') from 4)) = v_obs_ip
       and l.label = 'auto_ban_exempt'
   ) then
     return jsonb_build_object('ok', true, 'applied', false, 'reason', 'auto_ban_exempt_observed_ip');
   end if;
   if v_vid <> '' and exists (
     select 1 from public.visitor_ip_labels l
-    where lower(btrim(l.key)) = 'vid:' || v_vid
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) = 'vid:' || v_vid
       and l.label in ('clinic_ignore', 'auto_ban_exempt')
   ) then
     return jsonb_build_object('ok', true, 'applied', false, 'reason', 'protected_vid');
@@ -1102,16 +1268,16 @@ begin
 
   if v_source_ip <> '' then
     select l.label, coalesce(l.memo, '') into v_src_label, v_src_memo from public.visitor_ip_labels l
-    where lower(btrim(l.key)) like 'ip:%' and public._vw_norm_ip(substring(btrim(l.key) from 4)) = v_source_ip and l.label = 'banned'
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) like 'ip:%' and public._vw_norm_ip(substring(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g') from 4)) = v_source_ip and l.label = 'banned'
     limit 1;
     if not found then
       return jsonb_build_object('ok', true, 'applied', false, 'reason', 'source_no_longer_banned');
     end if;
     for v_elem in select value from jsonb_array_elements(v_items) loop
       if jsonb_typeof(v_elem) = 'object'
-         and lower(btrim(coalesce(v_elem->>'key', ''))) not like 'vid:%'
+         and lower(regexp_replace(coalesce(v_elem->>'key', ''), '^\s+|\s+$', '', 'g')) not like 'vid:%'
          and (
-           (lower(btrim(coalesce(v_elem->>'key', ''))) like 'ip:%' and public._vw_norm_ip(substring(btrim(v_elem->>'key') from 4)) = v_source_ip)
+           (lower(regexp_replace(coalesce(v_elem->>'key', ''), '^\s+|\s+$', '', 'g')) like 'ip:%' and public._vw_norm_ip(substring(regexp_replace(coalesce(v_elem->>'key', ''), '^\s+|\s+$', '', 'g') from 4)) = v_source_ip)
            or public._vw_norm_ip(v_elem->>'ip') = v_source_ip
          ) then
         v_src_arch := v_elem;
@@ -1135,11 +1301,11 @@ begin
 
   if v_raw_key like 'vid:%' and exists (
     select 1 from public.visitor_ip_labels l
-    where lower(btrim(l.key)) = v_key
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) = v_key
       and l.label in ('clinic_ignore', 'auto_ban_exempt', 'banned')
   ) then
     select l.label into v_cur_label from public.visitor_ip_labels l
-    where lower(btrim(l.key)) = v_key
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) = v_key
       and l.label in ('clinic_ignore', 'auto_ban_exempt', 'banned')
     order by case l.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 else 2 end
     limit 1;
@@ -1161,20 +1327,20 @@ begin
 
   if v_target_ip <> '' then
     delete from public.visitor_ip_labels
-    where lower(btrim(key)) like 'ip:%'
-      and public._vw_norm_ip(substring(btrim(key) from 4)) = v_target_ip
+    where lower(regexp_replace(coalesce(key, ''), '^\s+|\s+$', '', 'g')) like 'ip:%'
+      and public._vw_norm_ip(substring(regexp_replace(coalesce(key, ''), '^\s+|\s+$', '', 'g') from 4)) = v_target_ip
       and key <> v_key
       and label not in ('clinic_ignore', 'auto_ban_exempt', 'banned');
   else
     delete from public.visitor_ip_labels
-    where lower(btrim(key)) = v_key
+    where lower(regexp_replace(coalesce(key, ''), '^\s+|\s+$', '', 'g')) = v_key
       and key <> v_key
       and label not in ('clinic_ignore', 'auto_ban_exempt', 'banned');
   end if;
 
   for v_elem in select value from jsonb_array_elements(v_items) loop
     if jsonb_typeof(v_elem) <> 'object' then continue; end if;
-    if lower(btrim(coalesce(v_elem->>'key', ''))) = v_key then
+    if lower(regexp_replace(coalesce(v_elem->>'key', ''), '^\s+|\s+$', '', 'g')) = v_key then
       v_prev_entry := v_elem;
       continue;
     end if;
@@ -1256,8 +1422,8 @@ begin
 
   select coalesce(array_agg(l.key), array[]::text[]) into v_alias_keys
   from public.visitor_ip_labels l
-  where lower(btrim(l.key)) like 'ip:%'
-    and public._vw_norm_ip(substring(btrim(l.key) from 4)) = v_ip;
+  where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) like 'ip:%'
+    and public._vw_norm_ip(substring(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g') from 4)) = v_ip;
 
   if array_length(v_alias_keys, 1) is not null then
     perform 1 from public.visitor_ip_labels l where l.key = any(v_alias_keys) for update;
@@ -1311,10 +1477,10 @@ begin
   if v_vid <> '' then
     v_vid_key := 'vid:' || v_vid;
     perform 1 from public.visitor_ip_labels l
-    where lower(btrim(l.key)) = v_vid_key
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) = v_vid_key
     for update;
     select l.label into v_cur_vid_label from public.visitor_ip_labels l
-    where lower(btrim(l.key)) = v_vid_key
+    where lower(regexp_replace(coalesce(l.key, ''), '^\s+|\s+$', '', 'g')) = v_vid_key
     order by case l.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 when 'banned' then 2 else 3 end
     limit 1;
     if found then
@@ -1403,6 +1569,8 @@ create trigger trg_vw_visitor_ip_labels_advisory_lock
 -- ----------------------------------------------------------------------------
 -- 6) 실행 권한 (운영 proacl={postgres=X/postgres,authenticated=X/postgres,service_role=X/postgres}와 동일)
 -- ----------------------------------------------------------------------------
+revoke all on function public._vw_ip_is_clinic(text) from public, anon;
+grant execute on function public._vw_ip_is_clinic(text) to authenticated, service_role;
 revoke all on function public.visitor_mobile_strong_ban_atomic(text, text, text, text, text, jsonb, text, text) from public, anon;
 grant execute on function public.visitor_mobile_strong_ban_atomic(text, text, text, text, text, jsonb, text, text) to authenticated, service_role;
 

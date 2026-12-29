@@ -5134,8 +5134,22 @@ test('Sol R1 B2/B4 회귀: 레거시 2026-12-16 IP 차단 가드(허브·SQL 4�
   assert.doesNotMatch(html, /미적용 시 vid 단일 RPC 자동 폴백|404 시 vid 단일 RPC 폴백/);
   assert.match(html, /미배포 404 시 안전 중단\[Fail-Closed · 구 RPC 폴백 없음\]/);
 
-  // Sol R3 B3: 대소문자·공백 비표준 VID 키 보호 조회 (visitor_ban_atomic SQL + hr.html trafficResolveCompanionVid/trafficResolveStrongBanTargets)
-  assert.match(banAtomicMatch[0], /where lower\(btrim\(l\.key\)\) = v_vid_key\s+order by case l\.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 when 'banned' then 2 else 3 end\s+limit 1;/);
+  // Sol R3 B3 + R4 B2: 대소문자·탭/개행 포함 비표준 키 보호 조회 (5개 SQL 함수 전체 regexp_replace 통일 + hr.html)
+  assert.match(banAtomicMatch[0], /where lower\(regexp_replace\(coalesce\(l\.key, ''\), '\^\\s\+\|\\s\+\$', '', 'g'\)\) = v_vid_key\s+order by case l\.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 when 'banned' then 2 else 3 end\s+limit 1;/);
+  const nonCommentSql = migSql.split('\n').filter(l => !l.trimStart().startsWith('--')).join('\n');
+  assert.doesNotMatch(nonCommentSql, /btrim\((?:l\.)?key\)/, '모든 SQL 라벨 키 조회·정리는 btrim 대신 whitespace regexp_replace를 사용해야 함');
+  assert.match(migSql, /create or replace function public\._vw_ip_is_clinic\(p_ip text\)/);
+
+  // Sol R4 B1: 유선/모바일 RPC 다중 지문(landing_events 관측 + check_vids/check_fp2s/check_fp3s) 선재검증 확인
+  const mobileAtomicMatch = migSql.match(/create or replace function public\.visitor_mobile_strong_ban_atomic\([\s\S]*?\$fn\$;/);
+  assert.ok(mobileAtomicMatch);
+  for (const fnBody of [strongAtomicMatch[0], mobileAtomicMatch[0]]) {
+    assert.match(fnBody, /check_vids/);
+    assert.match(fnBody, /check_fp2s/);
+    assert.match(fnBody, /check_fp3s/);
+    assert.match(fnBody, /unnest\(v_chk_fp2s\)/);
+    assert.match(fnBody, /unnest\(v_chk_fp3s\)/);
+  }
 
   const makeVidCaseCtx = (labelRows, clinicRows = []) => {
     const c = makeSandbox({
