@@ -5215,3 +5215,114 @@ test('Sol R1 B2/B4 회귀: 레거시 2026-12-16 IP 차단 가드(허브·SQL 4�
   assert.equal(resCompClinic.vid, '');
   assert.equal(resCompClinic.status, 'clinic_vid');
 });
+
+test('알림 구독 신호 표시 전용: 배지 헬퍼, KPI 집계, 상세·행·상단 3곳 렌더링', async () => {
+  const ctx = makeSandbox({ window: {} });
+
+  // 1) jevWatchPushBadgeHtml
+  const bSub = ctx.jevWatchPushBadgeHtml({ has_push: 1, consented: 1, push_at: '2026-12-29 14:30:00' });
+  assert.match(bSub, /🔔 알림구독/);
+  assert.match(bSub, /class="b ok"/);
+  assert.match(bSub, /2026-12-29 14:30:00/);
+  assert.match(bSub, /표시 전용\(판정 미반영\)/);
+
+  const bSubNoAt = ctx.jevWatchPushBadgeHtml({ has_push: 1, consented: 0 });
+  assert.match(bSubNoAt, /🔔 알림구독/);
+
+  const bClickOnly = ctx.jevWatchPushBadgeHtml({ has_push: 0, consented: 1 });
+  assert.match(bClickOnly, /👆 알림클릭\(미구독\)/);
+  assert.match(bClickOnly, /class="b mid"/);
+
+  assert.equal(ctx.jevWatchPushBadgeHtml({ has_push: 0, consented: 0 }), '');
+  assert.equal(ctx.jevWatchPushBadgeHtml(null), '');
+
+  // XSS escape on push_at
+  const bXss = ctx.jevWatchPushBadgeHtml({ has_push: 1, push_at: '<script>1</script>' });
+  assert.doesNotMatch(bXss, /<script>/);
+  assert.match(bXss, /&lt;script&gt;1&lt;\/script&gt;/);
+
+  // 2) jevWatchPushSummaryCount
+  assert.equal(ctx.jevWatchPushSummaryCount({ days: 7, summaryByDays: {}, sessionsByDays: {} }), null);
+  assert.equal(ctx.jevWatchPushSummaryCount({
+    days: 7,
+    summaryByDays: { 7: { push_sessions: 5 } },
+    sessionsByDays: { 7: [{ has_push: 1 }] },
+  }), 5);
+  assert.equal(ctx.jevWatchPushSummaryCount({
+    days: 7,
+    summaryByDays: { 7: { push_sessions: 0 } },
+    sessionsByDays: { 7: [{ has_push: 1 }] },
+  }), 0);
+  assert.equal(ctx.jevWatchPushSummaryCount({
+    days: 7,
+    summaryByDays: { 7: {} },
+    sessionsByDays: { 7: [{ has_push: 1 }, { has_push: 0, consented: 1 }, { has_push: 1 }] },
+  }), 2);
+  assert.equal(ctx.jevWatchPushSummaryCount({
+    days: 30,
+    summaryByDays: { 7: { push_sessions: 9 }, 30: null },
+    sessionsByDays: { 30: [{ has_push: 0 }, { has_push: 1 }] },
+  }), 1);
+
+  // 3) jevWatchMkState default includes summaryByDays
+  const initSt = ctx.jevWatchMkState();
+  assert.ok(initSt.summaryByDays && typeof initSt.summaryByDays === 'object');
+
+  // 4) jevWatchLoadMkFeed stores summaryByDays[d]
+  const feedCtx = makeSandbox({
+    window: {},
+    ME: { role: 'owner' },
+    mkstatOwnerJwt: async () => 'JWT_OK',
+    fetch: async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, summary: { push_sessions: 4 }, sessions: [{ mk_id: 's1', has_push: 1 }] }),
+    }),
+  });
+  await feedCtx.jevWatchLoadMkFeed(7, true);
+  assert.deepEqual(feedCtx.jevWatchMkState().summaryByDays[7], { push_sessions: 4 });
+
+  // 5) Render all 3 locations (detail, row, top KPI)
+  const rep = {
+    generated_at: '2026-12-29T15:00:00+09:00',
+    summary: { total_clusters: 2, candidates: 2, immediate_count: 0, digest_count: 2, dropped_count: 0 },
+    items: [
+      { cluster_id: 'ip:1.1.1.1', ip: '1.1.1.1', ips: ['1.1.1.1'], cities: ['Asan'], country: 'KR', last_seen: '2026-12-29T14:50:00+09:00' },
+      { cluster_id: 'ip:2.2.2.2', ip: '2.2.2.2', ips: ['2.2.2.2'], cities: ['Asan'], country: 'KR', last_seen: '2026-12-29T14:40:00+09:00' },
+    ],
+  };
+  const mkFeed = {
+    days: 7,
+    summaryByDays: { 7: { push_sessions: 3 } },
+    fetchedAt: { 7: Date.now() },
+    loadingDays: {},
+    errDays: {},
+    sessionsByDays: {
+      7: [
+        { mk_id: 'sess-sub', ip: '1.1.1.1', last_dt: '2026-12-29 14:50:00', has_push: 1, consented: 1, push_at: '2026-12-29 14:48:00', events: 10 },
+        { mk_id: 'sess-click', ip: '2.2.2.2', last_dt: '2026-12-29 14:40:00', has_push: 0, consented: 1, events: 5 },
+      ],
+    },
+    evById: {},
+    evBusy: {},
+    selectedRowKey: 'ip:1.1.1.1',
+    selectedMkIdByRow: {},
+    evFilter: 'all',
+  };
+  const panelOut = ctx.jevWatchPanelHtml({ report: rep, config: ctx.jevWatchConfig({}), isOwner: true, mkFeed });
+  assert.match(panelOut, /id="jevWatchPushKpi"/);
+  assert.match(panelOut, /기간 내 접속 구독 세션\(최근 7일\): <b>3<\/b>건/);
+  assert.match(panelOut, /🔔 알림구독/);
+  assert.match(panelOut, /👆 알림클릭\(미구독\)/);
+  assert.doesNotMatch(panelOut, /🔔 알림동의/);
+
+  // Detail panel for clicked-only session
+  const detailClickOnly = ctx.jevWatchDetailHtml({ item: rep.items[1], mkFeed, isOwner: true, rowKey: 'ip:2.2.2.2' });
+  assert.match(detailClickOnly, /👆 알림클릭\(미구독\)/);
+  assert.doesNotMatch(detailClickOnly, /🔔 알림동의/);
+
+  // When unloaded (no summaryByDays & no sessionsByDays), KPI badge is omitted
+  const unloadedFeed = { days: 7, summaryByDays: {}, fetchedAt: {}, loadingDays: {}, errDays: {}, sessionsByDays: {}, evById: {}, evBusy: {}, selectedRowKey: 'ip:1.1.1.1', selectedMkIdByRow: {}, evFilter: 'all' };
+  const unloadedOut = ctx.jevWatchPanelHtml({ report: rep, config: ctx.jevWatchConfig({}), isOwner: true, mkFeed: unloadedFeed });
+  assert.doesNotMatch(unloadedOut, /id="jevWatchPushKpi"/);
+});
