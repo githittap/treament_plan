@@ -6445,3 +6445,81 @@ test('M3-A: #trafficHealthStrip · 8대 신호등 · 치명결함 빨간 오버�
   assert.match(html, /allReqSeq/);
   assert.match(html, /typeof it\.warning_risk==='boolean'/);
 });
+
+test('M3-A Gate2 회귀: jevWatchReport M3 필드 보존(SETTINGS→HealthModel 종단) 및 Signal #8 cfg 드릴다운 대상', () => {
+  const nowMs = Date.parse('2026-12-29T16:00:00+09:00');
+  const isoAgo = min => new Date(nowMs - min * 60000).toISOString();
+  const fullSettings = {
+    'visitor_watch.latest_report': JSON.stringify({
+      generated_at: isoAgo(8),
+      mode: 'all',
+      dry_run: false,
+      jev_disabled: false,
+      config_ok: false,
+      labels_truncated: true,
+      mkstat_status: 'ok',
+      fail_open_summary: { total_hits: 4 },
+      sync_health: {
+        cf_sync: { ok: false, status: 'stale_60m', stale_60m: true, age_minutes: 72 },
+        ban_wal: { ok: false, pending_count: 3, stale_count: 2 },
+        feed_truncated: true,
+      },
+      tracker_health: { checked_at: isoAgo(10), site_ok: true, cors_ok: true },
+      worker_heartbeat: { checked_at: isoAgo(95), ok: false, status: 'stale' },
+      summary: { total_clusters: 1 },
+      items: [],
+    }),
+    'visitor_watch.worker_heartbeat': JSON.stringify({
+      checked_at: isoAgo(4),
+      ok: true,
+      status: 'ok',
+      pc_watch_ok: true,
+      pc_watch_age_min: 8,
+      ban_check_ok: true,
+      ban_check_status: 200,
+      supabase_read_ok: true,
+      tracker_site_ok: true,
+      alert_active: false,
+      issues: [],
+    }),
+  };
+
+  const ctx = makeSandbox({ window: {}, SETTINGS: fullSettings });
+  const parsedRep = ctx.jevWatchReport(fullSettings);
+  assert.ok(parsedRep.sync_health, 'sync_health must not be stripped');
+  assert.equal(parsedRep.sync_health.cf_sync.age_minutes, 72);
+  assert.equal(parsedRep.sync_health.ban_wal.stale_count, 2);
+  assert.equal(parsedRep.mkstat_status, 'ok');
+  assert.equal(parsedRep.labels_truncated, true);
+  assert.equal(parsedRep.config_ok, false);
+  assert.equal(parsedRep.fail_open_summary.total_hits, 4);
+  assert.ok(parsedRep.worker_heartbeat);
+  assert.ok(parsedRep.tracker_health);
+
+  // SETTINGS만 넘겼을 때 jevWatchReport(SETTINGS) 경로를 통해 HealthModel이 정확히 bad/warn/critical 반영
+  const m = ctx.jevWatchComputeHealthModel({ settings: fullSettings, nowMs });
+  assert.equal(m.status, 'critical');
+  assert.equal(m.criticalOverride, true);
+  assert.equal(m.signals.find(s => s.id === 'cf_waf_sync').level, 'bad');
+  assert.match(m.signals.find(s => s.id === 'cf_waf_sync').detail, /72분 경과/);
+  assert.equal(m.signals.find(s => s.id === 'ad_sync_parity').level, 'bad');
+  assert.equal(m.signals.find(s => s.id === 'db_errors_truncation').level, 'bad');
+  assert.match(m.signals.find(s => s.id === 'db_errors_truncation').summary, /라벨 잘림.*설정 미로드/);
+  assert.equal(m.signals.find(s => s.id === 'cafe24_mkstat').level, 'warn');
+  assert.match(m.signals.find(s => s.id === 'cafe24_mkstat').summary, /Fail-Open 4건/);
+  assert.equal(m.signals.find(s => s.id === 'cf_worker_heartbeat').level, 'ok');
+
+  // Signal #8 드릴다운 타겟이 data-tr-sec="cfg" 안의 #trafficWorkerHeartbeatCfgCard를 가리키는지 검증
+  const sig8 = m.signals.find(s => s.id === 'cf_worker_heartbeat');
+  assert.equal(sig8.targetTab, 'cfg');
+  assert.equal(sig8.targetFilter.focusId, 'trafficWorkerHeartbeatCfgCard');
+  const cfgCardHtml = ctx.jevWatchWorkerHeartbeatCfgCardHtml(m);
+  assert.match(cfgCardHtml, /id="trafficWorkerHeartbeatCfgCard" data-tr-sec="cfg"/);
+  assert.match(cfgCardHtml, /\*\/15 \* \* \* \*/);
+  assert.match(cfgCardHtml, /HTTP 200/);
+  assert.match(cfgCardHtml, /PC 감시관 생존/);
+
+  // 390px 모바일 폭 오버플로우 방지 CSS 검증
+  assert.match(html, /minmax\(min\(260px,100%\),1fr\)/);
+  assert.match(html, /\.tr-health-card\{[^}]*min-width:0;overflow-wrap:anywhere/);
+});

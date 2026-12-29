@@ -479,12 +479,12 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
 #trafficTablesWrap[data-tr-active="cal"] [data-tr-sec]:not([data-tr-sec="cal"]):not([data-tr-sec="always"]){display:none!important}
 #trafficTablesWrap[data-tr-active="cfg"] [data-tr-sec]:not([data-tr-sec="cfg"]):not([data-tr-sec="always"]){display:none!important}
 #trafficTablesWrap[data-tr-active="health"] [data-tr-sec]:not([data-tr-sec="health"]):not([data-tr-sec="always"]){display:none!important}
-.tr-health-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;margin-bottom:10px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.03)}
+.tr-health-strip{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:8px 12px;margin-bottom:10px;border-radius:10px;border:1px solid var(--line);background:rgba(255,255,255,.03);min-width:0;overflow-wrap:anywhere}
 .tr-health-strip.ok{border-color:rgba(47,217,196,.42);background:rgba(47,217,196,.08)}
 .tr-health-strip.warn{border-color:rgba(250,173,20,.55);background:rgba(250,173,20,.10)}
 .tr-health-strip.critical{border-color:rgba(255,77,79,.75);background:rgba(255,77,79,.15)}
-.tr-health-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:10px;margin-top:10px}
-.tr-health-card{border:1px solid var(--line);border-radius:10px;padding:11px 13px;background:rgba(255,255,255,.02);display:flex;flex-direction:column;gap:6px}
+.tr-health-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:10px;margin-top:10px}
+.tr-health-card{border:1px solid var(--line);border-radius:10px;padding:11px 13px;background:rgba(255,255,255,.02);display:flex;flex-direction:column;gap:6px;min-width:0;overflow-wrap:anywhere;word-break:break-word}
 .tr-health-card.ok{border-color:rgba(47,217,196,.35)}
 .tr-health-card.warn{border-color:rgba(250,173,20,.5);background:rgba(250,173,20,.06)}
 .tr-health-card.bad{border-color:rgba(255,77,79,.65);background:rgba(255,77,79,.09)}
@@ -9807,6 +9807,7 @@ async function renderTraffic(m){
   ${typeof trafficPersonaCardHtml==='function'?trafficPersonaCardHtml(allRows):''}
   ${(isOwner&&healthModel&&typeof jevWatchHealthPanelHtml==='function')?jevWatchHealthPanelHtml(healthModel):''}
   ${typeof trafficTrackerHealthCardHtml==='function'?trafficTrackerHealthCardHtml({settings:SETTINGS,rows:allRows,isOwner}):''}
+  ${(isOwner&&healthModel&&typeof jevWatchWorkerHeartbeatCfgCardHtml==='function')?jevWatchWorkerHeartbeatCfgCardHtml(healthModel):''}
   <div class="card" data-tr-sec="cal">
     <h2>최근 방문자 IP·행동 기록 <span class="sub">(${nq?`${sessFiltered.length}건 일치 · `:''}최신 50건)</span></h2>
     ${recentRows
@@ -10934,7 +10935,7 @@ function jevWatchReport(settingsObj){
     if(!raw)return null;
     const p=typeof raw==='string'?(raw.trim()?JSON.parse(raw):null):(typeof raw==='object'?raw:null);
     if(!p||typeof p!=='object'||Array.isArray(p))return null;
-    return {
+    const out={
       generated_at:String(p.generated_at||''),
       mode:String(p.mode||'all'),
       dry_run:Boolean(p.dry_run),
@@ -10942,6 +10943,14 @@ function jevWatchReport(settingsObj){
       summary:(p.summary&&typeof p.summary==='object')?p.summary:{},
       items:Array.isArray(p.items)?p.items:[]
     };
+    if(p.sync_health&&typeof p.sync_health==='object')out.sync_health=p.sync_health;
+    if(p.fail_open_summary&&typeof p.fail_open_summary==='object')out.fail_open_summary=p.fail_open_summary;
+    if(p.mkstat_status!=null)out.mkstat_status=String(p.mkstat_status);
+    if(p.labels_truncated!=null)out.labels_truncated=p.labels_truncated;
+    if(typeof p.config_ok==='boolean')out.config_ok=p.config_ok;
+    if(p.worker_heartbeat&&typeof p.worker_heartbeat==='object')out.worker_heartbeat=p.worker_heartbeat;
+    if(p.tracker_health&&typeof p.tracker_health==='object')out.tracker_health=p.tracker_health;
+    return out;
   }catch(_){return null;}
 }
 function jevWatchSuspectLabel(t){
@@ -16740,14 +16749,15 @@ function jevWatchComputeHealthModel({report,trackerHealth,workerHeartbeat,banArc
     s3={id:'cf_waf_sync',title:'Cloudflare WAF 동기화',level:'unconnected',critical:true,summary:'CF 동기화 상태 미수신',detail:'cf_waf_sync_last.json 확인 대기',targetTab:'ban',targetFilter:{banFilter:'all'},drillLabel:'차단·복구함 보기 →'};
   }else{
     const cfSt=String(cfSync.status||'').trim().toLowerCase();
+    const cfAge=cfSync.age_min!=null?Number(cfSync.age_min):(cfSync.age_minutes!=null?Number(cfSync.age_minutes):null);
     const isStale60=Boolean(cfSync.stale_60m===true||cfSt==='stale_60m');
     const isFail=Boolean(cfSync.ok===false||cfSt==='failed'||cfSt==='partial_failed');
     if(isStale60||isFail){
-      s3={id:'cf_waf_sync',title:'Cloudflare WAF 동기화',level:'bad',critical:true,summary:String(cfSync.reason||(isStale60?'60분+ 미갱신':'동기화 오류')),detail:`상태: ${cfSt||'error'}${cfSync.age_min!=null?` · ${Math.round(cfSync.age_min)}분 경과`:''}`,targetTab:'ban',targetFilter:{banFilter:'all'},drillLabel:'차단 목록 점검 →'};
-    }else if(cfSync.age_min!=null&&Number(cfSync.age_min)>=45){
-      s3={id:'cf_waf_sync',title:'Cloudflare WAF 동기화',level:'warn',critical:true,summary:`동기화 지연 주의 (${Math.round(cfSync.age_min)}분 전)`,detail:'60분 기준 임박',targetTab:'ban',targetFilter:{banFilter:'all'},drillLabel:'차단 목록 보기 →'};
+      s3={id:'cf_waf_sync',title:'Cloudflare WAF 동기화',level:'bad',critical:true,summary:String(cfSync.reason||(isStale60?'60분+ 미갱신':'동기화 오류')),detail:`상태: ${cfSt||'error'}${cfAge!==null&&Number.isFinite(cfAge)?` · ${Math.round(cfAge)}분 경과`:''}`,targetTab:'ban',targetFilter:{banFilter:'all'},drillLabel:'차단 목록 점검 →'};
+    }else if(cfAge!==null&&Number.isFinite(cfAge)&&cfAge>=45){
+      s3={id:'cf_waf_sync',title:'Cloudflare WAF 동기화',level:'warn',critical:true,summary:`동기화 지연 주의 (${Math.round(cfAge)}분 전)`,detail:'60분 기준 임박',targetTab:'ban',targetFilter:{banFilter:'all'},drillLabel:'차단 목록 보기 →'};
     }else{
-      s3={id:'cf_waf_sync',title:'Cloudflare WAF 동기화',level:'ok',critical:true,summary:`정상 동기화${cfSync.age_min!=null?` (${Math.round(cfSync.age_min)}분 전)`:''}`,detail:'IP Access Rules 실시간 일치',targetTab:'ban',targetFilter:{banFilter:'all'},drillLabel:'차단 목록 보기 →'};
+      s3={id:'cf_waf_sync',title:'Cloudflare WAF 동기화',level:'ok',critical:true,summary:`정상 동기화${cfAge!==null&&Number.isFinite(cfAge)?` (${Math.round(cfAge)}분 전)`:''}`,detail:'IP Access Rules 실시간 일치',targetTab:'ban',targetFilter:{banFilter:'all'},drillLabel:'차단 목록 보기 →'};
     }
   }
 
@@ -16768,8 +16778,8 @@ function jevWatchComputeHealthModel({report,trackerHealth,workerHeartbeat,banArc
       if(nv==='pending'||gg==='pending')pendingCnt++;
       if(nv==='remove_pending'||gg==='remove_pending')remPendingCnt++;
     });
-    const walUnres=Number((banWal&&banWal.unresolved_total)||0);
-    const walStale=Boolean(banWal&&(banWal.stale_30m===true||banWal.ok===false));
+    const walUnres=Number((banWal&&(banWal.unresolved_total!=null?banWal.unresolved_total:banWal.pending_count))||0);
+    const walStale=Boolean(banWal&&(banWal.stale_30m===true||(Number(banWal.stale_count)||0)>0||banWal.ok===false));
     if(failCnt>0||walStale){
       s4={id:'ad_sync_parity',title:'네이버·구글 광고 제외 일치',level:'bad',critical:true,summary:`실패/지연 감지 (실패 ${failCnt} · WAL ${walUnres})`,detail:`반영대기 ${pendingCnt} · 해제대기 ${remPendingCnt}`,targetTab:'ban',targetFilter:{banFilter:'all'},drillLabel:'차단 기록부 점검 →'};
     }else if(pendingCnt>0||remPendingCnt>0||walUnres>0){
@@ -16846,7 +16856,7 @@ function jevWatchComputeHealthModel({report,trackerHealth,workerHeartbeat,banArc
   // 8. PC 밖 Cloudflare Worker Cron 심박 (SETTINGS['visitor_watch.worker_heartbeat'] 직접 우선)
   let s8;
   if(!effHb||typeof effHb!=='object'||!effHb.checked_at){
-    s8={id:'cf_worker_heartbeat',title:'PC 밖 CF Worker 심박',level:'unconnected',critical:true,summary:'미연결 (배포 전 대기)',detail:'visitor_watch.worker_heartbeat 미등록',targetTab:'cfg',targetFilter:{focusId:'trafficWorkerHeartbeatInfo'},drillLabel:'설정 보기 →'};
+    s8={id:'cf_worker_heartbeat',title:'PC 밖 CF Worker 심박',level:'unconnected',critical:true,summary:'미연결 (배포 전 대기)',detail:'visitor_watch.worker_heartbeat 미등록',targetTab:'cfg',targetFilter:{focusId:'trafficWorkerHeartbeatCfgCard'},drillLabel:'설정 보기 →'};
   }else{
     const hbMs=Date.parse(String(effHb.checked_at));
     const hbAge=Number.isFinite(hbMs)?Math.max(0,(now-hbMs)/60000):Infinity;
@@ -16854,11 +16864,11 @@ function jevWatchComputeHealthModel({report,trackerHealth,workerHeartbeat,banArc
     const srcTag=directHb?'SETTINGS 직접조회':'리포트 보조폴백';
     if(effHb.ok===false||effHb.ban_check_ok===false||effHb.pc_watch_ok===false||hbAge>60){
       const why=issues.length?issues.join(', '):(effHb.status||(hbAge>60?`심박 ${Math.round(hbAge)}분 지연`:'이상 감지'));
-      s8={id:'cf_worker_heartbeat',title:'PC 밖 CF Worker 심박',level:'bad',critical:true,summary:`비정상 (${why})`,detail:`${srcTag} · ban-check ${effHb.ban_check_status||'-'} · PC감시 ${effHb.pc_watch_age_min!=null?Math.round(effHb.pc_watch_age_min)+'분전':'-'}`,targetTab:'cfg',targetFilter:{focusId:'trafficWorkerHeartbeatInfo'},drillLabel:'원인 확인 →'};
+      s8={id:'cf_worker_heartbeat',title:'PC 밖 CF Worker 심박',level:'bad',critical:true,summary:`비정상 (${why})`,detail:`${srcTag} · ban-check ${effHb.ban_check_status||'-'} · PC감시 ${effHb.pc_watch_age_min!=null?Math.round(effHb.pc_watch_age_min)+'분전':'-'}`,targetTab:'cfg',targetFilter:{focusId:'trafficWorkerHeartbeatCfgCard'},drillLabel:'원인 확인 →'};
     }else if(effHb.supabase_read_ok===false||effHb.tracker_site_ok===false||hbAge>30||issues.length>0){
-      s8={id:'cf_worker_heartbeat',title:'PC 밖 CF Worker 심박',level:'warn',critical:true,summary:`주의 (${hbAge>30?Math.round(hbAge)+'분 경과':issues.join(', ')})`,detail:`${srcTag} · 상태 ${effHb.status||'warn'}`,targetTab:'cfg',targetFilter:{focusId:'trafficWorkerHeartbeatInfo'},drillLabel:'설정 확인 →'};
+      s8={id:'cf_worker_heartbeat',title:'PC 밖 CF Worker 심박',level:'warn',critical:true,summary:`주의 (${hbAge>30?Math.round(hbAge)+'분 경과':issues.join(', ')})`,detail:`${srcTag} · 상태 ${effHb.status||'warn'}`,targetTab:'cfg',targetFilter:{focusId:'trafficWorkerHeartbeatCfgCard'},drillLabel:'설정 확인 →'};
     }else{
-      s8={id:'cf_worker_heartbeat',title:'PC 밖 CF Worker 심박',level:'ok',critical:true,summary:`정상 (${Math.round(hbAge)}분 전 확인)`,detail:`${srcTag} · ban-check ${effHb.ban_check_status||200} · PC감시 정상`,targetTab:'cfg',targetFilter:{focusId:'trafficWorkerHeartbeatInfo'},drillLabel:'설정 보기 →'};
+      s8={id:'cf_worker_heartbeat',title:'PC 밖 CF Worker 심박',level:'ok',critical:true,summary:`정상 (${Math.round(hbAge)}분 전 확인)`,detail:`${srcTag} · ban-check ${effHb.ban_check_status||200} · PC감시 정상`,targetTab:'cfg',targetFilter:{focusId:'trafficWorkerHeartbeatCfgCard'},drillLabel:'설정 보기 →'};
     }
   }
 
@@ -16922,6 +16932,30 @@ function jevWatchHealthPanelHtml(model){
     ${overrideNotice}
     <div class="tr-health-grid">${cards}</div>
     ${hbSummary}
+  </div>`;
+}
+function jevWatchWorkerHeartbeatCfgCardHtml(model){
+  const m=model||jevWatchComputeHealthModel({});
+  const hb=m.workerHeartbeat;
+  const sig=m.signals.find(s=>s.id==='cf_worker_heartbeat')||{level:'unconnected',summary:'미연결'};
+  const pill=sig.level==='ok'?'<span class="b ok">🟢 정상</span>'
+    :(sig.level==='warn'?'<span class="b wait">🟠 주의</span>'
+      :(sig.level==='bad'?'<span class="b no">🔴 고장</span>':'<span class="b mid">⚪ 미연결</span>'));
+  const yn=(v,tTxt,fTxt)=>v===true?`<span class="b ok">${esc(tTxt||'정상')}</span>`:(v===false?`<span class="b no">${esc(fTxt||'이상')}</span>`:'<span class="b mid">-</span>');
+  const bodyHtml=(hb&&hb.checked_at)
+    ?`<div class="tblwrap"><table><thead><tr><th>점검 항목</th><th>상태</th><th>세부 내용</th></tr></thead><tbody>
+        <tr><td>Cron 주기 · 최근 확인</td><td>${pill}</td><td class="sub"><code>*/15 * * * *</code> · ${esc(String(hb.checked_at).replace('T',' ').slice(0,19))} (${esc(m.heartbeatSource==='settings'?'SETTINGS 직접조회':'latest_report 폴백')})</td></tr>
+        <tr><td>PC 감시관 생존</td><td>${yn(hb.pc_watch_ok,'정상','지연/중단')}</td><td class="sub">경과 ${hb.pc_watch_age_min!=null?esc(String(Math.round(hb.pc_watch_age_min)))+'분':'-'}</td></tr>
+        <tr><td><code>/api/ban-check</code> 탐침</td><td>${yn(hb.ban_check_ok,'HTTP '+String(hb.ban_check_status||200),'장애')}</td><td class="sub">응답 코드: <code>${esc(String(hb.ban_check_status||'-'))}</code></td></tr>
+        <tr><td>Supabase 설정 읽기 · 경보</td><td>${yn(hb.supabase_read_ok,'정상','조회실패')}</td><td class="sub">경보 활성: ${hb.alert_active?'<b>예</b>':'아니오'}${Array.isArray(hb.issues)&&hb.issues.length?' · 이슈: '+esc(hb.issues.join(', ')):''}</td></tr>
+      </tbody></table></div>`
+    :`<div class="hint"><code>*/15 * * * *</code> Cloudflare Worker Cron이 <code>visitor_watch.worker_heartbeat</code>에 아직 심박을 기록하지 않았습니다 (배포 전 대기 상태).</div>`;
+  return `<div class="card" id="trafficWorkerHeartbeatCfgCard" data-tr-sec="cfg">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px">
+      <h2 style="margin:0">🛰️ PC 밖 Cloudflare Worker Cron 심박</h2>
+      ${pill}
+    </div>
+    ${bodyHtml}
   </div>`;
 }
 function trafficHealthDrilldown(targetTab,targetFilter){
