@@ -5502,3 +5502,43 @@ test('Sol R1 회귀(B1~B4): 구매직전 보호 리포트 전달·0.2999 경계�
   assert.match(card, /채증의도 29\.9%/);
   assert.match(card, /국내IP\(통신망미확인\)/);
 });
+
+test('Sol R2 회귀(B5): 구매직전 보호 방문자는 달력 의심자·위험경고에서 제외되고 메인 표 배지만 유지', () => {
+  const ctx = makeSandbox({
+    window: { _jevWatchFilter: 'all', _jevWatchSort: 'recent', _trafficCalState: { month: '2026-12', start: '2026-12-30', end: '2026-12-30', mode: 'all', dayCounts: {}, loadedMonths: { '2026-12': true }, loadingMonths: {} } },
+    ME: { role: 'owner' },
+    SETTINGS: {},
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    trafficNet6Of: () => '',
+  });
+  const protItem = {
+    cluster_id: 'ip:1.2.3.4',
+    action: 'pre_purchase_protected',
+    pre_purchase_protected: true,
+    mobile_region_ref_label: '통신사 모바일 위치참고',
+    ip: '1.2.3.4',
+    ips: ['1.2.3.4'],
+    cities: ['Suwon'],
+    country: 'KR',
+    device_type: 'mobile',
+    geo_reliability: 'low_mobile_cgnat',
+    visit_dates: ['2026-12-30'],
+    last_seen: '2026-12-30T01:10:00+09:00',
+    fits: 0.64,
+    evidence_vs_pre_purchase_prob: 0.14,
+    intensity: 1.1,
+  };
+  assert.equal(ctx.jevWatchIsWarningItem(protItem), false);
+  const rep = {
+    generated_at: '2026-12-30T01:20:00+09:00',
+    summary: { total_clusters: 1, candidates: 1, immediate_count: 0, digest_count: 0, warning_count: 0, pre_purchase_protected_count: 1, dropped_count: 1 },
+    items: [protItem],
+  };
+  assert.equal(ctx.trafficCalSuspectsForRange(rep, '2026-12-30', '2026-12-30').length, 0);
+  const calHtml = ctx.trafficCalCardHtml({ report: rep, isOwner: true, labelMap: new Map() });
+  assert.doesNotMatch(calHtml, /의심자 \(1\)/);
+  assert.doesNotMatch(calHtml, /경고 1/);
+  const mainCard = ctx.jevWatchReportCardInnerHtml({ report: rep, isOwner: true, labelMap: new Map(), mkFeed: { sessionsByDays: {} } });
+  assert.match(mainCard, /<span class="b ok">🛍️ 구매직전<\/span>/);
+  assert.match(mainCard, /채증의도 14%/);
+});

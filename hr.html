@@ -10504,6 +10504,7 @@ function jevWatchSourceLabel(src,row){
 }
 function jevWatchIsWarningItem(it){
   if(!it||typeof it!=='object')return false;
+  if(it.action==='pre_purchase_protected'||it.pre_purchase_protected===true)return false;
   if(it.warning_risk===true)return true;
   if(Array.isArray(it.warning_badges)&&it.warning_badges.length>0)return true;
   if(it.mobile_region_ref_label)return true;
@@ -13516,6 +13517,7 @@ function trafficCalSuspectsForRange(report,startDs,endDs){
   if(!s)return [];
   const allItems=(report&&Array.isArray(report.items))?report.items:[];
   return allItems.filter(it=>{
+    if(it&&(it.action==='pre_purchase_protected'||it.pre_purchase_protected===true))return false;
     const vds=Array.isArray(it&&it.visit_dates)?it.visit_dates:[];
     if(vds.some(d=>String(d)>=s&&String(d)<=e))return true;
     const d=trafficCalKstDate(it&&it.last_seen);
@@ -14098,6 +14100,7 @@ function trafficCalCardHtml({report,isOwner,labelMap}={}){
   const warningByDay=Object.create(null);
   const reentryByDay=Object.create(null);
   ((report&&Array.isArray(report.items))?report.items:[]).forEach(it=>{
+    if(it&&(it.action==='pre_purchase_protected'||it.pre_purchase_protected===true))return;
     const ds=Array.isArray(it&&it.visit_dates)&&it.visit_dates.length?it.visit_dates:(it&&it.last_seen?[trafficCalKstDate(it.last_seen)]:[]);
     const isRe=trafficCalIsReentryItem(it);
     const isWarnIt=jevWatchIsWarningItem(it);
