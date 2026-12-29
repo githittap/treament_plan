@@ -11008,6 +11008,12 @@ function jevWatchPushBadgeHtml(sess){
   }
   return '';
 }
+function jevWatchPushHashHtml(sess){
+  const raw=sess&&sess.push_ep_hash;
+  if(typeof raw!=='string'||!/^[0-9a-f]{64}$/i.test(raw))return '';
+  const h=raw.toLowerCase();
+  return `<span class="sub" style="font-family:monospace;opacity:.85" title="알림 해시(SHA-256): ${esc(h)} · 브라우저 재발급 시 변경될 수 있어 기존 fp·vid와 병용 · 표시·대조 전용(판정 미반영)">알림해시 ${esc(h.slice(0,8))}</span>`;
+}
 function jevWatchPushSummaryCount(st){
   if(!st||typeof st!=='object')return null;
   const d=st.days||7;
@@ -12467,7 +12473,7 @@ function jevWatchDetailHtml({item,mkFeed,isOwner,labelMap,rowKey,settings,priorE
       <div><span class="${chCls}">${esc(jevKoChannel(ch))}</span> ${srcHtml}</div>
       ${activeKwBadgesHtml?`<div class="chips" style="margin-top:4px;gap:3px">${activeKwBadgesHtml}</div>`:''}
       ${entryPath?`<div class="sub" style="margin-top:3px">진입: ${esc(jevWatchPathLabel(entryPath))} <span style="opacity:.7">(${esc(entryPath.slice(0,50))})</span></div>`:''}
-      <div class="sub" style="margin-top:3px">${lvid?`<span class="b ok" title="브라우저 출입증(vid): ${esc(lvid)}">🔗 기존ID</span> `:''}${jevWatchPushBadgeHtml(active)?jevWatchPushBadgeHtml(active)+' ':''}<span style="font-family:monospace;opacity:.75" title="전체 세션: ${esc(activeId)}${afp?' / 자체통계 지문: '+esc(afp):''}">세션 ${esc(activeId.slice(0,8))}${afp?` · 통계지문 ${esc(afp.slice(0,8))}`:''}</span>${fp2Txt}</div>
+      <div class="sub" style="margin-top:3px">${lvid?`<span class="b ok" title="브라우저 출입증(vid): ${esc(lvid)}">🔗 기존ID</span> `:''}${jevWatchPushBadgeHtml(active)?jevWatchPushBadgeHtml(active)+' ':''}${jevWatchPushHashHtml(active)?jevWatchPushHashHtml(active)+' ':''}<span style="font-family:monospace;opacity:.75" title="전체 세션: ${esc(activeId)}${afp?' / 자체통계 지문: '+esc(afp):''}">세션 ${esc(activeId.slice(0,8))}${afp?` · 통계지문 ${esc(afp.slice(0,8))}`:''}</span>${fp2Txt}</div>
       ${trigBadgesHtml}${secLine}${reviewOnlyLine}${mkSumLine}
     </div></div>`;
     const evFilter=(st.evFilter==='all'||st.evFilter==='sec'||st.evFilter==='key')?st.evFilter:'key';

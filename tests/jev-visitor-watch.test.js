@@ -5326,3 +5326,60 @@ test('알림 구독 신호 표시 전용: 배지 헬퍼, KPI 집계, 상세·행
   const unloadedOut = ctx.jevWatchPanelHtml({ report: rep, config: ctx.jevWatchConfig({}), isOwner: true, mkFeed: unloadedFeed });
   assert.doesNotMatch(unloadedOut, /id="jevWatchPushKpi"/);
 });
+
+test('알림 endpoint SHA-256 해시(push_ep_hash) 표시·대조 전용: 64-hex 검증·소문자 정규화·XSS 차단', () => {
+  const ctx = makeSandbox({ window: {} });
+  const hashLower = 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90';
+  const hashUpper = hashLower.toUpperCase();
+
+  // Valid lowercase 64-hex
+  const outLower = ctx.jevWatchPushHashHtml({ push_ep_hash: hashLower });
+  assert.match(outLower, /알림해시 a1b2c3d4/);
+  assert.match(outLower, new RegExp(`알림 해시\\(SHA-256\\): ${hashLower}`));
+  assert.match(outLower, /기존 fp·vid와 병용/);
+  assert.match(outLower, /표시·대조 전용\(판정 미반영\)/);
+
+  // Valid uppercase 64-hex normalized to lowercase
+  const outUpper = ctx.jevWatchPushHashHtml({ push_ep_hash: hashUpper });
+  assert.match(outUpper, /알림해시 a1b2c3d4/);
+  assert.match(outUpper, new RegExp(`알림 해시\\(SHA-256\\): ${hashLower}`));
+
+  // Invalid / short / long / non-hex / XSS / empty
+  assert.equal(ctx.jevWatchPushHashHtml({ push_ep_hash: '' }), '');
+  assert.equal(ctx.jevWatchPushHashHtml({ push_ep_hash: hashLower.slice(0, 63) }), '');
+  assert.equal(ctx.jevWatchPushHashHtml({ push_ep_hash: hashLower + '0' }), '');
+  assert.equal(ctx.jevWatchPushHashHtml({ push_ep_hash: 'g'.repeat(64) }), '');
+  assert.equal(ctx.jevWatchPushHashHtml({ push_ep_hash: '<script>alert(1)</script>' }), '');
+  assert.equal(ctx.jevWatchPushHashHtml({ push_ep_hash: ` ${hashLower}` }), '');
+  assert.equal(ctx.jevWatchPushHashHtml({ push_ep_hash: null }), '');
+  assert.equal(ctx.jevWatchPushHashHtml(null), '');
+
+  // Detail panel renders valid hash next to push badge and omits invalid hash
+  const item = { cluster_id: 'ip:3.3.3.3', ip: '3.3.3.3', ips: ['3.3.3.3'], cities: ['Asan'], country: 'KR' };
+  const feedValid = {
+    days: 7,
+    summaryByDays: {},
+    fetchedAt: { 7: Date.now() },
+    loadingDays: {},
+    errDays: {},
+    sessionsByDays: { 7: [{ mk_id: 'sess-hash', ip: '3.3.3.3', last_dt: '2026-12-29 19:00:00', has_push: 1, consented: 1, push_ep_hash: hashUpper, events: 3 }] },
+    evById: {},
+    evBusy: {},
+    selectedRowKey: 'ip:3.3.3.3',
+    selectedMkIdByRow: {},
+    evFilter: 'all',
+  };
+  const detailValid = ctx.jevWatchDetailHtml({ item, mkFeed: feedValid, isOwner: true, rowKey: 'ip:3.3.3.3' });
+  assert.match(detailValid, /🔔 알림구독/);
+  assert.match(detailValid, /알림해시 a1b2c3d4/);
+  assert.match(detailValid, new RegExp(`알림 해시\\(SHA-256\\): ${hashLower}`));
+  assert.match(detailValid, /기존 fp·vid와 병용/);
+
+  const feedBad = {
+    ...feedValid,
+    sessionsByDays: { 7: [{ mk_id: 'sess-bad', ip: '3.3.3.3', last_dt: '2026-12-29 19:00:00', has_push: 1, consented: 1, push_ep_hash: 'bad<img src=x>', events: 3 }] },
+  };
+  const detailBad = ctx.jevWatchDetailHtml({ item, mkFeed: feedBad, isOwner: true, rowKey: 'ip:3.3.3.3' });
+  assert.doesNotMatch(detailBad, /알림해시/);
+  assert.doesNotMatch(detailBad, /<img src=x>/);
+});
