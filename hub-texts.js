@@ -178,17 +178,22 @@ function hubTextDefsMdeck(add){
 function hubTextDefsHubSearch(add){
   const S='🔍 통합 검색';
   add('hubsearch.btn_label',S,'머리줄 검색 단추 글(PC)','검색');
-  add('hubsearch.placeholder',S,'검색 입력칸 흐린 안내 글','메뉴·도구·업무자료·매뉴얼 검색');
+  add('hubsearch.placeholder',S,'검색 입력칸 흐린 안내 글','메뉴·도구·업무자료·매뉴얼·정플비서 검색');
   add('hubsearch.clear',S,'검색어 지우기 단추 글','지우기');
   add('hubsearch.foot_keys',S,'검색창 아래 왼쪽 단축키 안내(PC)','↑↓ 이동 · Enter 열기 · Esc 닫기');
-  add('hubsearch.foot_scope',S,'검색창 아래 오른쪽 검색 범위 안내(PC)','메뉴 · 도구 · 업무자료 · 매뉴얼');
+  add('hubsearch.foot_scope',S,'검색창 아래 오른쪽 검색 범위 안내(PC)','메뉴 · 도구 · 업무자료 · 매뉴얼 · 정플비서');
   add('hubsearch.group_recent',S,'빈 검색어일 때 맨 위 최근 연 항목 묶음 제목','최근 연 항목');
   add('hubsearch.group_tab',S,'메뉴·탭 묶음 제목','메뉴 · 탭');
+  add('hubsearch.group_action',S,'빠른 실행(정플비서 등) 묶음 제목','빠른 실행');
   add('hubsearch.group_tool',S,'도구 묶음 제목','도구');
   add('hubsearch.group_workdoc',S,'업무자료 묶음 제목','업무자료');
   add('hubsearch.group_mdeck',S,'업무매뉴얼 묶음 제목','업무매뉴얼');
   add('hubsearch.kind_tab',S,'묶음이 없는 메뉴 항목 보조 글','메뉴');
   add('hubsearch.badge_tab',S,'메뉴 항목 오른쪽 표시','메뉴');
+  add('hubsearch.badge_action',S,'빠른 실행 항목 오른쪽 표시','바로열기');
+  add('hubsearch.staff_ai_title',S,'정플비서 바로열기 항목 제목','정플비서');
+  add('hubsearch.staff_ai_desc',S,'정플비서 바로열기 항목 보조 글','매뉴얼 AI 질문 · 기공차트·교정보드 바로 조회');
+  add('hubsearch.staff_ai_keywords',S,'정플비서 검색 별칭(띄어쓰기 구분)','정플비서 매뉴얼 AI 매뉴얼 질문 AI 비서 도우미 기공차트 교정보드');
   add('hubsearch.kind_tool',S,'묶음이 없는 도구 항목 보조 글','도구');
   add('hubsearch.badge_tool',S,'도구 항목 오른쪽 표시','도구');
   add('hubsearch.badge_workdoc',S,'업무자료 항목 오른쪽 표시','업무자료');

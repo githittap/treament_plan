@@ -30,6 +30,8 @@ const migration = fs.readFileSync(path.resolve('db/staff_ai_notion_note_20261229
 const rollback = fs.readFileSync(path.resolve('db/staff_ai_notion_note_20261229_rollback.sql'), 'utf8');
 const writeGuardMigration = fs.readFileSync(path.resolve('db/staff_ai_notion_note_write_guard_20261229.sql'), 'utf8');
 const writeGuardRollback = fs.readFileSync(path.resolve('db/staff_ai_notion_note_write_guard_20261229_rollback.sql'), 'utf8');
+const mgrRwMigration = fs.readFileSync(path.resolve('db/staff_ai_notion_note_mgr_rw_20261229.sql'), 'utf8');
+const mgrRwRollback = fs.readFileSync(path.resolve('db/staff_ai_notion_note_mgr_rw_20261229_rollback.sql'), 'utf8');
 
 const U = {
   owner: '10000000-0000-4000-8000-000000000001',
@@ -46,6 +48,9 @@ const U = {
   pending: '10000000-0000-4000-8000-000000000012',
   inactive: '10000000-0000-4000-8000-000000000013',
   blocked: '10000000-0000-4000-8000-000000000014',
+  mgrInactive: '10000000-0000-4000-8000-000000000015',
+  mgrBlocked: '10000000-0000-4000-8000-000000000016',
+  mgrPending: '10000000-0000-4000-8000-000000000017',
   nobody: '10000000-0000-4000-8000-000000000099'
 };
 const DECK_PUB = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
@@ -132,7 +137,10 @@ try {
     ('${U.deputy}','대리자','deputy','외부',null,true,true,'활성'),
     ('${U.pending}','미승인','staff','진료실','clinical_consult',true,false,'활성'),
     ('${U.inactive}','퇴사자','staff','진료실','clinical_consult',false,true,'활성'),
-    ('${U.blocked}','차단자','staff','진료실','clinical_consult',true,true,'차단')`);
+    ('${U.blocked}','차단자','staff','진료실','clinical_consult',true,true,'차단'),
+    ('${U.mgrInactive}','퇴사매니저','manager','상담','sterilization_admin',false,true,'활성'),
+    ('${U.mgrBlocked}','차단매니저','manager','상담','sterilization_admin',true,true,'차단'),
+    ('${U.mgrPending}','미승인매니저','manager','상담','sterilization_admin',true,false,'활성')`);
 
   await query(`insert into public.manual_decks(id, title, category, deck, published) values
     ('${DECK_PUB}', '공개 매뉴얼 덱', '진료실', '{"meta":{"title":"공개"},"slides":[{"type":"statement","title":"안내","lines":[{"text":"본문"}]}]}'::jsonb, true),
@@ -354,6 +362,140 @@ try {
   }
   checks += 3;
 
+  // ── 2단계(mgr_rw): 실장·매니저 notion_note 읽기·편집 확대 적용 전 정책 스냅샷 저장 ──
+  await db.exec('reset role');
+  const preMgrPolicies = await query(`select policyname, cmd, permissive, roles::text, qual, with_check from pg_policies where schemaname='public' and tablename='staff_ai_manual_chunks' order by cmd, policyname`);
+  await db.exec(mgrRwMigration);
+  await db.exec(mgrRwMigration); // idempotent 재적용 검증
+  checks++;
+
+  // 트리거 및 컬럼 default 무변경 유지 확인
+  const visColMgr = (await query(`select column_default, is_nullable from information_schema.columns where table_schema='public' and table_name='staff_ai_manual_chunks' and column_name='visibility_scope'`))[0];
+  assert.equal(visColMgr.column_default, null);
+  assert.equal(visColMgr.is_nullable, 'NO');
+  const trigNamesMgr = (await query(`select tgname from pg_trigger where tgrelid='public.staff_ai_manual_chunks'::regclass and not tgisinternal order by tgname`)).map(r => r.tgname);
+  assert.ok(trigNamesMgr.includes('staff_ai_chunks_visibility_default'));
+  checks += 2;
+
+  const ALL_NOTION_IDS = [
+    'notion_note:dept_cli', 'notion_note:dept_desk', 'notion_note:dept_empty', 'notion_note:dept_hr',
+    'notion_note:dept_multi', 'notion_note:dept_ops', 'notion_note:dept_unk', 'notion_note:dept_unpub',
+    'notion_note:mgr', 'notion_note:mgr_unpub', 'notion_note:owner_pub', 'notion_note:owner_unpub',
+    'notion_note:pub', 'notion_note:pub_unpub'
+  ];
+
+  await db.exec('set role authenticated');
+  const mgrMatrix = [
+    // owner, chief, manager 2명 모두 4종 scope + published true/false 14건 전체 조회 허용
+    ['owner', ALL_NOTION_IDS],
+    ['chief', ALL_NOTION_IDS],
+    ['manager', ALL_NOTION_IDS],
+    ['managerDesk', ALL_NOTION_IDS],
+    // staff 기존 경계 100% 보존
+    ['staffClinic', ['notion_note:dept_cli', 'notion_note:dept_multi', 'notion_note:pub']],
+    ['staffDesk', ['notion_note:dept_desk', 'notion_note:pub']],
+    ['staffLab', ['notion_note:dept_multi', 'notion_note:pub']],
+    ['staffOtherDesk', ['notion_note:dept_desk', 'notion_note:pub']],
+    ['staffAdmin', ['notion_note:dept_ops', 'notion_note:pub']],
+    ['staffNoDept', ['notion_note:pub']],
+    // deputy·미승인·퇴사·차단(일반 및 매니저 모두) 전면 차단
+    ['deputy', []],
+    ['pending', []],
+    ['inactive', []],
+    ['blocked', []],
+    ['mgrInactive', []],
+    ['mgrBlocked', []],
+    ['mgrPending', []],
+    ['nobody', []]
+  ];
+  for (const [who, expected] of mgrMatrix) {
+    await as(U[who]);
+    assert.deepEqual(await visibleIds(`source_kind = 'notion_note'`), expected, `mgr_rw ${who} notion_note SELECT mismatch`);
+    checks++;
+  }
+
+  // 비-notion_note SELECT 기존 경계 보존 (manager는 여전히 미발행 seed_manual/manual_deck 차단)
+  await as(U.manager);
+  const mgrLegacy = await visibleIds(`source_kind <> 'notion_note'`);
+  assert.ok(mgrLegacy.includes('seed:1'));
+  assert.ok(!mgrLegacy.includes('seed:2'), 'manager 비공개 seed_manual 차단 유지');
+  assert.ok(mgrLegacy.includes(`manual_deck:${DECK_PUB}`));
+  assert.ok(!mgrLegacy.includes(`manual_deck:${DECK_PRIV}`), 'manager 비공개 manual_deck 차단 유지');
+  checks += 2;
+
+  // owner / chief / manager: notion_note 4종 공개범위 INSERT(누락 기본값 포함)·UPDATE(진입/이탈)·DELETE 허용
+  for (const who of ['owner', 'chief', 'manager']) {
+    await as(U[who]);
+    const idOmit = `notion_note:${who}_omit`;
+    await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title) values ('${idOmit}', 'notion_note', 'p-${who}-omit', '${who} 생략 삽입')`);
+    assert.equal((await query(`select visibility_scope from public.staff_ai_manual_chunks where id='${idOmit}'`))[0].visibility_scope, 'owner_only_private');
+    await query(`update public.staff_ai_manual_chunks set title='${who} 수정', visibility_scope='public_all', published=true where id='${idOmit}'`);
+    assert.equal((await query(`select visibility_scope from public.staff_ai_manual_chunks where id='${idOmit}'`))[0].visibility_scope, 'public_all');
+    await query(`update public.staff_ai_manual_chunks set visibility_scope='owner_only_private', published=false where id='${idOmit}'`);
+    assert.equal((await query(`select visibility_scope from public.staff_ai_manual_chunks where id='${idOmit}'`))[0].visibility_scope, 'owner_only_private');
+    await query(`delete from public.staff_ai_manual_chunks where id='${idOmit}'`);
+    assert.equal((await query(`select count(*)::int n from public.staff_ai_manual_chunks where id='${idOmit}'`))[0].n, 0);
+    // 기존 원장 전용 행 편집 가능 여부 (내용 복원)
+    const edited = await query(`update public.staff_ai_manual_chunks set title='${who}-편집확인' where id='notion_note:owner_pub' returning id`);
+    assert.equal(edited.length, 1, `${who} owner_only_private UPDATE 허용`);
+    await query(`update public.staff_ai_manual_chunks set title='원장 전용(pub=true)' where id='notion_note:owner_pub'`);
+    checks += 5;
+  }
+
+  // manager: 비-notion_note INSERT/UPDATE/DELETE 및 source_kind 교차 변경 차단 유지!
+  await as(U.manager);
+  for (const [badId, badKind] of [['seed:mgr_bad', 'seed_manual'], ['slide:mgr_bad', 'slide_meta'], ['workdoc:mgr_bad', 'workdoc']]) {
+    let e = '';
+    try {
+      await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title) values ('${badId}', '${badKind}', 'x-${badKind}', '차단')`);
+    } catch (err) { e = String(err); }
+    assert.match(e, /row-level security/i, `manager ${badKind} INSERT 차단 실패`);
+  }
+  assert.equal((await query(`update public.staff_ai_manual_chunks set title='변조' where id='seed:1' returning id`)).length, 0, 'manager seed_manual UPDATE 차단 실패');
+  assert.equal((await query(`delete from public.staff_ai_manual_chunks where id='seed:1' returning id`)).length, 0, 'manager seed_manual DELETE 차단 실패');
+  let crossKindErr = '';
+  try {
+    await query(`update public.staff_ai_manual_chunks set source_kind='seed_manual' where id='notion_note:pub'`);
+  } catch (err) { crossKindErr = String(err); }
+  assert.match(crossKindErr, /row-level security/i, 'manager source_kind 교차 변경 차단 실패');
+  checks += 6;
+
+  // chief: 비-notion_note 기존 쓰기 권한 보존
+  await as(U.chief);
+  await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title) values ('seed:chief_mgrrw', 'seed_manual', 's-chief-rw', '실장 시드')`);
+  await query(`update public.staff_ai_manual_chunks set title='실장 시드2' where id='seed:chief_mgrrw'`);
+  await query(`delete from public.staff_ai_manual_chunks where id='seed:chief_mgrrw'`);
+  checks += 1;
+
+  // staff / deputy / 비활성·미승인·차단 매니저: notion_note 쓰기 전면 차단
+  for (const who of ['staffClinic', 'deputy', 'mgrInactive', 'mgrBlocked', 'mgrPending']) {
+    await as(U[who]);
+    let wErr = '';
+    try {
+      await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title, visibility_scope) values ('notion_note:deny2_${who}', 'notion_note', 'p-deny2-${who}', '차단', 'public_all')`);
+    } catch (e) { wErr = String(e); }
+    assert.match(wErr, /row-level security/i, `mgr_rw ${who} INSERT 차단 실패`);
+    assert.equal((await query(`update public.staff_ai_manual_chunks set title='해킹' where id='notion_note:pub' returning id`)).length, 0);
+    assert.equal((await query(`delete from public.staff_ai_manual_chunks where id='notion_note:pub' returning id`)).length, 0);
+    checks++;
+  }
+
+  // mgr_rw 롤백 검증: 정확히 이전 정책 스냅샷(staff_ai_notion_note + write_guard)과 일치해야 함
+  await db.exec('reset role');
+  await db.exec(mgrRwRollback);
+  const postMgrRollbackPolicies = await query(`select policyname, cmd, permissive, roles::text, qual, with_check from pg_policies where schemaname='public' and tablename='staff_ai_manual_chunks' order by cmd, policyname`);
+  assert.deepEqual(postMgrRollbackPolicies, preMgrPolicies, 'mgrRwRollback 정책 정확 복원 실패');
+  await db.exec('set role authenticated');
+  await as(U.chief);
+  assert.equal((await visibleIds(`source_kind='notion_note' and visibility_scope='owner_only_private'`)).length, 0, '롤백 후 chief owner_only_private 재차단');
+  await as(U.manager);
+  let postRbMgrErr = '';
+  try {
+    await query(`insert into public.staff_ai_manual_chunks(id, source_kind, source_id, title, visibility_scope) values ('notion_note:rb_deny', 'notion_note', 'p-rb-deny', '차단', 'public_all')`);
+  } catch (e) { postRbMgrErr = String(e); }
+  assert.match(postRbMgrErr, /row-level security/i, '롤백 후 manager INSERT 재차단');
+  checks += 3;
+
   // 롤백 안전 장치: notion_note 행 존재 시 중단
   await db.exec('reset role');
   let blockedErr = '';
@@ -389,13 +531,14 @@ try {
   // 재적용 왕복
   await db.exec(migration);
   await db.exec(writeGuardMigration);
+  await db.exec(mgrRwMigration);
   const reappliedCols = (await query(`select column_name from information_schema.columns where table_schema='public' and table_name='staff_ai_manual_chunks' and column_name='visibility_scope'`)).length;
   assert.equal(reappliedCols, 1);
   const reappliedTrig = (await query(`select count(*)::int n from pg_trigger where tgrelid='public.staff_ai_manual_chunks'::regclass and tgname='staff_ai_chunks_visibility_default'`))[0].n;
   assert.equal(reappliedTrig, 1);
   checks += 10;
 
-  console.log(`PGLITE_STAFF_AI_NOTION_NOTE_PASS: ${checks} checks (6역할+세부부서x4스코프 RLS·쓰기차단·기본값트리거·부분유니크·기존4종회귀·롤백왕복)`);
+  console.log(`PGLITE_STAFF_AI_NOTION_NOTE_PASS: ${checks} checks (6역할+세부부서x4스코프 RLS·mgr_rw 실장/매니저 CRUD·비-notion_note 차단·기본값트리거·부분유니크·기존4종회귀·정확정책롤백왕복)`);
 } finally {
   await db.close();
 }

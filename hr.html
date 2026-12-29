@@ -593,7 +593,7 @@ tr.ban-warn-row td:first-child{box-shadow:inset 3px 0 0 #faad14}
   <div class="hub-search-dialog">
     <div class="hub-search-top">
       <span class="hub-search-icon" aria-hidden="true">🔍</span>
-      <input type="search" id="hubSearchInput" class="hub-search-input" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="hubSearchList" aria-activedescendant="" placeholder="메뉴·도구·업무자료·매뉴얼 검색" data-hubph="hubsearch.placeholder" autocomplete="off" spellcheck="false" enterkeyhint="go">
+      <input type="search" id="hubSearchInput" class="hub-search-input" role="combobox" aria-autocomplete="list" aria-expanded="true" aria-controls="hubSearchList" aria-activedescendant="" placeholder="메뉴·도구·업무자료·매뉴얼·정플비서 검색" data-hubph="hubsearch.placeholder" autocomplete="off" spellcheck="false" enterkeyhint="go">
       <button type="button" class="hub-search-clear" id="hubSearchClear" aria-label="검색어 지우기" data-hubk="hubsearch.clear" hidden>지우기</button>
       <button type="button" class="hub-search-close" id="hubSearchClose" aria-label="검색창 닫기" onclick="closeHubSearch(true)">✕</button>
     </div>
@@ -601,7 +601,7 @@ tr.ban-warn-row td:first-child{box-shadow:inset 3px 0 0 #faad14}
     <div class="hub-search-list" id="hubSearchList" role="listbox" aria-label="검색 결과"></div>
     <div class="hub-search-foot" aria-hidden="true">
       <span data-hubk="hubsearch.foot_keys">↑↓ 이동 · Enter 열기 · Esc 닫기</span>
-      <span data-hubk="hubsearch.foot_scope">메뉴 · 도구 · 업무자료 · 매뉴얼</span>
+      <span data-hubk="hubsearch.foot_scope">메뉴 · 도구 · 업무자료 · 매뉴얼 · 정플비서</span>
     </div>
   </div>
 </div>
@@ -724,7 +724,7 @@ tr.ban-warn-row td:first-child{box-shadow:inset 3px 0 0 #faad14}
 <script src="hub-updates.js?v=2026120701"></script>
 <script src="hub-help.js?v=2026122803"></script>
 <script src="hub-shell.js?v=2026120801"></script>
-<script src="hub-texts.js?v=2026122902"></script>
+<script src="hub-texts.js?v=2026122903"></script>
 <script src="hub-activity.js?v=2026101110"></script>
 <script src="security-pledge.js?v=20261003p9d"></script>
 <script src="wage-hourly.js?v=2026101110"></script>
@@ -3887,7 +3887,7 @@ function renderMdeckTool(m){
 /* 상단 통합 검색창 + Ctrl+K 점프(2026-12-29): 메뉴/탭·도구(manual_deck 포함)·업무자료·업무매뉴얼 덱 제목 통합 검색.
    권한 없는 항목 노출 0건 + 점프 실행 시 재검증(fail-closed). staff-ai-drawer.js Escape 무충돌(capture phase). */
 const HUB_SEARCH_UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const HUB_SEARCH_KIND_ORDER=['tab','tool','workdoc','manual_deck'];
+const HUB_SEARCH_KIND_ORDER=['tab','action','tool','workdoc','manual_deck'];
 const HUB_SEARCH_RECENT_MAX=3;
 const HUB_SEARCH_RECENT_PREFIX='jp_hub_search_recent_v1:';
 const HUB_SEARCH={open:false,query:'',active:0,results:[],decks:null,decksLoading:false,decksFetched:false,decksError:'',loadedUserId:'',loadSeq:0,returnFocusEl:null,bound:false};
@@ -3946,9 +3946,13 @@ function hubSearchProfile(){
   const found=(typeof PROFILES!=='undefined'&&Array.isArray(PROFILES))?PROFILES.find(p=>p&&p.user_id===base.id):null;
   return Object.assign({},base,found||{});
 }
+function hubSearchCanUseStaffAi(me){
+  return !!(me&&me.id&&me.approved===true&&me.role&&me.role!=='deputy'&&me.role!=='pending');
+}
 function hubSearchItemKey(item){
   if(!item)return '';
   if(item.kind==='tab')return 'tab:'+item.key;
+  if(item.kind==='action')return 'action:'+item.id;
   if(item.kind==='tool')return 'tool:'+item.code;
   if(item.kind==='manual_deck')return 'mdeck:'+item.id;
   return 'workdoc:'+String(item.title||'')+'|'+String(item.url||item.rawUrl||'');
@@ -3978,6 +3982,16 @@ function hubSearchBuildItems(opts){
       subtitle:groupLabel||hubT('hubsearch.kind_tab','메뉴'),
       group:groupLabel,badge:hubT('hubsearch.badge_tab','메뉴'),
       keywords:[rawLabel,t.key,groupLabel].filter(Boolean).join(' ')
+    });
+  }
+  if(hubSearchCanUseStaffAi(me)){
+    const saiTitle=hubT('hubsearch.staff_ai_title','정플비서');
+    const saiDesc=hubT('hubsearch.staff_ai_desc','매뉴얼 AI 질문 · 기공차트·교정보드 바로 조회');
+    const saiKw=hubT('hubsearch.staff_ai_keywords','정플비서 매뉴얼 AI 매뉴얼 질문 AI 비서 도우미 기공차트 교정보드');
+    items.push({
+      kind:'action',id:'staff_ai',icon:'🤖',title:saiTitle,
+      subtitle:saiDesc,group:'',badge:hubT('hubsearch.badge_action','바로열기'),
+      keywords:[saiTitle,saiDesc,saiKw,'staff ai'].filter(Boolean).join(' ')
     });
   }
   if(vis.has('tools')){
@@ -4073,6 +4087,7 @@ function hubSearchFilterItems(items,query,recentKeys){
 function hubSearchGroupTitle(kind){
   if(kind==='recent')return hubT('hubsearch.group_recent','최근 연 항목');
   if(kind==='tab')return hubT('hubsearch.group_tab','메뉴 · 탭');
+  if(kind==='action')return hubT('hubsearch.group_action','빠른 실행');
   if(kind==='tool')return hubT('hubsearch.group_tool','도구');
   if(kind==='workdoc')return hubT('hubsearch.group_workdoc','업무자료');
   if(kind==='manual_deck')return hubT('hubsearch.group_mdeck','업무매뉴얼');
@@ -4115,6 +4130,31 @@ function hubSearchExecute(item){
   if(item.kind==='tab'){
     if(!vis.has(item.key))return false;
     if(typeof go==='function')go(item.key);
+    hubSearchRecordRecent(item,ME);
+    return true;
+  }
+  if(item.kind==='action'&&item.id==='staff_ai'){
+    if(!hubSearchCanUseStaffAi(ME))return false;
+    const api=typeof window!=='undefined'?window.StaffAiDrawer:null;
+    if(!api)return false;
+    const drBefore=typeof document!=='undefined'?document.getElementById('saiDrawer'):null;
+    const wasOpen=!!(drBefore&&drBefore.classList&&drBefore.classList.contains('open'));
+    if(typeof api.open==='function'){
+      api.open();
+    }else if(typeof api.toggle==='function'){
+      if(!wasOpen)api.toggle();
+    }else{
+      return false;
+    }
+    const drAfter=typeof document!=='undefined'?document.getElementById('saiDrawer'):null;
+    if(!drAfter||!drAfter.classList||!drAfter.classList.contains('open'))return false;
+    const chatPane=document.getElementById('saiPaneChat');
+    const chatInp=document.getElementById('saiChatInput');
+    const closeBtn=document.getElementById('saiCloseBtn');
+    try{
+      if(chatInp&&(!chatPane||!chatPane.classList||chatPane.classList.contains('active')))chatInp.focus();
+      else if(closeBtn&&typeof closeBtn.focus==='function')closeBtn.focus();
+    }catch(_){}
     hubSearchRecordRecent(item,ME);
     return true;
   }

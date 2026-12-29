@@ -82,7 +82,10 @@ function makeHarness({
   bonusLeaveOk = true,
   popupOk = true,
   initialTab = 'home',
-  payView = 'ledger'
+  payView = 'ledger',
+  staffAiMode = 'open',
+  saiInitiallyOpen = false,
+  saiChatPaneActive = true
 } = {}) {
   const els = {
     app: makeEl('app', { style: { display: '' } }),
@@ -96,11 +99,17 @@ function makeHarness({
     hubSearchClose: makeEl('hubSearchClose'),
     hubSearchStatus: makeEl('hubSearchStatus'),
     hubSearchList: makeEl('hubSearchList'),
+    saiDrawer: makeEl('saiDrawer'),
+    saiPaneChat: makeEl('saiPaneChat'),
+    saiChatInput: makeEl('saiChatInput'),
+    saiCloseBtn: makeEl('saiCloseBtn'),
     nav: makeEl('nav'),
     nav2: makeEl('nav2')
   };
+  if (saiInitiallyOpen) els.saiDrawer.classList.add('open');
+  if (saiChatPaneActive) els.saiPaneChat.classList.add('active');
   const docListeners = [];
-  const calls = { go: [], openTool: [], mdeckOpen: [], winOpen: [], dbQueries: 0, renderNav: 0 };
+  const calls = { go: [], openTool: [], mdeckOpen: [], winOpen: [], saiOpen: 0, saiToggle: 0, dbQueries: 0, renderNav: 0 };
   const doc = {
     activeElement: els.hubSearchBtn,
     getElementById: k => els[k] || null,
@@ -112,6 +121,21 @@ function makeHarness({
       return popupOk ? { opener: 'win' } : null;
     }
   };
+  if (staffAiMode === 'open') {
+    win.StaffAiDrawer = {
+      open() { calls.saiOpen++; els.saiDrawer.classList.add('open'); els.saiDrawer.setAttribute('aria-hidden', 'false'); },
+      toggle() { calls.saiToggle++; els.saiDrawer.classList.toggle('open'); }
+    };
+  } else if (staffAiMode === 'toggle_only') {
+    win.StaffAiDrawer = {
+      toggle() { calls.saiToggle++; els.saiDrawer.classList.toggle('open'); }
+    };
+  } else if (staffAiMode === 'uninit') {
+    win.StaffAiDrawer = {
+      open() { calls.saiOpen++; },
+      toggle() { calls.saiToggle++; }
+    };
+  }
   const storageMap = new Map();
   const localStorage = {
     getItem: k => (storageMap.has(k) ? storageMap.get(k) : null),
@@ -178,7 +202,7 @@ function makeHarness({
      this.api = {
        HUB_SEARCH, TABS, MENU, TOOL_CARDS, MDECK,
        visibleTabKeys, toolsVisibleCards, toolCanSee,
-       hubSearchSafeUrl, hubSearchBuildItems, hubSearchFilterItems,
+       hubSearchCanUseStaffAi, hubSearchSafeUrl, hubSearchBuildItems, hubSearchFilterItems,
        hubSearchRenderHtml, hubSearchExecute, hubSearchEnsureDecks,
        hubSearchRecentStorageKey, hubSearchLoadRecent, hubSearchSaveRecent, hubSearchRecordRecent,
        hubSearchGlobalKeydown, openHubSearch, closeHubSearch, hubSearchActivate,
@@ -487,17 +511,85 @@ test('최근 연 항목 3개 상단 고정·중복 제거·사용자 격리·비
   assert.equal(sFiltered.some(x => x.key === 'traffic' || x.code === 'progress_board'), false);
 });
 
-test('hub-texts.js 캐시 버전 갱신 및 hubsearch.* 21개 문구 정식 등록·기본값 일치', () => {
-  assert.match(hr, /<script src="hub-texts\.js\?v=2026122902"><\/script>/);
+test('🤖 정플비서 바로열기: 키워드 매칭·열림 보장(재실행 시 닫힘 방지)·포커스 이동·권한 가드(fail-closed)', () => {
+  const h = makeHarness({ role: 'staff', dept: '데스크' });
+  const items = h.api.hubSearchBuildItems();
+  const sai = items.find(x => x.kind === 'action' && x.id === 'staff_ai');
+  assert.ok(sai, 'approved staff는 🤖 정플비서 노출');
+  assert.equal(sai.icon, '🤖');
+  assert.equal(sai.title, '정플비서');
+
+  for (const kw of ['정플비서', '매뉴얼 AI', '매뉴얼', '질문', 'AI', '비서', '도우미', 'staff ai']) {
+    const matched = h.api.hubSearchFilterItems(items, kw);
+    assert.ok(matched.some(x => x.kind === 'action' && x.id === 'staff_ai'), `키워드 "${kw}" 매칭 누락`);
+  }
+
+  // 모달 열고 '정플비서' 입력 후 Enter → 서랍 열림 + 검색 모달 닫힘 + 입력칸 포커스 + 최근 항목 기록
+  assert.equal(h.api.openHubSearch(), true);
+  h.els.hubSearchInput.value = '정플비서';
+  for (const l of h.els.hubSearchInput._listeners.input || []) l.fn();
+  assert.equal(h.api.HUB_SEARCH.results[0].kind, 'action');
+  assert.equal(h.api.HUB_SEARCH.results[0].id, 'staff_ai');
+  h.api.hubSearchGlobalKeydown({
+    key: 'Enter', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, isComposing: false, keyCode: 0,
+    target: h.els.hubSearchInput, preventDefault() {}, stopPropagation() {}, stopImmediatePropagation() {}
+  });
+  assert.equal(h.calls.saiOpen, 1);
+  assert.equal(h.calls.saiToggle, 0, 'open() 존재 시 toggle() 미호출');
+  assert.equal(h.els.saiDrawer.classList.contains('open'), true);
+  assert.equal(h.api.HUB_SEARCH.open, false);
+  assert.equal(h.els.saiChatInput._focused, true, '채팅 탭 활성 시 입력칸으로 포커스 이동');
+  assert.deepEqual(plain(h.api.hubSearchLoadRecent(h.ctx.ME)), ['action:staff_ai']);
+
+  // 이미 열린 상태에서 재실행해도 닫히지 않고 열린 상태 유지
+  assert.equal(h.api.hubSearchExecute({ kind: 'action', id: 'staff_ai' }), true);
+  assert.equal(h.calls.saiOpen, 2);
+  assert.equal(h.els.saiDrawer.classList.contains('open'), true);
+
+  // 다른 탭(퀴즈/관리) 활성 시 닫기 버튼으로 포커스 이동
+  const quizTab = makeHarness({ role: 'staff', saiChatPaneActive: false });
+  assert.equal(quizTab.api.hubSearchExecute({ kind: 'action', id: 'staff_ai' }), true);
+  assert.equal(quizTab.els.saiChatInput._focused, undefined);
+  assert.equal(quizTab.els.saiCloseBtn._focused, true);
+
+  // toggle()만 있는 구판 스크립트: 이미 열려 있으면 toggle()을 부르지 않고 열린 상태 유지
+  const toggleOnlyOpen = makeHarness({ role: 'staff', staffAiMode: 'toggle_only', saiInitiallyOpen: true });
+  assert.equal(toggleOnlyOpen.api.hubSearchExecute({ kind: 'action', id: 'staff_ai' }), true);
+  assert.equal(toggleOnlyOpen.calls.saiToggle, 0);
+  assert.equal(toggleOnlyOpen.els.saiDrawer.classList.contains('open'), true);
+
+  const toggleOnlyClosed = makeHarness({ role: 'staff', staffAiMode: 'toggle_only', saiInitiallyOpen: false });
+  assert.equal(toggleOnlyClosed.api.hubSearchExecute({ kind: 'action', id: 'staff_ai' }), true);
+  assert.equal(toggleOnlyClosed.calls.saiToggle, 1);
+  assert.equal(toggleOnlyClosed.els.saiDrawer.classList.contains('open'), true);
+
+  // fail-closed: deputy / pending / unapproved / 미로드 / 미초기화
+  for (const badOpts of [
+    { role: 'deputy' },
+    { role: 'pending' },
+    { role: 'staff', approved: false },
+    { role: 'staff', staffAiMode: 'none' },
+    { role: 'staff', staffAiMode: 'uninit' }
+  ]) {
+    const b = makeHarness(badOpts);
+    assert.equal(b.api.hubSearchExecute({ kind: 'action', id: 'staff_ai' }), false, `차단 실패: ${JSON.stringify(badOpts)}`);
+    assert.equal(b.els.saiDrawer.classList.contains('open'), false);
+  }
+  const dep = makeHarness({ role: 'deputy' });
+  assert.equal(dep.api.hubSearchBuildItems().some(x => x.kind === 'action' && x.id === 'staff_ai'), false);
+});
+
+test('hub-texts.js 캐시 버전 갱신 및 hubsearch.* 26개 문구 정식 등록·기본값 일치', () => {
+  assert.match(hr, /<script src="hub-texts\.js\?v=2026122903"><\/script>/);
   const textsSrc = fs.readFileSync(path.join(ROOT, 'hub-texts.js'), 'utf8');
   const textsBlock = between(textsSrc, '/* hub-texts:test-start */', '/* hub-texts:test-end */');
   const c = {};
   vm.createContext(c);
   vm.runInContext(`${textsBlock};this.api={hubTextDefs,hubTextSetOverrides,hubText};`, c);
   const defs = c.api.hubTextDefs().filter(d => d.key.startsWith('hubsearch.'));
-  assert.equal(defs.length, 21, 'hubsearch.* 키 수 = 21');
+  assert.equal(defs.length, 26, 'hubsearch.* 키 수 = 26');
   const byKey = new Map(defs.map(d => [d.key, d]));
-  assert.equal(byKey.size, 21, '중복 키 없음');
+  assert.equal(byKey.size, 26, '중복 키 없음');
   for (const d of defs) {
     assert.equal(d.screen, '🔍 통합 검색');
     assert.ok(d.where && d.def.length > 0, `${d.key} 설명·기본값 필수`);
@@ -528,7 +620,8 @@ test('hub-texts.js 캐시 버전 갱신 및 hubsearch.* 21개 문구 정식 등�
 
   // override 값이 실제 검색 HTML 렌더링에 반영됨
   const h = makeHarness({ role: 'staff' });
-  h.ctx.hubText = (k, d, v) => (k === 'hubsearch.group_tab' ? '빠른 메뉴' : (v ? String(d).replace(/\{([a-z_]+)\}/g, (_, n) => String(v[n] ?? '')) : d));
+  h.ctx.hubText = (k, d, v) => (k === 'hubsearch.group_tab' ? '빠른 메뉴' : k === 'hubsearch.group_action' ? 'AI 빠른 실행' : (v ? String(d).replace(/\{([a-z_]+)\}/g, (_, n) => String(v[n] ?? '')) : d));
   const out = h.api.hubSearchRenderHtml(h.api.hubSearchFilterItems(h.api.hubSearchBuildItems(), ''), 0, '');
   assert.match(out, /빠른 메뉴 \(/);
+  assert.match(out, /AI 빠른 실행 \(1\)/);
 });
