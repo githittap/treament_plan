@@ -16791,7 +16791,8 @@ function jevWatchComputeHealthModel({report,trackerHealth,workerHeartbeat,banArc
 
   // 5. 카페24 자체 통계 매칭 정합성 (M4 이전 fail_open_summary 미존재 시 null/미연결 중립 처리)
   let s5;
-  const mkStatus=String((effTh&&effTh.mkstat_status)||(effReport&&effReport.mkstat_status)||'').trim().toLowerCase();
+  const mkStatusRaw=String((effReport&&effReport.mkstat_status)||(effTh&&effTh.mkstat_status)||'').trim();
+  const mkStatus=mkStatusRaw.toLowerCase();
   const hasFeedTrunc=Boolean(effReport&&effReport.sync_health&&Object.prototype.hasOwnProperty.call(effReport.sync_health,'feed_truncated'));
   const feedTrunc=Boolean(effReport&&effReport.sync_health&&effReport.sync_health.feed_truncated);
   const foObj=(effReport&&effReport.fail_open_summary&&typeof effReport.fail_open_summary==='object')
@@ -16799,12 +16800,20 @@ function jevWatchComputeHealthModel({report,trackerHealth,workerHeartbeat,banArc
     :((effTh&&effTh.fail_open_summary&&typeof effTh.fail_open_summary==='object')?effTh.fail_open_summary:null);
   const failOpenHits=(foObj&&(foObj.total_hits!=null||foObj.hits!=null))?Number(foObj.total_hits!=null?foObj.total_hits:foObj.hits):null;
   const foTxt=failOpenHits===null?'Fail-Open 미연결':`Fail-Open ${failOpenHits}건`;
-  if(!mkStatus&&failOpenHits===null&&!hasFeedTrunc){
-    s5={id:'cafe24_mkstat',title:'카페24 자체통계 정합성',level:'unconnected',critical:true,summary:'자체통계·Fail-Open 미연결',detail:'feed.php 점검 결과 대기 중',targetTab:'cal',targetFilter:{calMode:'all'},drillLabel:'방문통계 보기 →'};
-  }else if(mkStatus==='error'||mkStatus==='fail'||mkStatus==='failed'){
-    s5={id:'cafe24_mkstat',title:'카페24 자체통계 정합성',level:'bad',critical:true,summary:`자체통계 연동 오류 (${mkStatus})`,detail:foTxt,targetTab:'cal',targetFilter:{calMode:'all'},drillLabel:'방문통계 확인 →'};
-  }else if(feedTrunc||(failOpenHits!==null&&failOpenHits>0)){
-    s5={id:'cafe24_mkstat',title:'카페24 자체통계 정합성',level:'warn',critical:true,summary:`${feedTrunc?'피드 잘림 주의':''}${feedTrunc&&failOpenHits>0?' · ':''}${failOpenHits>0?foTxt:''}`.trim(),detail:'카페24 피드·차단 동기화 확인 필요',targetTab:'cal',targetFilter:{calMode:'all'},drillLabel:'방문통계 확인 →'};
+  const isNeutralStatus=!mkStatus||mkStatus==='unknown'||mkStatus==='no_token';
+  const isHealthyStatus=mkStatus==='ok'||mkStatus==='ok_200';
+  const isFailureStatus=Boolean(mkStatus&&!isNeutralStatus&&!isHealthyStatus);
+  if(isFailureStatus){
+    s5={id:'cafe24_mkstat',title:'카페24 자체통계 정합성',level:'bad',critical:true,summary:`자체통계 수집 실패 (${mkStatusRaw.slice(0,48)})`,detail:foTxt,targetTab:'cal',targetFilter:{calMode:'all'},drillLabel:'방문통계 확인 →'};
+  }else if((mkStatus==='unknown'&&failOpenHits===null&&!feedTrunc)||(isNeutralStatus&&failOpenHits===null&&!hasFeedTrunc)){
+    const neutSum=mkStatus==='no_token'?'자체통계 토큰 미설정 · Fail-Open 미연결':'자체통계·Fail-Open 미연결';
+    s5={id:'cafe24_mkstat',title:'카페24 자체통계 정합성',level:'unconnected',critical:true,summary:neutSum,detail:'feed.php 점검 결과 대기 중',targetTab:'cal',targetFilter:{calMode:'all'},drillLabel:'방문통계 보기 →'};
+  }else if(mkStatus==='no_token'||feedTrunc||(failOpenHits!==null&&failOpenHits>0)){
+    const wParts=[];
+    if(mkStatus==='no_token')wParts.push('토큰 미설정');
+    if(feedTrunc)wParts.push('피드 잘림 주의');
+    if(failOpenHits!==null&&failOpenHits>0)wParts.push(foTxt);
+    s5={id:'cafe24_mkstat',title:'카페24 자체통계 정합성',level:'warn',critical:true,summary:wParts.join(' · '),detail:'카페24 피드·차단 동기화 확인 필요',targetTab:'cal',targetFilter:{calMode:'all'},drillLabel:'방문통계 확인 →'};
   }else{
     s5={id:'cafe24_mkstat',title:'카페24 자체통계 정합성',level:'ok',critical:true,summary:`자체통계 정상 · ${foTxt}`,detail:'세션 매칭·피드 정상',targetTab:'cal',targetFilter:{calMode:'all'},drillLabel:'방문통계 보기 →'};
   }

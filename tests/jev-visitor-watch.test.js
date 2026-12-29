@@ -6522,4 +6522,43 @@ test('M3-A Gate2 회귀: jevWatchReport M3 필드 보존(SETTINGS→HealthModel 
   // 390px 모바일 폭 오버플로우 방지 CSS 검증
   assert.match(html, /minmax\(min\(260px,100%\),1fr\)/);
   assert.match(html, /\.tr-health-card\{[^}]*min-width:0;overflow-wrap:anywhere/);
+
+  // 2) Signal #5 (cafe24_mkstat): fetch_mkstat_feed 상태값 분류 및 effReport 우선 적용 검증
+  const baseMk = {
+    nowMs,
+    report: { generated_at: isoAgo(5), config_ok: true, items: [] },
+    trackerHealth: { checked_at: isoAgo(5), site_ok: true, cors_ok: true, mkstat_status: 'ok' },
+  };
+  for (const failSt of ['fetch_error:HTTP Error 500', 'invalid_payload', 'http_502']) {
+    const mFail = ctx.jevWatchComputeHealthModel({
+      ...baseMk,
+      report: { ...baseMk.report, mkstat_status: failSt },
+    });
+    const s5 = mFail.signals.find(s => s.id === 'cafe24_mkstat');
+    assert.equal(s5.level, 'bad', `${failSt} must be bad`);
+    assert.match(s5.summary, /자체통계 수집 실패/);
+    assert.equal(mFail.status, 'critical');
+    assert.equal(mFail.criticalOverride, true);
+  }
+  const mUnk = ctx.jevWatchComputeHealthModel({
+    nowMs,
+    report: { generated_at: isoAgo(5), config_ok: true, mkstat_status: 'unknown', sync_health: { feed_truncated: false }, items: [] },
+    trackerHealth: { checked_at: isoAgo(5), site_ok: true, cors_ok: true },
+  });
+  assert.equal(mUnk.signals.find(s => s.id === 'cafe24_mkstat').level, 'unconnected');
+  const mNoTok = ctx.jevWatchComputeHealthModel({
+    nowMs,
+    report: { generated_at: isoAgo(5), config_ok: true, mkstat_status: 'no_token', items: [] },
+    trackerHealth: { checked_at: isoAgo(5), site_ok: true, cors_ok: true },
+  });
+  const s5NoTok = mNoTok.signals.find(s => s.id === 'cafe24_mkstat');
+  assert.equal(s5NoTok.level, 'unconnected');
+  assert.match(s5NoTok.summary, /토큰 미설정/);
+  const mOverride = ctx.jevWatchComputeHealthModel({
+    ...baseMk,
+    report: { ...baseMk.report, mkstat_status: 'fetch_error:500' },
+    trackerHealth: { checked_at: isoAgo(5), site_ok: true, cors_ok: true, mkstat_status: 'ok' },
+  });
+  assert.equal(mOverride.signals.find(s => s.id === 'cafe24_mkstat').level, 'bad');
+  assert.equal(mOverride.status, 'critical');
 });
