@@ -5071,4 +5071,66 @@ test('Sol R1 B2/B4 회귀: 레거시 2026-12-16 IP 차단 가드(허브·SQL 4�
   assert.match(migSql, /create or replace function public\._vw_labels_advisory_lock_trg\(\)/);
   assert.match(migSql, /perform pg_advisory_xact_lock\(hashtext\('visitor_watch_ban_lock'\)\);/);
   assert.match(migSql, /create trigger trg_vw_visitor_ip_labels_advisory_lock\s+before insert or update or delete on public\.visitor_ip_labels\s+for each statement\s+execute function public\._vw_labels_advisory_lock_trg\(\);/);
+
+  // Sol R2 B6: visitor_ban_atomic auto_ban_exempt 거부 + visitor_strong_ban_atomic 수동 호출 기존 파생 라벨 보존 + 허브 안내 동기화
+  const banAtomicMatch = migSql.match(/create or replace function public\.visitor_ban_atomic\([\s\S]*?\$fn\$;/);
+  assert.ok(banAtomicMatch);
+  assert.match(banAtomicMatch[0], /l\.key = any\(v_alias_keys\) and l\.label = 'auto_ban_exempt'/);
+  assert.match(banAtomicMatch[0], /v_ip_exists and v_cur_ip_label = 'auto_ban_exempt'/);
+  assert.match(banAtomicMatch[0], /'reason', 'auto_ban_exempt'/);
+
+  const strongAtomicMatch = migSql.match(/create or replace function public\.visitor_strong_ban_atomic\([\s\S]*?\$fn\$;/);
+  assert.ok(strongAtomicMatch);
+  const manualGuardHits = strongAtomicMatch[0].match(/if found and \(v_eff_source = 'manual_owner_strong' or v_cur_label in \('clinic_ignore', 'auto_ban_exempt', 'banned'\)\) then/g) || [];
+  assert.equal(manualGuardHits.length, 3, 'vid/fp2/fp3 3곳 모두 수동 호출 시 기존 파생 라벨 건너뜀 보존 필요');
+
+  // 허브 banVisitorPermanently: auto_ban_exempt 사전 차단 및 RPC 응답 한글 안내 검증
+  const exAlerts = [];
+  const exRpcCalls = [];
+  const exCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: 'stale',
+    TRAFFIC_MY_IP: '1.2.3.4',
+    TRAFFIC_LABEL_MAP: new Map(),
+    TRAFFIC_LABEL_ROWS: [],
+    alert: msg => exAlerts.push(String(msg)),
+    confirm: () => true,
+    prompt: (_t, d) => d || '메모',
+    render: async () => {},
+    trafficClinicProtectedLive: async () => ({ ok: true, protected: false }),
+    trafficResolveStrongBanTargets: async () => ({ vid: { status: 'none' }, fp2: { status: 'none' }, fp3: { status: 'none' } }),
+    trafficResolveCompanionVid: async () => ({ status: 'none', vid: '' }),
+    sb: {
+      from: () => ({
+        select: () => ({
+          eq: async (_c, k) => ({
+            data: k === 'ip:203.0.113.77' ? [{ key: k, label: 'auto_ban_exempt' }] : [],
+            error: null,
+          }),
+        }),
+      }),
+      rpc: async (name, args) => {
+        exRpcCalls.push({ name, args });
+        return { data: { ok: false, reason: 'auto_ban_exempt' }, error: null };
+      },
+    },
+  });
+  vm.runInContext(outerSlice, exCtx);
+  await exCtx.banVisitorPermanently('203.0.113.77', '', '테스트', {});
+  await exCtx.strongBanVisitor('203.0.113.77', '', '테스트', {});
+  assert.equal(exRpcCalls.length, 0, '현재 라벨이 auto_ban_exempt면 RPC 호출 전에 허브에서 중단해야 함');
+  assert.match(exAlerts[0], /복구\(자동 차단 제외\) 상태의 IP/);
+  assert.match(exAlerts[1], /복구\(자동 차단 제외\) 상태의 IP/);
+
+  exAlerts.length = 0;
+  await exCtx.banVisitorPermanently('203.0.113.78', '', '테스트', {});
+  assert.equal(exRpcCalls.length, 1);
+  assert.equal(exRpcCalls[0].name, 'visitor_ban_atomic');
+  assert.match(exAlerts[0], /복구\(자동 차단 제외\) 상태의 IP/);
+
+  // 사용법 모달 문구: 모바일 404 폴백 없음(Fail-Closed) 반영 확인
+  assert.doesNotMatch(html, /미적용 시 vid 단일 RPC 자동 폴백|404 시 vid 단일 RPC 폴백/);
+  assert.match(html, /미배포 404 시 안전 중단\[Fail-Closed · 구 RPC 폴백 없음\]/);
 });

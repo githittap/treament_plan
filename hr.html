@@ -8196,6 +8196,7 @@ async function strongBanVisitor(ip,fp,curMemo,opts){
   const row=cur.data[0];
   if(row&&row.label==='clinic_ignore'){alert('병원 보호 대상으로 바뀌어 강력차단을 중단했습니다.');render();return;}
   if(requireExistingBanned&&row&&row.label!=='banned'){alert(TRAFFIC_STALE_MSG);render();return;}
+  if(row&&row.label==='auto_ban_exempt'){alert('복구(자동 차단 제외) 상태의 IP입니다. 필요하면 복구 딱지를 먼저 해제한 뒤 다시 강력차단하세요.');render();return;}
   const expectedIpLabel=requireExistingBanned?'banned':(row?String(row.label||''):'');
   const snap=typeof banBuildArchiveSnapshot==='function'?banBuildArchiveSnapshot(cleanIp,chosenMemo,null):null;
   let rpcRes=null;
@@ -8419,6 +8420,7 @@ async function banVisitorPermanently(ip,fp,curMemo,opts){
   if(!cur||cur.error||!Array.isArray(cur.data)){alert('차단 저장 실패: '+((cur&&cur.error&&cur.error.message)||'현재 딱지 확인 실패'));return;}
   const row=cur.data[0];
   if(row&&row.label==='clinic_ignore'){alert('병원 보호 대상으로 바뀌어 차단을 중단했습니다.');render();return;}
+  if(row&&row.label==='auto_ban_exempt'){alert('복구(자동 차단 제외) 상태의 IP입니다. 필요하면 복구 딱지를 먼저 해제한 뒤 다시 차단하세요.');render();return;}
   const expectedIpLabel=row?String(row.label||''):'';
   const vidMemo=companionVid?`원장 수동차단 동반 브라우저 차단 (원본 ${cleanIp})`:'';
   const snap=typeof banBuildArchiveSnapshot==='function'?banBuildArchiveSnapshot(cleanIp,memo,companionVid?{vid:companionVid,memo:vidMemo}:null):null;
@@ -8446,6 +8448,7 @@ async function banVisitorPermanently(ip,fp,curMemo,opts){
     const out=rpcRes.data;
     if(!out.ok){
       if(out.reason==='clinic_ignore')alert('병원 보호 대상으로 바뀌어 차단을 중단했습니다.');
+      else if(out.reason==='auto_ban_exempt')alert('복구(자동 차단 제외) 상태의 IP입니다. 필요하면 복구 딱지를 먼저 해제한 뒤 다시 차단하세요.');
       else if(out.reason==='legacy_20261216_excluded')alert('2026-12-16 레거시 보호 대상 IP로 차단에서 제외되었습니다.');
       else if(out.reason==='stale')alert(TRAFFIC_STALE_MSG);
       else alert('차단 저장 실패: '+String(out.reason||'unknown'));
@@ -14200,7 +14203,7 @@ const TRAFFIC_USAGE_GUIDE_DATA={
     {title:'단축키 3진 아웃 & 채증 위험신호',desc:'Ctrl 횟수는 현재 방문 단위로 초기화되고 보조키(Shift/Alt/Control 등)는 제외합니다. 화면확대(Ctrl +/-)·입력창 편집은 기본 경고만 기록하며(설정 플래그 분리), 우클릭 2회+·복사·인쇄도 위험신호로 누적합니다.'},
     {title:'초정밀 지문 · 브라우저 표식 복구 확인',desc:'초정밀 지문(fp4_strict)은 차단 시각 이후 접속·공유 여부를 확인해 기본 검토 대상으로 분리합니다. 동일 방문 내 저장소 재발급과 캐시(ETag) 복구가 함께 확인되면 「브라우저 표식 복구 확인」으로 표시합니다.'},
     {title:'Jev 정예 3유형 + LLM 2차 조언',desc:'신고·퇴사자 채증형 / 경쟁·대행사 정탐형 / 주기적 반복 감시형 3유형과 Noul 4문항+Score 1문항을 1회 병렬 호출하고, 애매한 위험 건은 시간순 쉬운 한글 스토리로 요약해 원장 텔레그램에 보냅니다.'},
-    {title:'면제부(+1) · 원장 전용 열람',desc:'면제부 O 8종(임플란트·교정 랜딩, AI추천, 당근마켓, 네이버 카페, 티스토리, 외국어기기, SNS)은 보호되며, 검색 3종·유료광고 일반·네이버 지도·네이버 블로그·직접 접속은 면제부 X입니다. 단, 안동 접속은 8종 면제부 예외 없음 — 유입 경로와 무관하게 와이파이/유선 IP + 전체 지문(vid·fp2·fp3) 초강력차단(기존 모바일 vid 차단 기기가 새 고정 와이파이로 접속해도 해당 IP 추가 차단 · 통신사 모바일망은 다중 지문 원자 RPC로 vid+비공유 fp2·fp3 차단 및 미적용 시 vid 단일 RPC 자동 폴백 · 기존 감시/메모 비보호 라벨도 차단 승격). 이 사용법 모달은 원장 전용입니다.'},
+    {title:'면제부(+1) · 원장 전용 열람',desc:'면제부 O 8종(임플란트·교정 랜딩, AI추천, 당근마켓, 네이버 카페, 티스토리, 외국어기기, SNS)은 보호되며, 검색 3종·유료광고 일반·네이버 지도·네이버 블로그·직접 접속은 면제부 X입니다. 단, 안동 접속은 8종 면제부 예외 없음 — 유입 경로와 무관하게 와이파이/유선 IP + 전체 지문(vid·fp2·fp3) 초강력차단(기존 모바일 vid 차단 기기가 새 고정 와이파이로 접속해도 해당 IP 추가 차단 · 통신사 모바일망은 다중 지문 원자 RPC로 vid+비공유 fp2·fp3 차단하며 미배포 404 시 안전 중단[Fail-Closed · 구 RPC 폴백 없음] · 자동 호출 시 기존 감시/메모 비보호 라벨도 차단 승격). 이 사용법 모달은 원장 전용입니다.'},
     {title:'검색어 보이는 경로 vs 숨겨지는 경로',desc:'PC 네이버 지도(searchText)와 일부 네이버 광고(n_query·utm_term)만 실제 검색어가 주소에 남습니다. 네이버·구글·다음 일반 검색은 포털 정책상 검색어를 넘겨주지 않아 도메인만 보입니다. 일반 검색어(🟢)는 정상 환자 보호 단서, 병원명 직접 검색어(🔎)는 참고 단서로 구분 표시합니다.'}
   ],
   inflow_channels:[
@@ -14256,7 +14259,7 @@ const TRAFFIC_USAGE_GUIDE_DATA={
     {term:'강력차단',cls:'b no',desc:'IP + 고유 브라우저(vid) + 비공유 정밀지문(fp2/fp3) 동시 3중 차단.'}
   ],
   changelog:[
-    {date:'2026-12-29',note:'안동 무면제 초강력차단 후속 정비 반영: 8종 면제부·외국어기기·동네환자 보류 예외 없이 즉시 초강력차단 + 모바일 다중지문 원자 RPC(visitor_mobile_strong_ban_atomic: vid+비공유 fp2·fp3, 404 시 vid 단일 RPC 폴백) 준비 · 비보호 감시/메모 라벨 차단 승격(N1) · vid 기차단 기기의 새 고정 와이파이/유선 IP 추가 차단(N6) · 자동 출처 보존 및 운영 RPC 백업 완료',owner:'T4'},
+    {date:'2026-12-29',note:'안동 무면제 초강력차단 후속 정비 반영: 8종 면제부·외국어기기·동네환자 보류 예외 없이 즉시 초강력차단 + 모바일 다중지문 원자 RPC(visitor_mobile_strong_ban_atomic: vid+비공유 fp2·fp3, 미배포 404 시 안전 중단[Fail-Closed · 구 RPC 폴백 없음]) · 자동 호출 시 비보호 감시/메모 라벨 차단 승격(N1) · vid 기차단 기기의 새 고정 와이파이/유선 IP 추가 차단(N6) · 자동 출처 보존 및 운영 RPC 백업 완료',owner:'T4'},
     {date:'2026-12-29',note:'T4 검색어 표시·연동 반영: PC 네이버 지도(searchText)·네이버 광고(n_query·utm_term) 검색어 안전 추출(255자 절단 복구·완성 n_query 우선) · 일반 검색어(🟢)/병원명 직접 검색어(🔎) 칩 표시 · 용어/사용법 설명 동기화',owner:'T4'},
     {date:'2026-12-29',note:'T4 3차 v3 통합 완료: 7일 하루2회×3일 민감구역 필수 해제 · 러시아어 전환 우회 차단 · 한국어 VPN 1회/안동 무조건 차단 · Ctrl 1~2회 경고/3회 BAN · fp4_strict/쿠키복구 · Jev 정예 3유형+6문항 Fan-Out · 날짜별 위험경고 배지/필터 · ban_archive 89건 출처 수리 · LLM 2차 시간순 조언 연동',owner:'T4'},
     {date:'2026-12-29',note:'T4 2차 완료: naver_cafe/naver_blog 분리 · 면제부 8종 O / 8종 X 정정 · 지문/함정 버그 7건 수리 · 원장 전용 방문자관제 사용법 모달 연동',owner:'T4'},

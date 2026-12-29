@@ -11,7 +11,7 @@
 --   2) public.visitor_strong_ban_atomic(...) 보강 (기존 9인자 시그니처·수동 동작 100% 보존):
 --      - [Sol R1 B2] 2026-12-16 레거시 보호 IP(2001:2d8:71b1:98df:2084:c48a:7515:c1ea) 거부(legacy_20261216_excluded)
 --      - [4차:N1] p_ip_archive->>'source'가 'andong_unconditional'/'auto_ban'일 때 source/batch 보존 (및 service_role 자동BAN 호출 보존; 수동 원장 호출은 기존 'manual_owner_strong'/'hub_strong' 유지)
---      - [4차:B1] 파생 vid:/fp2:/fp3: 기존 라벨이 ('clinic_ignore','auto_ban_exempt','banned') 밖(watch/memo/competitor/agency 등)이면 모든 안전검증 통과 후 UPDATE로 'banned' 승격 + 비표준 별칭 정리
+--      - [4차:B1 · Sol R2 B6] 자동 호출(v_eff_source <> 'manual_owner_strong')에서만 파생 vid:/fp2:/fp3: 기존 라벨이 ('clinic_ignore','auto_ban_exempt','banned') 밖(watch/memo/competitor/agency 등)이면 모든 안전검증 통과 후 UPDATE로 'banned' 승격 + 비표준 별칭 정리 (수동 원장 호출은 기존처럼 existing_label:<라벨>로 건너뜀)
 --      - [3차:B3] 자동 호출(v_eff_source <> 'manual_owner_strong') 시 IP 차단 전에 v_vid/v_fp2/v_fp3의 clinic_ignore·auto_ban_exempt(및 vid 병원망 공유) 선재검증
 --      - [3차:B1] 비표준 IPv6 별칭(v_alias_keys)에 watch/memo/competitor/agency가 있을 때 p_expected_ip_label 안전 대조 및 표준 키 승격 후 비표준 비보호 별칭 행 정리
 --   3) public.visitor_auto_ban_atomic(...) 보강 (기존 8인자 시그니처·동작 100% 보존):
@@ -20,6 +20,7 @@
 --      - [4차:N1 연계] source_not_manual_owner 판정에 'andong_unconditional' 및 파생 자동 출처 포함
 --   4) public.visitor_ban_atomic(...) 보강 (기존 9인자 시그니처·동작 100% 보존):
 --      - [Sol R1 B2] v_ip 의 2026-12-16 레거시 보호 IP 거부(legacy_20261216_excluded)
+--      - [Sol R2 B6] v_alias_keys 및 v_ip_key 의 clinic_ignore·auto_ban_exempt 모두 거부(auto_ban_exempt 덮어쓰기 차단)
 --   5) [Sol R1 B4] public.visitor_ip_labels 문장 단위 BEFORE 트리거(trg_vw_visitor_ip_labels_advisory_lock):
 --      - 허브의 직접 쓰기(excludeCurrentClinicIp/setVisitorLabel 등)도 차단 RPC와 동일한 pg_advisory_xact_lock(hashtext('visitor_watch_ban_lock'))으로 직렬화
 --      - 잠금 순서: RPC·직접 DML 모두 행 잠금 획득 전에 advisory_xact_lock을 먼저 획득 → 데드락 0 · MVCC 레이스 0
@@ -659,7 +660,7 @@ begin
       and label not in ('clinic_ignore', 'auto_ban_exempt', 'banned');
   end if;
 
-  -- 1) 파생 브라우저 표식(vid:) — [4차:B1] 보호·이미차단 외 기존 라벨은 안전검증 통과 시 UPDATE로 banned 승격
+  -- 1) 파생 브라우저 표식(vid:) — [4차:B1 · Sol R2 B6] 자동 호출에서만 비보호 기존 라벨을 안전검증 통과 시 UPDATE로 banned 승격 (수동 호출은 기존처럼 건너뜀)
   if v_vid <> '' then
     perform 1 from public.visitor_ip_labels l
     where lower(btrim(l.key)) = 'vid:' || v_vid
@@ -668,7 +669,7 @@ begin
     where lower(btrim(l.key)) = 'vid:' || v_vid
     order by case l.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 when 'banned' then 2 else 3 end
     limit 1;
-    if found and v_cur_label in ('clinic_ignore', 'auto_ban_exempt', 'banned') then
+    if found and (v_eff_source = 'manual_owner_strong' or v_cur_label in ('clinic_ignore', 'auto_ban_exempt', 'banned')) then
       v_vid_skip := 'existing_label:' || v_cur_label;
     elsif not exists (
       select 1 from public.landing_events e
@@ -711,7 +712,7 @@ begin
     end if;
   end if;
 
-  -- 2) 파생 비공유 정밀 지문 v2(fp2:) — [4차:B1] 보호·이미차단 외 기존 라벨은 안전검증 통과 시 UPDATE로 banned 승격
+  -- 2) 파생 비공유 정밀 지문 v2(fp2:) — [4차:B1 · Sol R2 B6] 자동 호출에서만 비보호 기존 라벨을 안전검증 통과 시 UPDATE로 banned 승격 (수동 호출은 기존처럼 건너뜀)
   if v_fp2 <> '' then
     perform 1 from public.visitor_ip_labels l
     where lower(btrim(l.key)) = 'fp2:' || v_fp2
@@ -720,7 +721,7 @@ begin
     where lower(btrim(l.key)) = 'fp2:' || v_fp2
     order by case l.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 when 'banned' then 2 else 3 end
     limit 1;
-    if found and v_cur_label in ('clinic_ignore', 'auto_ban_exempt', 'banned') then
+    if found and (v_eff_source = 'manual_owner_strong' or v_cur_label in ('clinic_ignore', 'auto_ban_exempt', 'banned')) then
       v_fp2_skip := 'existing_label:' || v_cur_label;
     elsif not exists (
       select 1 from public.landing_events e
@@ -771,7 +772,7 @@ begin
     end if;
   end if;
 
-  -- 3) 파생 비공유 정밀 지문 v3(fp3:) — [4차:B1] 보호·이미차단 외 기존 라벨은 안전검증 통과 시 UPDATE로 banned 승격
+  -- 3) 파생 비공유 정밀 지문 v3(fp3:) — [4차:B1 · Sol R2 B6] 자동 호출에서만 비보호 기존 라벨을 안전검증 통과 시 UPDATE로 banned 승격 (수동 호출은 기존처럼 건너뜀)
   if v_fp3 <> '' then
     perform 1 from public.visitor_ip_labels l
     where lower(btrim(l.key)) = 'fp3:' || v_fp3
@@ -780,7 +781,7 @@ begin
     where lower(btrim(l.key)) = 'fp3:' || v_fp3
     order by case l.label when 'clinic_ignore' then 0 when 'auto_ban_exempt' then 1 when 'banned' then 2 else 3 end
     limit 1;
-    if found and v_cur_label in ('clinic_ignore', 'auto_ban_exempt', 'banned') then
+    if found and (v_eff_source = 'manual_owner_strong' or v_cur_label in ('clinic_ignore', 'auto_ban_exempt', 'banned')) then
       v_fp3_skip := 'existing_label:' || v_cur_label;
     elsif not exists (
       select 1 from public.landing_events e
@@ -1218,6 +1219,7 @@ declare
   v_vid_key text;
   v_cur_ip_label text;
   v_ip_exists boolean := false;
+  v_alias_keys text[] := array[]::text[];
   v_cur_vid_label text;
   v_vid_banned boolean := false;
   v_vid_skip text := '';
@@ -1251,11 +1253,37 @@ begin
     return jsonb_build_object('ok', false, 'reason', 'clinic_ignore');
   end if;
 
+  select coalesce(array_agg(l.key), array[]::text[]) into v_alias_keys
+  from public.visitor_ip_labels l
+  where lower(btrim(l.key)) like 'ip:%'
+    and public._vw_norm_ip(substring(btrim(l.key) from 4)) = v_ip;
+
+  if array_length(v_alias_keys, 1) is not null then
+    perform 1 from public.visitor_ip_labels l where l.key = any(v_alias_keys) for update;
+  end if;
+
+  if exists (
+    select 1 from public.visitor_ip_labels l
+    where l.key = any(v_alias_keys) and l.label = 'clinic_ignore'
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'clinic_ignore');
+  end if;
+
+  if exists (
+    select 1 from public.visitor_ip_labels l
+    where l.key = any(v_alias_keys) and l.label = 'auto_ban_exempt'
+  ) then
+    return jsonb_build_object('ok', false, 'reason', 'auto_ban_exempt');
+  end if;
+
   v_ip_key := 'ip:' || v_ip;
   select l.label into v_cur_ip_label from public.visitor_ip_labels l where l.key = v_ip_key for update;
   v_ip_exists := found;
   if v_ip_exists and v_cur_ip_label = 'clinic_ignore' then
     return jsonb_build_object('ok', false, 'reason', 'clinic_ignore');
+  end if;
+  if v_ip_exists and v_cur_ip_label = 'auto_ban_exempt' then
+    return jsonb_build_object('ok', false, 'reason', 'auto_ban_exempt');
   end if;
   if p_expected_ip_label is not null then
     if p_expected_ip_label = '' and v_ip_exists then
