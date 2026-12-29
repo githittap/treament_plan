@@ -7684,7 +7684,7 @@ function copyTrafficClarityId(cid,btn){
   else prompt('Clarity ID를 복사하세요:',id);
 }
 /* traffic-clarity:test-start */
-const TRAFFIC_CLARITY_PROJECTS={homepage:'ztdrdbe1m8',tistory:'ztdrdbe1m8',landing:'ztdr9m0tp8',implant:'ztdr9m0tp8',ortho:'ztdr9m0tp8'};
+const TRAFFIC_CLARITY_PROJECTS={homepage:'ztdrdbe1m8',homepage_ru:'ztdrdbe1m8',tistory:'ztdrdbe1m8',landing:'ztdr9m0tp8',implant:'ztdr9m0tp8',ortho:'ztdr9m0tp8'};
 const TRAFFIC_SYNTH_ROLLOUT_RE=/^(?:synth_rollout|v6test|test_rollout)_/i;
 function trafficIsExcludedLandingEvent(ev){
   if(!ev||typeof ev!=='object')return true;
@@ -7844,18 +7844,21 @@ function trafficClarityLinksHtml(siteKeys){
   const arr=Array.isArray(siteKeys)?siteKeys:Array.from(siteKeys||[]);
   const hasRu=arr.some(s=>s==='homepage_ru'||s==='러시아 홈');
   const hasHome=hasRu||arr.some(s=>s==='homepage'||s==='공식 홈'||s==='tistory'||s==='티스토리');
-  const hasLanding=arr.some(s=>s==='implant'||s==='ortho'||s==='임플란트 광고'||s==='교정 광고');
+  const hasLanding=arr.some(s=>s==='landing'||s==='implant'||s==='ortho'||s==='상담 랜딩'||s==='임플란트 광고'||s==='교정 광고');
+  const projOf=k=>(typeof jevWatchClarityProjForSite==='function'?jevWatchClarityProjForSite(k,''):'')||(TRAFFIC_CLARITY_PROJECTS&&TRAFFIC_CLARITY_PROJECTS[k])||'';
+  const homeProj=(hasRu&&!arr.some(s=>s==='homepage'||s==='공식 홈'||s==='tistory'||s==='티스토리')?projOf('homepage_ru'):projOf('homepage'))||'ztdrdbe1m8';
+  const landProj=projOf('landing')||'ztdr9m0tp8';
   const links=[];
   if(hasHome||!hasLanding){
-    links.push(`<a class="mini stamp" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://clarity.microsoft.com/projects/view/${TRAFFIC_CLARITY_PROJECTS.homepage}/impressions" target="_blank" rel="noopener noreferrer" title="홈페이지 Clarity 녹화 목록 열기">🎬 홈 녹화</a>`);
-    links.push(`<a class="mini" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://clarity.microsoft.com/projects/view/${TRAFFIC_CLARITY_PROJECTS.homepage}/dashboard" target="_blank" rel="noopener noreferrer" title="홈페이지 Clarity 대시보드 열기">🎥 홈페이지</a>`);
+    links.push(`<a class="mini stamp" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://clarity.microsoft.com/projects/view/${homeProj}/impressions" target="_blank" rel="noopener noreferrer" title="홈페이지 Clarity 녹화 목록 열기">🎬 홈 녹화</a>`);
+    links.push(`<a class="mini" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://clarity.microsoft.com/projects/view/${homeProj}/dashboard" target="_blank" rel="noopener noreferrer" title="홈페이지 Clarity 대시보드 열기">🎥 홈페이지</a>`);
   }
   if(hasRu){
     links.push(`<a class="mini stamp" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://metrica.yandex.com/dashboard?id=115215416" target="_blank" rel="noopener noreferrer" title="러시아 홈페이지 Yandex Metrica 녹화·히트맵 열기">🇷🇺 Yandex</a>`);
   }
   if(hasLanding||!hasHome){
-    links.push(`<a class="mini stamp" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://clarity.microsoft.com/projects/view/${TRAFFIC_CLARITY_PROJECTS.landing}/impressions" target="_blank" rel="noopener noreferrer" title="랜딩 Clarity 녹화 목록 열기">🎬 랜딩 녹화</a>`);
-    links.push(`<a class="mini" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://clarity.microsoft.com/projects/view/${TRAFFIC_CLARITY_PROJECTS.landing}/dashboard" target="_blank" rel="noopener noreferrer" title="랜딩 Clarity 대시보드 열기">🎥 랜딩</a>`);
+    links.push(`<a class="mini stamp" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://clarity.microsoft.com/projects/view/${landProj}/impressions" target="_blank" rel="noopener noreferrer" title="랜딩 Clarity 녹화 목록 열기">🎬 랜딩 녹화</a>`);
+    links.push(`<a class="mini" style="padding:1px 6px;font-size:11px;text-decoration:none" href="https://clarity.microsoft.com/projects/view/${landProj}/dashboard" target="_blank" rel="noopener noreferrer" title="랜딩 Clarity 대시보드 열기">🎥 랜딩</a>`);
   }
   return links.join(' ');
 }
@@ -9526,8 +9529,8 @@ async function renderTraffic(m){
     ${myIpBar}
     <div class="hint" style="margin-bottom:12px">프리미엄 상담랜딩(lp.jung-plant.com)과 공식 홈페이지(jungplantdental.co.kr)의 실시간 접속·기기 흔적·행동 기록입니다. 감시 딱지(🕵️ 경쟁/📣 대행사)를 붙여 두면 해당 IP나 기기가 다시 들어올 때 텔레그램으로 즉시 알림이 갑니다.</div>
     <div class="rowflex" style="flex-wrap:wrap;gap:8px;margin-bottom:14px">
-      <a class="mini stamp" href="https://clarity.microsoft.com/projects/view/ztdr9m0tp8/dashboard" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 랜딩 녹화·히트맵 (Clarity)</a>
-      <a class="mini stamp" href="https://clarity.microsoft.com/projects/view/ztdrdbe1m8/dashboard" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 홈페이지 녹화·히트맵 (Clarity)</a>
+      <a class="mini stamp" href="https://clarity.microsoft.com/projects/view/${esc((typeof jevWatchClarityProjForSite==='function'?jevWatchClarityProjForSite('landing',''):'')||TRAFFIC_CLARITY_PROJECTS.landing)}/dashboard" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 랜딩 녹화·히트맵 (Clarity)</a>
+      <a class="mini stamp" href="https://clarity.microsoft.com/projects/view/${esc((typeof jevWatchClarityProjForSite==='function'?jevWatchClarityProjForSite('homepage',''):'')||TRAFFIC_CLARITY_PROJECTS.homepage)}/dashboard" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 홈페이지 녹화·히트맵 (Clarity)</a>
       <a class="mini stamp" href="https://metrica.yandex.com/dashboard?id=115215416" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🇷🇺 러시아 녹화·히트맵 (Yandex)</a>
       <a class="mini" href="https://analytics.google.com/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">📊 구글 애널리틱스</a>
       <a class="mini" href="https://analytics.naver.com/" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🟢 네이버 애널리틱스</a>
@@ -11803,7 +11806,6 @@ function jevWatchEnsureReentryPriors(item,opts){
 }
 function jevWatchClarityProjKey(rowOrItem){
   if(!rowOrItem||typeof rowOrItem!=='object')return '';
-  const projMap=(typeof TRAFFIC_CLARITY_PROJECTS==='object'&&TRAFFIC_CLARITY_PROJECTS)?TRAFFIC_CLARITY_PROJECTS:{homepage:'ztdrdbe1m8',landing:'ztdr9m0tp8'};
   const rd=(rowOrItem.detail&&typeof rowOrItem.detail==='object')?rowOrItem.detail:{};
   const urls=[rowOrItem.clarity_player_url,rowOrItem.prior_clarity_player_url,rowOrItem.clarity_recordings_url,rd.clarity_player_url];
   for(const u of urls){
@@ -11817,15 +11819,21 @@ function jevWatchClarityProjKey(rowOrItem){
   const dsite=String(rd.origin_key||rd.site||rowOrItem.origin_key||rowOrItem.site||'').trim().toLowerCase();
   const ad=String(rowOrItem.ad||'').trim().toLowerCase();
   let site='';
-  if(dsite==='tistory'||dsite==='bio'||dsite==='relay'||dsite==='homepage'||dsite==='landing'||dsite==='implant'||dsite==='ortho')site=dsite;
+  if(dsite==='tistory'||dsite==='bio'||dsite==='relay'||dsite==='homepage'||dsite==='homepage_ru'||dsite==='landing'||dsite==='implant'||dsite==='ortho')site=dsite;
   else if(dsite)site=dsite;
-  else if(ad==='tistory'||ad==='bio'||ad==='relay'||ad==='homepage')site=ad;
+  else if(ad==='tistory'||ad==='bio'||ad==='relay'||ad==='homepage'||ad==='homepage_ru')site=ad;
   else if(ad==='ortho'||ad==='implant'||ad==='landing')site=ad;
   else if(ad)site='implant';
   else if(Array.isArray(rowOrItem.sites)&&rowOrItem.sites.length===1)site=String(rowOrItem.sites[0]||'').trim().toLowerCase();
+  else if(Array.isArray(rowOrItem.sites)&&rowOrItem.sites.length>1){
+    for(let i=0;i<rowOrItem.sites.length;i++){
+      const p=jevWatchClarityProjForSite(rowOrItem.sites[i],'');
+      if(p)return p;
+    }
+  }
   if(!site)return '';
-  if(site==='homepage'||site==='tistory')return String(projMap.homepage||'ztdrdbe1m8').toLowerCase();
-  if(site==='landing'||site==='implant'||site==='ortho')return String(projMap.landing||'ztdr9m0tp8').toLowerCase();
+  const mapped=jevWatchClarityProjForSite(site,ad);
+  if(mapped)return mapped;
   return 'site:'+site;
 }
 function jevWatchCidScopeKey(proj,cid){
@@ -12477,13 +12485,12 @@ function jevWatchSitePathLabel(path,siteInfo){
 function jevWatchClarityProjForSite(site,ad){
   const projMap=(typeof TRAFFIC_CLARITY_PROJECTS==='object'&&TRAFFIC_CLARITY_PROJECTS)
     ?TRAFFIC_CLARITY_PROJECTS
-    :{homepage:'ztdrdbe1m8',tistory:'ztdrdbe1m8',landing:'ztdr9m0tp8',implant:'ztdr9m0tp8',ortho:'ztdr9m0tp8'};
+    :{homepage:'ztdrdbe1m8',homepage_ru:'ztdrdbe1m8',tistory:'ztdrdbe1m8',landing:'ztdr9m0tp8',implant:'ztdr9m0tp8',ortho:'ztdr9m0tp8'};
   const s=String(site||'').trim().toLowerCase();
   const a=String(ad||'').trim().toLowerCase();
   const pick=k=>{
-    if(k==='homepage'||k==='homepage_ru'||k==='tistory')return String(projMap.homepage||'ztdrdbe1m8').toLowerCase();
-    if(k==='landing'||k==='implant'||k==='ortho')return String(projMap.landing||'ztdr9m0tp8').toLowerCase();
-    return '';
+    if(!k||!Object.prototype.hasOwnProperty.call(projMap,k))return '';
+    return String(projMap[k]||'').trim().toLowerCase();
   };
   return pick(s)||pick(a)||'';
 }
@@ -12549,7 +12556,10 @@ function jevWatchClarityButtonsHtml(cl,opts){
   }
   if(c.recordingsUrl){
     const cls=c.playerUrl?'mini':'mini stamp';
-    btns.push(`<a class="${cls}" href="${esc(c.recordingsUrl)}" target="_blank" rel="noopener noreferrer"${onStop} style="text-decoration:none">${compact?'📺 Clarity 목록':'📺 Clarity 녹화목록'}</a>`);
+    const onRec=c.cid
+      ?` onclick="event.stopPropagation();jevWatchCopyCid('${jevJsArg(c.cid)}',{silent:true})"`
+      :onStop;
+    btns.push(`<a class="${cls}" href="${esc(c.recordingsUrl)}" target="_blank" rel="noopener noreferrer"${onRec} style="text-decoration:none">${compact?'📺 Clarity 목록':'📺 Clarity 녹화목록'}</a>`);
   }
   if(c.cid){
     btns.push(`<button type="button" class="mini" title="Clarity 사용자 ID 복사 (녹화목록 필터에 붙여넣기)" onclick="event.stopPropagation();jevWatchCopyCid('${jevJsArg(c.cid)}')">📋 ${compact?`ID: ${esc(c.cid)}`:`Clarity ID: ${esc(c.cid)}`}</button>`);
@@ -12558,7 +12568,7 @@ function jevWatchClarityButtonsHtml(cl,opts){
 }
 function jevWatchTimelineEvKo(evType){
   const k=String(evType||'').trim().toLowerCase();
-  return ({
+  const map={
     page_view:'페이지 열람',
     page_enter:'진입',
     page_exit:'이탈',
@@ -12584,8 +12594,18 @@ function jevWatchTimelineEvKo(evType){
     channel_visit:'중계 링크 접속',
     banned_blocked:'차단됨',
     home_403:'공식홈 403 차단',
-    crawler_403:'크롤러 403 차단'
-  })[k]||String(evType||'활동');
+    crawler_403:'크롤러 403 차단',
+    ctrl_shortcut:'Ctrl 단축키',
+    contextmenu:'우클릭',
+    copy:'복사 시도',
+    print:'인쇄 시도',
+    device_fp_v6:'기기지문 v6 확인',
+    relay_log:'중계링크 기록',
+    form_input:'상담 폼 입력',
+    lead_submit:'상담 신청 제출',
+    consult_submit:'상담 접수 완료'
+  };
+  return Object.prototype.hasOwnProperty.call(map,k)?map[k]:String(evType||'활동');
 }
 function jevWatchBlockReasonKo(reason){
   const r=String(reason||'').trim().toLowerCase();
@@ -12637,14 +12657,27 @@ function jevWatchGroupLandingTimeline(rows){
     return String((a.r&&a.r.created_at)||'').localeCompare(String((b.r&&b.r.created_at)||''));
   });
   const GAP_MS=30*60*1000;
+  const normSiteFamily=(siteVal,adVal)=>{
+    const raw=String(siteVal||adVal||'').trim().toLowerCase();
+    if(!raw||raw==='unknown')return '';
+    if(raw==='homepage'||raw==='homepage_ru')return 'homepage';
+    if(raw==='landing'||raw==='implant'||raw==='ortho')return 'landing';
+    return raw;
+  };
   const groups=[];
   let cur=null;
   clean.forEach(({r,d,ms})=>{
     const day=ms>0?new Date(ms+9*3600*1000).toISOString().slice(0,10):'unknown';
-    if(!cur||(ms>0&&cur.lastMs>0&&(ms-cur.lastMs)>GAP_MS)||(!ms&&cur.day!==day)){
+    const siteVal=String(d.origin_key||d.site||'').trim();
+    const adVal=String(r.ad||d.ad||'').trim();
+    const rowSiteFam=normSiteFamily(siteVal,adVal);
+    const rowVid=(d.vid&&typeof d.vid==='string')?d.vid.trim().toLowerCase():'';
+    const vidSplit=Boolean(cur&&rowVid&&cur.vids.size>0&&!cur.vids.has(rowVid));
+    const siteSplit=Boolean(cur&&rowSiteFam&&cur.siteFamily&&cur.siteFamily!==rowSiteFam);
+    if(!cur||(ms>0&&cur.lastMs>0&&(ms-cur.lastMs)>GAP_MS)||(!ms&&cur.day!==day)||vidSplit||siteSplit){
       cur={
         day,started_at:r.created_at||'',ended_at:r.created_at||'',firstMs:ms,lastMs:ms,
-        ip:String(r.ip||'').trim(),ips:[],siteRaw:'',adRaw:'',entryPath:'',entryTitle:'',
+        ip:String(r.ip||'').trim(),ips:[],siteRaw:'',adRaw:'',siteFamily:rowSiteFam,entryPath:'',entryTitle:'',
         inflow_channel:'',inapp:'',ref_host:'',fallbackChannel:'',
         paths:[],sections:[],sectionDwell:Object.create(null),sidMaxStay:Object.create(null),
         events:[],vids:new Set(),fp2s:new Set(),fp3s:new Set(),fp4s:new Set(),visitIds:new Set(),
@@ -12656,10 +12689,9 @@ function jevWatchGroupLandingTimeline(rows){
     if(r.created_at&&(!cur.ended_at||r.created_at>cur.ended_at)){cur.ended_at=r.created_at;if(ms>0)cur.lastMs=ms;}
     const ip=String(r.ip||'').trim();
     if(ip){if(!cur.ip)cur.ip=ip;if(!cur.ips.includes(ip))cur.ips.push(ip);}
-    const siteVal=String(d.origin_key||d.site||'').trim();
-    const adVal=String(r.ad||d.ad||'').trim();
     if(!cur.siteRaw&&siteVal)cur.siteRaw=siteVal;
     if(!cur.adRaw&&adVal)cur.adRaw=adVal;
+    if(!cur.siteFamily&&rowSiteFam)cur.siteFamily=rowSiteFam;
     const pVal=String(d.path||'').trim();
     if(pVal){if(!cur.entryPath)cur.entryPath=pVal;if(!cur.paths.includes(pVal)&&cur.paths.length<12)cur.paths.push(pVal);}
     const tVal=String(d.title||'').trim();
@@ -12833,6 +12865,7 @@ function jevWatchTimelineCache(){
   }
   return _JEV_TIMELINE_FALLBACK_CACHE;
 }
+const JEV_TIMELINE_TTL_MS=5*60*1000;
 function jevWatchEnsureVisitorTimeline(item,force){
   if(typeof ME==='undefined'||!ME||ME.role!=='owner')return Promise.resolve();
   if(typeof sb==='undefined'||!sb||typeof sb.from!=='function')return Promise.resolve();
@@ -12841,13 +12874,15 @@ function jevWatchEnsureVisitorTimeline(item,force){
   if(!rk)return Promise.resolve();
   const cache=jevWatchTimelineCache();
   const cur=cache[rk];
-  if(!force&&cur&&(cur.status==='loading'||cur.status==='ready'))return Promise.resolve();
+  const isFreshReady=Boolean(cur&&cur.status==='ready'&&Number.isFinite(Number(cur.fetchedAt))&&(Date.now()-Number(cur.fetchedAt))<JEV_TIMELINE_TTL_MS);
+  if(!force&&((cur&&cur.status==='loading')||isFreshReady))return Promise.resolve();
   const normIps=Array.from(new Set([item.ip,...(Array.isArray(item.ips)?item.ips:[])].map(x=>typeof jevWatchNormIp==='function'?jevWatchNormIp(x):String(x||'').trim()).filter(Boolean)));
   const rawIps=Array.from(new Set([item.ip,...(Array.isArray(item.ips)?item.ips:[])].map(x=>String(x||'').trim()).filter(Boolean)));
   const queryIps=Array.from(new Set([...normIps,...rawIps])).slice(0,25);
   const queryVids=Array.from(new Set([item.vid,...(Array.isArray(item.vids)?item.vids:[])].map(x=>String(x||'').trim()).filter(v=>/^v_[a-z0-9_-]{3,48}$/i.test(v)))).slice(0,5);
   if(!queryIps.length&&!queryVids.length)return Promise.resolve();
-  cache[rk]={status:'loading',rows:[],visits:[],truncated:false,error:''};
+  const queryVidSet=new Set(queryVids.map(v=>v.toLowerCase()));
+  cache[rk]={status:'loading',rows:(cur&&cur.rows)||[],visits:(cur&&cur.visits)||[],truncated:Boolean(cur&&cur.truncated),error:'',vidError:'',fetchedAt:(cur&&cur.fetchedAt)||0};
   const cols='id,created_at,ip,ad,session_id,event_type,stay_sec,detail,utm_source,click_ids,country,city,user_agent';
   const fetchByIps=async()=>{
     if(!queryIps.length)return {rows:[],truncated:false};
@@ -12858,7 +12893,7 @@ function jevWatchEnsureVisitorTimeline(item,force){
       if(queryIps.length===1&&typeof q.eq==='function')q=q.eq('ip',queryIps[0]);
       else if(typeof q.in==='function')q=q.in('ip',queryIps);
       else if(typeof q.eq==='function')q=q.eq('ip',queryIps[0]);
-      if(typeof q.order==='function')q=q.order('created_at',{ascending:true});
+      if(typeof q.order==='function')q=q.order('created_at',{ascending:false});
       const res=(typeof q.range==='function')?await q.range(p*PAGE,(p+1)*PAGE-1):await (typeof q.limit==='function'?q.limit(PAGE):q);
       if(res&&res.error)throw new Error(res.error.message||'조회 오류');
       const chunk=(res&&Array.isArray(res.data))?res.data:[];
@@ -12869,27 +12904,47 @@ function jevWatchEnsureVisitorTimeline(item,force){
     return {rows:all,truncated};
   };
   const fetchByVids=async()=>{
-    if(!queryVids.length)return [];
-    const out=[];
+    if(!queryVids.length)return {rows:[],errors:[]};
+    const out=[],errors=[];
     for(let i=0;i<queryVids.length;i++){
       try{
         let q=sb.from('landing_events').select(cols);
         if(typeof q.eq!=='function')continue;
         q=q.eq('detail->>vid',queryVids[i]);
-        if(typeof q.order==='function')q=q.order('created_at',{ascending:true});
+        if(typeof q.order==='function')q=q.order('created_at',{ascending:false});
         if(typeof q.limit==='function')q=q.limit(400);
         const res=await q;
-        if(res&&!res.error&&Array.isArray(res.data))out.push(...res.data);
-      }catch(_){}
+        if(res&&res.error){
+          errors.push(String(res.error.message||res.error||'vid 조회 오류'));
+        }else if(res&&Array.isArray(res.data)){
+          out.push(...res.data);
+        }
+      }catch(e){
+        errors.push(String((e&&e.message)||e||'vid 조회 예외'));
+      }
     }
-    return out;
+    return {rows:out,errors};
   };
-  return Promise.all([fetchByIps(),fetchByVids()]).then(([ipRes,vidRows])=>{
-    const combined=[...(ipRes.rows||[]),...(vidRows||[])].filter(r=>r&&typeof r==='object'&&!jwIsExcludedLandingEvent(r));
+  return Promise.all([fetchByIps(),fetchByVids()]).then(([ipRes,vidRes])=>{
+    const ipFiltered=(ipRes.rows||[]).filter(r=>{
+      if(!r||typeof r!=='object'||jwIsExcludedLandingEvent(r))return false;
+      if(!queryVidSet.size)return true;
+      const rd=(r.detail&&typeof r.detail==='object')?r.detail:{};
+      const rVid=typeof rd.vid==='string'?rd.vid.trim().toLowerCase():'';
+      if(!rVid)return true;
+      return queryVidSet.has(rVid);
+    });
+    const vidRows=(vidRes&&Array.isArray(vidRes.rows))?vidRes.rows:[];
+    const vidError=(vidRes&&Array.isArray(vidRes.errors)&&vidRes.errors.length)?vidRes.errors.filter(Boolean).join('; '):'';
+    const combined=[...ipFiltered,...vidRows].filter(r=>r&&typeof r==='object'&&!jwIsExcludedLandingEvent(r));
+    if(!combined.length&&vidError&&!queryIps.length){
+      cache[rk]={status:'error',rows:[],visits:[],truncated:false,error:vidError,vidError,fetchedAt:Date.now()};
+      return;
+    }
     const visits=jevWatchGroupLandingTimeline(combined);
-    cache[rk]={status:'ready',rows:combined,visits,truncated:Boolean(ipRes.truncated),error:''};
+    cache[rk]={status:'ready',rows:combined,visits,truncated:Boolean(ipRes.truncated),error:'',vidError,fetchedAt:Date.now()};
   }).catch(e=>{
-    cache[rk]={status:'error',rows:[],visits:[],truncated:false,error:String((e&&e.message)||e)};
+    cache[rk]={status:'error',rows:[],visits:[],truncated:false,error:String((e&&e.message)||e),vidError:'',fetchedAt:Date.now()};
   }).then(()=>{
     if(typeof window!=='undefined'&&window._jevWatchLastArgs){
       const st=jevWatchMkState(window._jevWatchLastArgs.mkFeed);
@@ -12907,11 +12962,13 @@ function jevWatchRefreshVisitorTimeline(){
 }
 function jevWatchVisitorTimelineHtml({item,timelineEntry}={}){
   if(!item)return '';
+  const isLoading=Boolean(timelineEntry&&timelineEntry.status==='loading');
+  const errMsg=timelineEntry&&timelineEntry.status==='error'?String(timelineEntry.error||''):'';
+  const vidErrMsg=timelineEntry&&timelineEntry.vidError?String(timelineEntry.vidError):'';
   const liveReady=Boolean(timelineEntry&&timelineEntry.status==='ready'&&Array.isArray(timelineEntry.visits)&&timelineEntry.visits.length);
   const itemVisits=jevWatchBuildVisitsFromItem(item);
   const visits=liveReady?timelineEntry.visits:itemVisits;
-  const isLoading=Boolean(timelineEntry&&timelineEntry.status==='loading');
-  const errMsg=timelineEntry&&timelineEntry.status==='error'?String(timelineEntry.error||''):'';
+  const usingFallback=!liveReady&&visits.length>0;
 
   const firstV=visits.length?visits[0]:null;
   const lastV=visits.length?visits[visits.length-1]:null;
@@ -12958,8 +13015,17 @@ function jevWatchVisitorTimelineHtml({item,timelineEntry}={}){
     </div>
   </div>`;
 
+  const warnBanners=[
+    (errMsg&&usingFallback)?`<div class="cal-error" style="margin-top:6px">실시간 타임라인 조회 실패 (요약본 표시 중): ${esc(errMsg)}</div>`:'',
+    vidErrMsg?`<div class="cal-error" style="margin-top:6px">일부 브라우저(vid) 추가 이력 조회 실패: ${esc(vidErrMsg)}</div>`:''
+  ].filter(Boolean).join('');
+
   let bodyHtml='';
-  if(visits.length){
+  if(isLoading&&!visits.length){
+    bodyHtml='<div class="empty" style="margin-top:8px">전체 방문 타임라인(공식홈·랜딩·티스토리)을 불러오는 중…</div>';
+  }else if(errMsg&&!visits.length){
+    bodyHtml=`<div class="cal-error" style="margin-top:8px">전체 방문 타임라인 조회 실패: ${esc(errMsg)}</div><button type="button" class="mini" onclick="jevWatchRefreshVisitorTimeline()">다시 시도</button>`;
+  }else if(visits.length){
     const cards=visits.map(v=>{
       const tStart=v.started_at?jevWatchFmtDtKst(v.started_at):'-';
       const tEnd=v.ended_at?jevWatchFmtDtKst(v.ended_at).slice(6):'';
@@ -12999,21 +13065,20 @@ function jevWatchVisitorTimelineHtml({item,timelineEntry}={}){
         ${evHtml}
       </div>`;
     }).join('');
-    bodyHtml=`<div class="jw-tl-visits">${cards}</div>`;
-  }else if(isLoading){
-    bodyHtml='<div class="empty" style="margin-top:8px">전체 방문 타임라인(공식홈·랜딩·티스토리)을 불러오는 중…</div>';
-  }else if(errMsg){
-    bodyHtml=`<div class="cal-error" style="margin-top:8px">전체 방문 타임라인 조회 실패: ${esc(errMsg)}</div><button type="button" class="mini" onclick="jevWatchRefreshVisitorTimeline()">다시 시도</button>`;
+    bodyHtml=`${warnBanners}<div class="jw-tl-visits">${cards}</div>`;
+  }else if(timelineEntry&&timelineEntry.status==='ready'){
+    bodyHtml=`${warnBanners}<div class="empty" style="margin-top:8px">저장된 상세 방문 이벤트 기록이 없습니다. <button type="button" class="mini" style="margin-left:6px" onclick="jevWatchRefreshVisitorTimeline()">🔄 다시 조회</button></div>`;
   }else{
-    bodyHtml='<div class="empty" style="margin-top:8px">저장된 방문 이벤트 기록을 불러오는 중이거나 기록이 없습니다. <button type="button" class="mini" style="margin-left:6px" onclick="jevWatchRefreshVisitorTimeline()">🔄 지금 불러오기</button></div>';
+    bodyHtml=`${warnBanners}<div class="empty" style="margin-top:8px">방문 타임라인 연결 대기 중입니다. <button type="button" class="mini" style="margin-left:6px" onclick="jevWatchRefreshVisitorTimeline()">🔄 지금 불러오기</button></div>`;
   }
 
   const loadingTag=isLoading?' <span class="b mid" style="font-size:10.5px">불러오는 중…</span>':'';
-  const truncNote=(timelineEntry&&timelineEntry.truncated)?' <span class="sub">(최초 2,000건 기준)</span>':'';
+  const fallbackTag=usingFallback?' <span class="b mid" style="font-size:10.5px">요약본</span>':'';
+  const truncNote=(timelineEntry&&timelineEntry.truncated)?' <span class="sub">(최신 2,000건 기준)</span>':'';
   return `<div class="jw-tl-card">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
       <b style="font-size:13px">🧭 시간순 전체 방문 타임라인 (최초 진입 → 최신순)</b>
-      <div class="chips" style="gap:4px">${loadingTag}${truncNote}<button type="button" class="mini" onclick="jevWatchRefreshVisitorTimeline()">🔄 타임라인 새로고침</button></div>
+      <div class="chips" style="gap:4px">${loadingTag}${fallbackTag}${truncNote}<button type="button" class="mini" onclick="jevWatchRefreshVisitorTimeline()">🔄 타임라인 새로고침</button></div>
     </div>
     ${stripHtml}
     ${bodyHtml}
@@ -13041,13 +13106,23 @@ function jevWatchDetailHtml({item,mkFeed,isOwner,labelMap,rowKey,settings,priorE
     :liveLbl==='memo'?'<span class="b mid">📝 메모</span>'
     :liveLbl==='watch'?'<span class="b">👁️ 주시</span>':'';
   let headClarity=jevWatchResolveClarity(item);
-  if((!headClarity.playerUrl||!headClarity.recordingsUrl||!headClarity.cid)&&timelineEntry&&Array.isArray(timelineEntry.visits)){
+  if(timelineEntry&&Array.isArray(timelineEntry.visits)&&timelineEntry.visits.length){
+    const clarityRank=c=>!c?0:(c.playerUrl?3:(c.recordingsUrl&&c.cid?2:(c.cid?1:0)));
+    const itemRank=clarityRank(headClarity);
+    let bestVc=null,bestRank=0;
     for(let i=timelineEntry.visits.length-1;i>=0;i--){
       const vc=timelineEntry.visits[i]&&timelineEntry.visits[i].clarity;
-      if(!vc)continue;
-      if(!headClarity.playerUrl&&vc.playerUrl)headClarity=Object.assign({},headClarity,{playerUrl:vc.playerUrl});
-      if(!headClarity.recordingsUrl&&vc.recordingsUrl)headClarity=Object.assign({},headClarity,{recordingsUrl:vc.recordingsUrl});
-      if(!headClarity.cid&&vc.cid)headClarity=Object.assign({},headClarity,{cid:vc.cid});
+      const r=clarityRank(vc);
+      if(r>bestRank){bestVc=vc;bestRank=r;if(bestRank===3)break;}
+    }
+    if(bestVc&&bestRank>itemRank){
+      headClarity={
+        playerUrl:String(bestVc.playerUrl||''),
+        recordingsUrl:String(bestVc.recordingsUrl||''),
+        cid:String(bestVc.cid||''),
+        csid:String(bestVc.csid||''),
+        proj:String(bestVc.proj||'')
+      };
     }
   }
   const headBtns=[];
@@ -13301,6 +13376,12 @@ function jevWatchSelectRow(rowKey,ev){
   }
   jevWatchRerenderDetailOnly();
   jevWatchEnsureActiveEvents();
+  if(typeof window!=='undefined'&&typeof document!=='undefined'&&Number(window.innerWidth)>0&&window.innerWidth<=1280){
+    const detailEl=document.getElementById('jevWatchSplitDetail');
+    if(detailEl&&typeof detailEl.scrollIntoView==='function'){
+      detailEl.scrollIntoView({behavior:'smooth',block:'start'});
+    }
+  }
 }
 function jevWatchSelectSession(rowKey,mkId){
   const st=jevWatchMkState();
@@ -13525,8 +13606,8 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
     if(playerUrl){
       btns.push(`<a class="mini stamp" href="${esc(playerUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 영상 바로 보기</a>`);
     }else if(cid){
-      btns.push(`<button type="button" class="mini" onclick="jevWatchCopyCid('${jevJsArg(cid)}')">📋 ID 복사</button>`);
-      if(recUrl)btns.push(`<a class="mini" href="${esc(recUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 녹화 목록</a>`);
+      btns.push(`<button type="button" class="mini" onclick="event.stopPropagation();jevWatchCopyCid('${jevJsArg(cid)}')">📋 ID 복사</button>`);
+      if(recUrl)btns.push(`<a class="mini" href="${esc(recUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation();jevWatchCopyCid('${jevJsArg(cid)}',{silent:true})" style="text-decoration:none">🎥 녹화 목록</a>`);
     }else if(recUrl){
       btns.push(`<a class="mini" href="${esc(recUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 녹화 목록</a>`);
     }
@@ -13687,11 +13768,49 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap,mkFeed}={}){
     </div>`:''}
   </div>`;
 }
-function jevWatchCopyCid(cid){
-  if(!cid)return;
-  if(navigator.clipboard&&navigator.clipboard.writeText){
-    navigator.clipboard.writeText(cid).then(()=>alert('Clarity 사용자 ID('+cid+')를 복사했습니다.\n녹화 목록 필터에 붙여넣기 하세요.')).catch(()=>prompt('Clarity 사용자 ID를 복사하세요:',cid));
-  }else{prompt('Clarity 사용자 ID를 복사하세요:',cid);}
+function jevWatchShowToast(msg){
+  const text=String(msg||'').trim();
+  if(!text)return;
+  if(typeof showToast==='function'){try{showToast(text);return;}catch(_){}}
+  if(typeof document==='undefined'||!document.body||typeof document.createElement!=='function')return;
+  let el=document.getElementById('jevWatchToast');
+  if(!el){
+    el=document.createElement('div');
+    el.id='jevWatchToast';
+    el.setAttribute('role','status');
+    el.setAttribute('aria-live','polite');
+    el.style.cssText='position:fixed;bottom:22px;right:22px;z-index:9999;background:rgba(17,24,39,.96);color:#e6fffb;border:1px solid rgba(45,212,191,.55);border-radius:10px;padding:10px 14px;font-size:12.5px;box-shadow:0 8px 24px rgba(0,0,0,.45);max-width:360px;transition:opacity .2s';
+    document.body.appendChild(el);
+  }
+  el.textContent=text;
+  el.style.display='block';
+  el.style.opacity='1';
+  if(typeof clearTimeout==='function'&&el._timer)clearTimeout(el._timer);
+  if(typeof setTimeout==='function'){
+    el._timer=setTimeout(()=>{
+      el.style.opacity='0';
+      el.style.display='none';
+    },2600);
+  }
+}
+function jevWatchCopyCid(cid,opts){
+  const clean=String(cid||'').trim();
+  if(!clean)return;
+  const silent=Boolean(opts&&opts.silent);
+  const toastMsg=`Clarity ID(${clean})를 복사했습니다 — 녹화목록 필터에 붙여넣기`;
+  const onCopied=()=>{jevWatchShowToast(toastMsg);};
+  const onFallback=()=>{
+    if(silent){
+      jevWatchShowToast(`Clarity ID(${clean}) 자동 복사 불가 — 녹화목록 필터에 직접 입력해 주세요`);
+      return;
+    }
+    if(typeof prompt==='function')prompt('Clarity 사용자 ID를 복사하세요:',clean);
+  };
+  if(typeof navigator!=='undefined'&&navigator.clipboard&&typeof navigator.clipboard.writeText==='function'){
+    Promise.resolve(navigator.clipboard.writeText(clean)).then(onCopied).catch(onFallback);
+  }else{
+    onFallback();
+  }
 }
 
 /* ===== 날짜별 방문자 캘린더 + 전체 방문자 기간 조회 ===== */
@@ -14669,7 +14788,7 @@ function trafficCalResultsBodyHtml({report,labelMap,isOwner,settings}={}){
     section_view:'구역 열람',section_dwell:'구역 체류',
     tab_click:'탭 이동',price_item:'수가 확인',video_play:'영상 재생',video_pause:'영상 정지',
     video_end:'영상 완료',video_embed:'영상 보기',tab_hide:'탭 이탈',banned_blocked:'🛡️ 차단됨(접속 막힘)',home_403:'🏛️ 공식 홈 403 차단',crawler_403:'🤖 크롤러 403 차단'
-  }[t]||String(t||'활동'));
+  }[t]||jevWatchTimelineEvKo(t));
 
   if(st.mode==='suspect'||st.mode==='warn'){
     const susList=trafficCalSuspectsForRange(report,st.start,st.end).filter(it=>{
