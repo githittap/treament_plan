@@ -5383,3 +5383,409 @@ test('알림 endpoint SHA-256 해시(push_ep_hash) 표시·대조 전용: 64-hex
   assert.doesNotMatch(detailBad, /알림해시/);
   assert.doesNotMatch(detailBad, /<img src=x>/);
 });
+
+test('T8 UX 1: 우측 상세창 시간순 전체 방문 타임라인 (최초 진입~최신순) — 임플란트 랜딩·티스토리·합성제외·비동기 조회', async () => {
+  const ip6A = '2001:4430:d702:2124:c1e6:a242:b4c1:9abd';
+  const ip6B = '2001:4430:4180:ffa9:ec78:4e2:a4c8:799a';
+  const ip6C = '2001:4430:4185:11e4:3d4c:d4a5:1811:5b48';
+  const landingRows = [
+    // 일부러 역순·합성 노이즈 섞어 정렬·제외 검증
+    {
+      id: 99, created_at: '2026-12-29T05:09:10Z', ip: ip6C, ad: 'implant', session_id: 'synth_rollout_x',
+      event_type: 'page_view', stay_sec: 1, detail: { site: 'landing', preview_only: true },
+    },
+    {
+      id: 3, created_at: '2026-12-29T05:09:00Z', ip: ip6C, ad: 'implant', session_id: 's3',
+      event_type: 'page_view', stay_sec: 59,
+      detail: { site: 'landing', inflow_channel: 'daangn', inapp: 'daangn', path: '/', vid: 'v_g2rprbdw', device_fp_v3: 'fp3_1111222233334444', clarity_id: '1ozvymr', clarity_session_id: '1ye0ww6' },
+    },
+    {
+      id: 4, created_at: '2026-12-29T05:09:15Z', ip: ip6C, ad: 'implant', session_id: 's3',
+      event_type: 'offer_popup_show', stay_sec: 59,
+      detail: { site: 'landing', inflow_channel: 'daangn', path: '/', vid: 'v_g2rprbdw' },
+    },
+    {
+      id: 1, created_at: '2026-12-23T06:46:00Z', ip: ip6A, ad: 'implant', session_id: 's1',
+      event_type: 'page_view', stay_sec: 12,
+      detail: { site: null, path: '/', vid: 'v_g2rprbdw', device_fp_v3: 'fp3_1111222233334444', clarity_id: '1ozvymr', clarity_session_id: 'digq0c' },
+    },
+    {
+      id: 2, created_at: '2026-12-25T11:30:00Z', ip: ip6B, ad: 'implant', session_id: 's2',
+      event_type: 'offer_popup_show', stay_sec: 33,
+      detail: { site: null, path: '/', vid: 'v_g2rprbdw', device_fp_v3: 'fp3_1111222233334444', clarity_id: '1ozvymr', clarity_session_id: '1amfok7' },
+    },
+  ];
+  const ctx = makeSandbox({
+    window: {},
+    ME: { role: 'owner' },
+    sb: {
+      from(tbl) {
+        assert.equal(tbl, 'landing_events');
+        return {
+          select() { return this; },
+          in() { return this; },
+          eq() { return this; },
+          order() { return this; },
+          range() { return Promise.resolve({ data: landingRows, error: null }); },
+          limit() { return Promise.resolve({ data: [], error: null }); },
+        };
+      },
+    },
+  });
+
+  const item = {
+    cluster_id: 'ip:' + ip6C,
+    ip: ip6C,
+    ips: [ip6C, ip6A, ip6B],
+    vids: ['v_g2rprbdw'],
+    cities: ['Asan'],
+    country: 'KR',
+    device_type: 'mobile',
+    visits_30d: 3,
+    total_dwell_sec: 104,
+    last_seen: '2026-12-29T14:09:15+09:00',
+  };
+  await ctx.jevWatchEnsureVisitorTimeline(item, true);
+  const detHtml = ctx.jevWatchDetailHtml({ item, mkFeed: { days: 7, fetchedAt: { 7: Date.now() }, sessionsByDays: { 7: [] } }, isOwner: true });
+
+  // 상단 요약 스트립: 최초 진입(12-23 15:46, 임플란트 랜딩, 직접방문) + 최근 접속 + 총 3회차
+  assert.match(detHtml, /🧭 시간순 전체 방문 타임라인 \(최초 진입 → 최신순\)/);
+  assert.match(detHtml, /🚪 최초 진입/);
+  assert.match(detHtml, /12-23 15:46/);
+  assert.match(detHtml, /🎯 임플란트 랜딩/);
+  assert.match(detHtml, /임플란트 랜딩 메인/);
+  assert.match(detHtml, /총 3회차/);
+  // 시간순(1회차 12-23 → 2회차 12-25 → 3회차 12-29) 순서 검증
+  const i1 = detHtml.indexOf('<b>1회차</b>');
+  const i2 = detHtml.indexOf('<b>2회차</b>');
+  const i3 = detHtml.indexOf('<b>3회차</b>');
+  assert.ok(i1 > 0 && i2 > i1 && i3 > i2, '1회차 -> 2회차 -> 3회차 과거→최신순이어야 함');
+  assert.match(detHtml, /혜택 팝업 노출/);
+  assert.match(detHtml, /당근마켓/);
+  assert.match(detHtml, /같은 브라우저\(vid\)/);
+  assert.doesNotMatch(detHtml, /synth_rollout_x/);
+  // Phase 2 precomputed visit_timeline 폴백(티스토리 221.142.107.80)
+  const tistoryItem = {
+    cluster_id: 'ip:221.142.107.80',
+    ip: '221.142.107.80',
+    ips: ['221.142.107.80'],
+    sites: ['tistory'],
+    first_seen: '2026-12-29T10:38:00+09:00',
+    last_seen: '2026-12-29T10:39:00+09:00',
+    clarity_id: '16x1j64',
+    clarity_session_id: '1lcmdv3',
+    clarity_player_url: '',
+    clarity_recordings_url: 'https://clarity.microsoft.com/projects/view//impressions',
+    visit_timeline: [{
+      started_at: '2026-12-29T10:38:00+09:00',
+      ended_at: '2026-12-29T10:38:57+09:00',
+      ip: '221.142.107.80',
+      site: 'tistory',
+      inflow_channel: 'tistory_relay',
+      inapp: 'kakao',
+      path: '/46',
+      title: '치아교정 부작용, 한번 내려간 잇몸은 다시 올라오지 않습니다',
+      dwell_sec: 57,
+      sections: ['doctor_jung_yongtae'],
+      events: [{ at: '2026-12-29T10:38:00+09:00', type: 'page_view', path: '/46' }, { at: '2026-12-29T10:38:57+09:00', type: 'page_exit', stay_sec: 57 }],
+      clarity_id: '16x1j64',
+      clarity_session_id: '1lcmdv3',
+    }],
+  };
+  const tsHtml = ctx.jevWatchDetailHtml({ item: tistoryItem, mkFeed: { days: 7, fetchedAt: { 7: Date.now() }, sessionsByDays: { 7: [] } }, isOwner: true, timelineCache: {} });
+  assert.match(tsHtml, /📝 티스토리/);
+  assert.match(tsHtml, /티스토리·중계 \(카카오 앱\)/);
+  assert.match(tsHtml, /치아교정 부작용, 한번 내려간 잇몸은 다시 올라오지 않습니다/);
+  assert.match(tsHtml, /정용태 대표원장/);
+  assert.match(tsHtml, /페이지 열람/);
+  assert.match(tsHtml, /이탈/);
+});
+
+test('T8 UX 2: Clarity 영상 바로 보기 / 녹화목록 항상 제공 + 깨진 /view//impressions 차단 + 티스토리 ztdrdbe1m8 보정 + 달력 Clarity 링크', () => {
+  const ctx = makeSandbox({ window: {} });
+
+  // 1) 깨진 /view//impressions + 티스토리(221.142.107.80) → ztdrdbe1m8 자동 보정
+  const clTs = ctx.jevWatchResolveClarity({
+    sites: ['tistory'],
+    clarity_id: '16x1j64',
+    clarity_session_id: '1lcmdv3',
+    clarity_player_url: '',
+    clarity_recordings_url: 'https://clarity.microsoft.com/projects/view//impressions',
+  });
+  assert.equal(clTs.playerUrl, 'https://clarity.microsoft.com/player/ztdrdbe1m8/16x1j64/1lcmdv3');
+  assert.equal(clTs.recordingsUrl, 'https://clarity.microsoft.com/projects/view/ztdrdbe1m8/impressions');
+  assert.equal(clTs.cid, '16x1j64');
+
+  // 2) 프로젝트 없는 bio 사이트 + 깨진 URL → 절대 /view//impressions 생성 금지
+  const clBio = ctx.jevWatchResolveClarity({
+    sites: ['bio'],
+    clarity_id: 'abc1234',
+    clarity_recordings_url: 'https://clarity.microsoft.com/projects/view//impressions',
+    clarity_player_url: 'javascript:alert(1)',
+  });
+  assert.equal(clBio.playerUrl, '');
+  assert.equal(clBio.recordingsUrl, '');
+  assert.equal(clBio.cid, 'abc1234');
+
+  // 3) clarity_session_id 누락된 홈페이지 방문자 → 녹화목록 + 복사 가능한 Clarity ID 배지 표시
+  const noSessHtml = ctx.jevWatchDetailHtml({
+    item: {
+      cluster_id: 'ip:118.42.10.55',
+      ip: '118.42.10.55',
+      ips: ['118.42.10.55'],
+      sites: ['homepage'],
+      clarity_id: 'olduser99',
+      clarity_recordings_url: 'https://clarity.microsoft.com/projects/view/ztdrdbe1m8/impressions',
+    },
+    isOwner: true,
+    timelineCache: {},
+  });
+  assert.doesNotMatch(noSessHtml, /🎥 Clarity 영상 바로 보기/);
+  assert.match(noSessHtml, /📺 Clarity 녹화목록/);
+  assert.match(noSessHtml, /https:\/\/clarity\.microsoft\.com\/projects\/view\/ztdrdbe1m8\/impressions/);
+  assert.match(noSessHtml, /📋 Clarity ID: olduser99/);
+  assert.doesNotMatch(noSessHtml, /\/view\/\/impressions/);
+
+  // 4) playerUrl 있는 방문자 → 🎥 Clarity 영상 바로 보기 + 동반 📺 Clarity 녹화목록 + ID 복사
+  const withSessHtml = ctx.jevWatchDetailHtml({
+    item: {
+      cluster_id: 'ip:221.142.107.80',
+      ip: '221.142.107.80',
+      ips: ['221.142.107.80'],
+      sites: ['tistory'],
+      clarity_id: '16x1j64',
+      clarity_session_id: '1lcmdv3',
+      clarity_recordings_url: 'https://clarity.microsoft.com/projects/view//impressions',
+    },
+    isOwner: true,
+    timelineCache: {},
+  });
+  assert.match(withSessHtml, /🎥 Clarity 영상 바로 보기/);
+  assert.match(withSessHtml, /📺 Clarity 녹화목록/);
+  assert.match(withSessHtml, /https:\/\/clarity\.microsoft\.com\/player\/ztdrdbe1m8\/16x1j64\/1lcmdv3/);
+  assert.doesNotMatch(withSessHtml, /\/view\/\/impressions/);
+
+  // 5) 캘린더 펼침 행에도 Clarity 링크 제공
+  ctx.window._trafficCalState = {
+    month: '2026-12', start: '2026-12-29', end: '2026-12-29', mode: 'all', query: '',
+    expandedIp: '221.142.107.80',
+    dayCounts: { '2026-12-29': 1 }, dayIps: {}, dayBlockedIps: {}, dayHome403: {},
+    loadedHome403Months: {}, loadingHome403Months: {}, loadedMonths: { '2026-12': true }, loadingMonths: {},
+    allRows: [{
+      ip: '221.142.107.80', country: 'KR', city: 'Asan', isMobile: true,
+      events: 10, blockedCount: 0, dwell: 57, paths: ['/46'], sections: ['doctor_jung_yongtae'],
+      clicks: [], cid: '16x1j64', csid: '1lcmdv3', sites: ['tistory'],
+      timeline: [{ at: '2026-12-29T01:38:00Z', path: '/46', type: 'page_view', label: '', stay: 57 }],
+      firstAt: '2026-12-29T01:38:00Z', lastAt: '2026-12-29T01:39:00Z',
+    }],
+    allKey: '2026-12-29_2026-12-29', allLoading: false, allError: '',
+    blockHistOpen: {}, blockHistCache: {},
+  };
+  const calHtml = ctx.trafficCalResultsBodyHtml({ report: { items: [] }, labelMap: new Map(), isOwner: true });
+  assert.match(calHtml, /🎥 Clarity/);
+  assert.match(calHtml, /📺 Clarity 목록/);
+  assert.match(calHtml, /https:\/\/clarity\.microsoft\.com\/player\/ztdrdbe1m8\/16x1j64\/1lcmdv3/);
+});
+
+test('T8 UX 3: 달력 🛡️ 재진입 막음 행(211.249.40.22)에서 차단 원본(211.249.40.23) 및 기존 진입 기록 보기', async () => {
+  const settings = {
+    'visitor_watch.ban_archive': JSON.stringify({
+      updated_at: '2026-12-29T06:00:00+09:00',
+      items: [
+        {
+          key: 'fp3:fp3_389dbe0d198ba9f3',
+          fp3: 'fp3_389dbe0d198ba9f3',
+          ip: '',
+          strong_ban_source_ip: '211.249.40.23',
+          banned_at: '2026-12-27T02:25:00+09:00',
+          source: 'manual_owner_strong_fp3',
+          memo: '강력차단 파생 fp3',
+        },
+        {
+          key: 'ip:211.249.40.23',
+          ip: '211.249.40.23',
+          banned_at: '2026-12-23T12:52:02+09:00',
+          source: 'manual_owner_strong',
+          memo: '원장 일괄 차단(2026-12-23) · 서울 PC 주기감시',
+          strong_ban_keys: ['fp3:fp3_389dbe0d198ba9f3'],
+          clarity_id: '1r5gnrp',
+          clarity_session_id: 'j2eyf0',
+          clarity_player_url: 'https://clarity.microsoft.com/player/ztdrdbe1m8/1r5gnrp/j2eyf0',
+          clarity_recordings_url: 'https://clarity.microsoft.com/projects/view/ztdrdbe1m8/impressions',
+        },
+      ],
+    }),
+  };
+  const priorRows = [
+    {
+      id: 101, created_at: '2026-12-15T15:44:00Z', ip: '211.249.40.23', ad: 'homepage', session_id: 'p1',
+      event_type: 'page_view', stay_sec: 33, detail: { site: 'homepage', path: '/', inflow_channel: 'direct' },
+    },
+    {
+      id: 102, created_at: '2026-12-22T05:33:00Z', ip: '211.249.40.23', ad: 'homepage', session_id: 'p2',
+      event_type: 'page_view', stay_sec: 30,
+      detail: { site: 'homepage', path: '/', clarity_id: '1r5gnrp', clarity_session_id: 'j2eyf0', section_key: 'pricing_non_covered' },
+    },
+    {
+      id: 103, created_at: '2026-12-22T08:04:00Z', ip: '211.249.40.6', ad: 'homepage', session_id: 'p3',
+      event_type: 'page_view', stay_sec: 61,
+      detail: { site: 'homepage', path: '/', device_fp_v3: 'fp3_389dbe0d198ba9f3', clarity_id: '1lz3hf9', clarity_session_id: 'xnc7k3' },
+    },
+  ];
+  const labelMap = new Map([
+    ['ip:211.249.40.23', { key: 'ip:211.249.40.23', label: 'banned', memo: '원장 일괄 차단(2026-12-23) · 서울 PC 주기감시', updated_at: '2026-12-23T12:52:02+09:00' }],
+    ['fp3:fp3_389dbe0d198ba9f3', { key: 'fp3:fp3_389dbe0d198ba9f3', label: 'banned', memo: '강력차단 fp3', updated_at: '2026-12-27T02:25:00+09:00' }],
+  ]);
+
+  const ctx = makeSandbox({
+    window: {
+      _trafficCalState: {
+        month: '2026-12', start: '2026-12-29', end: '2026-12-29', mode: 'all', query: '',
+        expandedIp: '211.249.40.22',
+        dayCounts: { '2026-12-29': 1 }, dayIps: {}, dayBlockedIps: { '2026-12-29': ['211.249.40.22'] }, dayHome403: {},
+        loadedHome403Months: {}, loadingHome403Months: {}, loadedMonths: { '2026-12': true }, loadingMonths: {},
+        allRows: [{
+          ip: '211.249.40.22', country: 'KR', city: 'Seoul', isMobile: false,
+          events: 3, blockedCount: 1, blockReasons: ['fp3'],
+          vids: [], fp2s: [], fp3s: ['fp3_389dbe0d198ba9f3'], sites: ['homepage'],
+          dwell: 1, paths: ['/'], sections: [], clicks: [], cid: '', csid: '',
+          timeline: [
+            { at: '2026-12-28T20:48:58Z', path: '/', type: 'popup_show', label: '', stay: 0 },
+            { at: '2026-12-28T20:48:59Z', path: '/', type: 'banned_blocked', label: '', stay: 0, reason: 'fp3', fp3: 'fp3_389dbe0d198ba9f3' },
+          ],
+          firstAt: '2026-12-28T20:48:58Z', lastAt: '2026-12-28T20:48:59Z',
+        }],
+        allKey: '2026-12-29_2026-12-29', allLoading: false, allError: '',
+        blockHistOpen: {}, blockHistCache: {},
+      },
+      _jevWatchLastArgs: { report: { items: [] }, labelMap },
+    },
+    ME: { role: 'owner' },
+    SETTINGS: settings,
+    TRAFFIC_LABEL_MAP: labelMap,
+    sb: {
+      from(tbl) {
+        return {
+          select() { return this; },
+          eq(_c, v) { this._v = v; return this; },
+          in(_c, arr) { this._arr = arr; return this; },
+          order() { return this; },
+          limit() {
+            if (tbl === 'landing_events') {
+              if (this._v === '211.249.40.23') return Promise.resolve({ data: priorRows.slice(0, 2), error: null });
+              if (this._v === 'fp3_389dbe0d198ba9f3') return Promise.resolve({ data: [priorRows[2]], error: null });
+            }
+            return Promise.resolve({ data: [], error: null });
+          },
+        };
+      },
+    },
+  });
+
+  // 1) 닫힌 상태: 📜 기존 차단·진입 기록 보기 버튼 노출 + 타임라인에 근거(정밀지문 v3 일치) 표시
+  const beforeHtml = ctx.trafficCalResultsBodyHtml({ report: { items: [] }, labelMap, isOwner: true, settings });
+  assert.match(beforeHtml, /🛡️ 재진입 막음 1회/);
+  assert.match(beforeHtml, /📜 기존 차단·진입 기록 보기/);
+  assert.match(beforeHtml, /근거: 정밀지문 v3 일치/);
+
+  // 2) 버튼 열기 + 비동기 로드 → ① 차단 원본(211.249.40.23 · 메모 · 정밀지문 v3) + ② 시간순 기존 진입 기록(12-16 → 12-22)
+  ctx.window._trafficCalState.blockHistOpen['211.249.40.22'] = true;
+  await ctx.trafficCalLoadBlockHistory('211.249.40.22', true);
+  const afterHtml = ctx.trafficCalResultsBodyHtml({ report: { items: [] }, labelMap, isOwner: true, settings });
+  assert.match(afterHtml, /① 차단 원본:/);
+  assert.match(afterHtml, /211\.249\.40\.23/);
+  assert.match(afterHtml, /원장 일괄 차단\(2026-12-23\) · 서울 PC 주기감시/);
+  assert.match(afterHtml, /정밀지문 v3 일치/);
+  assert.match(afterHtml, /② 기존 진입 기록 \(시간순 · 과거→최신순 · 3회차\)/);
+  assert.match(afterHtml, /12-16 00:44/);
+  assert.match(afterHtml, /12-22 14:33/);
+  assert.match(afterHtml, /12-22 17:04/);
+  assert.match(afterHtml, /211\.249\.40\.6/);
+  assert.match(afterHtml, /https:\/\/clarity\.microsoft\.com\/player\/ztdrdbe1m8\/1r5gnrp\/j2eyf0/);
+  assert.match(afterHtml, /https:\/\/clarity\.microsoft\.com\/player\/ztdrdbe1m8\/1lz3hf9\/xnc7k3/);
+});
+
+test('T8 UX 4: 방문연결 v6visit_·캐시 꼬리표(current)·기기 검증 일치 2건 쉬운 한글 개편 및 기술 단서 접힘', () => {
+  const ctx = makeSandbox();
+  const html = ctx.jevWatchReviewOnlyBadgesHtml({
+    first_seen: '2026-12-23T15:46:00+09:00',
+    sites: ['implant'],
+    first_inflow_channel: 'direct',
+    visit_ids: ['v6visit_255ac9407c024b74'],
+    revisit_statuses: [{ status: 'present', recovered_from: 'current', visit_id: 'v6visit_255ac9407c024b74' }],
+    fp4_stricts: ['fp4s_' + 'a'.repeat(32)],
+    v6_consistency_checks: [{ id: 'c1', status: 'match' }, { id: 'c2', status: 'match' }],
+  });
+
+  const idxDetails = html.indexOf('<details');
+  assert.ok(idxDetails > 0, '기술 단서 <details> 블록이 있어야 함');
+  const mainPart = html.slice(0, idxDetails);
+  const detailsPart = html.slice(idxDetails);
+
+  // 메인 화면에는 쉬운 한글 요약만 표시 (원시 코드 없음)
+  assert.match(mainPart, /🚪 최초 진입: 12-23 임플란트 랜딩\(직접 접속\)/);
+  assert.match(mainPart, /🔗 연결 근거: 같은 브라우저 저장소 재확인 \+ 초정밀 기기지문 일치 \+ 기기 환경 정상 확인/);
+  assert.doesNotMatch(mainPart, /v6visit_|current|fp4s_|consistency|방문연결 v6visit|캐시 꼬리표|기기 검증 일치/);
+
+  // 원시 내부 코드는 접힌 <details> 안으로 이동
+  assert.match(detailsPart, /<summary>기술 단서 상세 보기 \(참고 전용\)<\/summary>/);
+  assert.match(detailsPart, /v6visit_255ac9407c024b74/);
+  assert.match(detailsPart, /현재 브라우저 저장소 · current/);
+  assert.match(detailsPart, /fp4s_aaaaaaaaaaa/);
+  assert.match(detailsPart, /일치 2건/);
+});
+
+test('T8 UX 보안·XSS: 신규 타임라인·Clarity·차단기록·배지의 XSS 완전 이스케이프 및 매니저 비동기 조회 차단', async () => {
+  let sbCalled = 0;
+  const mgrCtx = makeSandbox({
+    ME: { role: 'manager' },
+    sb: { from() { sbCalled++; return {}; } },
+  });
+  await mgrCtx.jevWatchEnsureVisitorTimeline({ ip: '1.2.3.4', ips: ['1.2.3.4'] }, true);
+  await mgrCtx.trafficCalLoadBlockHistory('1.2.3.4', true);
+  assert.equal(sbCalled, 0, '매니저는 타임라인·차단기록 Supabase 조회 불가');
+
+  const ctx = makeSandbox({ window: {} });
+  const xssItem = {
+    cluster_id: 'ip:1.2.3.4',
+    ip: '1.2.3.4',
+    ips: ['1.2.3.4'],
+    sites: ['tistory'],
+    clarity_id: '16x1j64"<img src=x>',
+    clarity_player_url: 'https://evil.example/<script>alert(1)</script>',
+    clarity_recordings_url: 'https://clarity.microsoft.com/projects/view//impressions',
+    visit_ids: ['v6visit_1234567890abcdef'],
+    v4_lie_flags: ['<script>xss_lie()</script>'],
+    visit_timeline: [{
+      started_at: '2026-12-29T10:00:00+09:00',
+      ip: '1.2.3.4',
+      site: 'tistory',
+      inflow_channel: 'tistory_relay',
+      ref_host: 'evil.test/<img src=x onerror=alert(1)>',
+      path: '/<script>p()</script>',
+      title: '<img src=x onerror=alert(2)>제목',
+      dwell_sec: 10,
+      events: [{ at: '2026-12-29T10:00:00+09:00', type: 'click', label: '<script>ev()</script>', reason: '<img src=x>' }],
+      link_basis: '<svg onload=alert(3)>',
+    }],
+  };
+  const detOut = ctx.jevWatchDetailHtml({ item: xssItem, isOwner: true, timelineCache: {} });
+  assert.doesNotMatch(detOut, /<script>|<img src=x|<svg onload=/);
+  assert.doesNotMatch(detOut, /\/view\/\/impressions/);
+  assert.match(detOut, /&lt;img src=x onerror=alert\(2\)&gt;제목/);
+  assert.match(detOut, /&lt;script&gt;xss_lie\(\)&lt;\/script&gt;/);
+
+  const blockXss = ctx.trafficCalBlockHistoryBoxHtml({
+    ip: '211.249.40.22',
+    row: { ip: '211.249.40.22', blockReasons: ['<script>r()</script>'], fp3s: ['fp3_1111222233334444'] },
+    labelMap: new Map([['ip:211.249.40.23', { label: 'banned', memo: '<img src=x onerror=alert(9)>메모' }]]),
+    settings: {
+      'visitor_watch.ban_archive': JSON.stringify({
+        items: [{ key: 'fp3:fp3_1111222233334444', fp3: 'fp3_1111222233334444', strong_ban_source_ip: '211.249.40.23' }],
+      }),
+    },
+    cacheEntry: { status: 'ready', visits: [] },
+  });
+  assert.doesNotMatch(blockXss, /<script>|<img src=x/);
+  assert.match(blockXss, /&lt;img src=x onerror=alert\(9\)&gt;메모/);
+});

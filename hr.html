@@ -405,8 +405,20 @@ footer{position:fixed;bottom:0;left:0;right:0;text-align:center;font-size:10.5px
 .jw-ev-list div{padding:2px 0;border-bottom:1px dashed rgba(255,255,255,.06);word-break:break-word}
 .jw-ev-list div:last-child{border-bottom:0}
 .jw-sess-tabs{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0 8px}
+.jw-tl-card{background:rgba(0,0,0,.20);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-bottom:10px}
+.jw-tl-strip{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}
+.jw-tl-stat{background:rgba(47,217,196,.07);border:1px solid rgba(47,217,196,.24);border-radius:8px;padding:7px 9px;font-size:12px;line-height:1.45;min-width:0;overflow-wrap:break-word;word-break:keep-all}
+.jw-tl-stat-ttl{font-weight:700;font-size:11.5px;color:var(--mint);margin-bottom:3px}
+.jw-tl-visits{display:flex;flex-direction:column;gap:8px;margin-top:8px;max-height:42vh;overflow:auto}
+.jw-tl-visit{background:rgba(255,255,255,.025);border:1px solid var(--line);border-left:3px solid #2fd9c4;border-radius:8px;padding:8px 10px;font-size:12px;line-height:1.5;overflow-wrap:break-word;word-break:keep-all}
+.jw-tl-visit.blocked{border-left-color:#ff7875;background:rgba(255,77,79,.06)}
+.jw-tl-evlist{margin-top:5px;padding-top:5px;border-top:1px dashed rgba(255,255,255,.08);display:flex;flex-direction:column;gap:3px;font-size:11.5px}
+.jw-tl-evrow{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline}
+.jw-tech-clues{margin-top:4px;font-size:11px;background:rgba(255,255,255,.025);border:1px solid var(--line);border-radius:6px;padding:4px 7px}
+.jw-tech-clues>summary{cursor:pointer;color:#9fe6e9;font-weight:600}
+.jw-cal-block-box{margin-top:8px;padding:10px 12px;background:rgba(255,77,79,.06);border:1px solid rgba(255,77,79,.36);border-radius:9px;font-size:12px;line-height:1.5;overflow-wrap:break-word;word-break:keep-all}
 @media(max-width:1280px){.jw-split{grid-template-columns:1fr}.jw-split-right{position:static;max-height:none}}
-@media(max-width:760px){.jw-steps-3{grid-template-columns:1fr}}
+@media(max-width:760px){.jw-steps-3,.jw-tl-strip{grid-template-columns:1fr}}
 .ban-ip-row{cursor:pointer;transition:background .12s}
 .ban-ip-row:hover{background:rgba(47,217,196,.06)}
 .ban-ip-row.open{background:rgba(47,217,196,.10)}
@@ -7672,7 +7684,7 @@ function copyTrafficClarityId(cid,btn){
   else prompt('Clarity ID를 복사하세요:',id);
 }
 /* traffic-clarity:test-start */
-const TRAFFIC_CLARITY_PROJECTS={homepage:'ztdrdbe1m8',landing:'ztdr9m0tp8'};
+const TRAFFIC_CLARITY_PROJECTS={homepage:'ztdrdbe1m8',tistory:'ztdrdbe1m8',landing:'ztdr9m0tp8',implant:'ztdr9m0tp8',ortho:'ztdr9m0tp8'};
 const TRAFFIC_SYNTH_ROLLOUT_RE=/^(?:synth_rollout|v6test|test_rollout)_/i;
 function trafficIsExcludedLandingEvent(ev){
   if(!ev||typeof ev!=='object')return true;
@@ -7831,7 +7843,7 @@ function trafficIpLinesHtml(ips,ipLocMap,fallbackLoc){
 function trafficClarityLinksHtml(siteKeys){
   const arr=Array.isArray(siteKeys)?siteKeys:Array.from(siteKeys||[]);
   const hasRu=arr.some(s=>s==='homepage_ru'||s==='러시아 홈');
-  const hasHome=hasRu||arr.some(s=>s==='homepage'||s==='공식 홈');
+  const hasHome=hasRu||arr.some(s=>s==='homepage'||s==='공식 홈'||s==='tistory'||s==='티스토리');
   const hasLanding=arr.some(s=>s==='implant'||s==='ortho'||s==='임플란트 광고'||s==='교정 광고');
   const links=[];
   if(hasHome||!hasLanding){
@@ -9986,7 +9998,7 @@ function jevKoRevisitStatus(raw){
 }
 function jevKoRecoveredFrom(raw){
   const k=String(raw||'').trim().toLowerCase();
-  return ({http_cache_etag:'브라우저 캐시',idb:'브라우저 저장소',local:'로컬 저장소',session:'세션 저장소',cache:'캐시'})[k]||k;
+  return ({http_cache_etag:'브라우저 캐시',idb:'브라우저 저장소',local:'로컬 저장소',session:'세션 저장소',cache:'캐시',current:'현재 브라우저 저장소'})[k]||k;
 }
 function jevWatchExemptionBadgesHtml(item){
   if(item&&item.is_andong&&!item.andong_legacy_skip)return '';
@@ -10031,25 +10043,82 @@ function jevWatchReviewOnlyBadgesHtml(obj){
   const lies=Array.isArray(obj.v4_lie_flags)?obj.v4_lie_flags.filter(Boolean):[];
   const cons=Array.isArray(obj.v6_consistency_checks)?obj.v6_consistency_checks.filter(x=>x&&x.id&&(x.status==='match'||x.status==='mismatch')):[];
   const marks=Array.isArray(obj.v6_synthetic_markers)?obj.v6_synthetic_markers.filter(Boolean):[];
-  const chips=[];
-  if(visitIds.length)chips.push(`<span class="b mid" title="방문 연결 번호(참고 전용): ${esc(visitIds.join(', '))}">🔗 방문연결 ${esc(visitIds[0].slice(0,14))}${visitIds.length>1?` +${visitIds.length-1}`:''}</span>`);
-  if(chSrcs.length){
+  if(!visitIds.length&&!chSrcs.length&&!revList.length&&!fp4s.length&&!fp4x.length&&!lies.length&&!cons.length&&!marks.length)return '';
+
+  const mainChips=[];
+  // 1) 최초 진입 / 중계 유입 경로 (쉬운 한글)
+  const firstTl=(Array.isArray(obj.visit_timeline)&&obj.visit_timeline.length)?obj.visit_timeline[0]:null;
+  const firstSeenRaw=String((firstTl&&firstTl.started_at)||obj.first_seen||'').trim();
+  const firstDateShort=firstSeenRaw?(typeof jevWatchFmtDtKst==='function'?jevWatchFmtDtKst(firstSeenRaw).slice(0,5):firstSeenRaw.slice(5,10)):'';
+  const rawSite=(firstTl&&(firstTl.ad||firstTl.site))||obj.first_ad||obj.first_site||(Array.isArray(obj.sites)&&obj.sites[0])||'';
+  const siteKo=rawSite&&typeof jevWatchSiteInfo==='function'?jevWatchSiteInfo(firstTl?firstTl.site:obj.first_site,firstTl?firstTl.ad:(obj.first_ad||rawSite),firstTl?firstTl.path:'').label:'';
+  const rawInflow=(firstTl&&firstTl.inflow_channel)||obj.first_inflow_channel||obj.traffic_source||'';
+  const inflowKo=rawInflow?(typeof jevKoInflowChannel==='function'?jevKoInflowChannel(rawInflow):jevKoSrcWord(rawInflow)):'';
+  if(firstDateShort||siteKo){
+    const entryParts=[];
+    if(firstDateShort)entryParts.push(firstDateShort);
+    if(siteKo)entryParts.push(siteKo);
+    const inflowSuffix=inflowKo?`(${inflowKo})`:'';
+    mainChips.push(`<span class="b mid" title="이 방문자가 처음 들어온 시점과 경로입니다.">🚪 최초 진입: ${esc(entryParts.join(' '))}${esc(inflowSuffix)}</span>`);
+  }else if(chSrcs.length){
     const chKo=chSrcs.map(jevKoSrcWord);
-    chips.push(`<span class="b mid" title="중계 유입 경로(참고 전용): ${esc(chKo.join(', '))}">↪️ ${esc(chKo.join('·'))}</span>`);
+    mainChips.push(`<span class="b mid" title="외부 중계 유입 경로(참고 전용)">↪️ 유입 경로: ${esc(chKo.join('·'))}</span>`);
   }
+
+  // 2) 연결 근거 (쉬운 한글 요약 — 원시 코드 제외)
+  const linkReasons=[];
+  if(revList.length){
+    const r0=revList[0];
+    const stLow=String(r0.status||'').trim().toLowerCase();
+    const rfLow=String(r0.recovered_from||'').trim().toLowerCase();
+    if(stLow==='present'){
+      if(rfLow==='http_cache_etag'||rfLow==='cache')linkReasons.push('같은 브라우저 캐시 재확인');
+      else if(rfLow==='current'||rfLow==='local'||rfLow==='idb'||rfLow==='session')linkReasons.push('같은 브라우저 저장소 재확인');
+      else linkReasons.push('같은 브라우저 재확인');
+    }else if(stLow==='restored'){
+      linkReasons.push(rfLow==='http_cache_etag'?'브라우저 캐시로 재방문 복구':'브라우저 저장소 복구 확인');
+    }else if(stLow==='issued'){
+      linkReasons.push('새 방문 표식 발급');
+    }else if(stLow==='conflict'){
+      linkReasons.push('브라우저 표식 충돌 감지');
+    }else{
+      linkReasons.push(`브라우저 재방문 ${jevKoRevisitStatus(stLow)}`);
+    }
+  }
+  if(fp4s.length)linkReasons.push('초정밀 기기지문 일치');
+  if(fp4x.length)linkReasons.push('하드웨어 교차지문 일치');
+  if(visitIds.length&&!linkReasons.length)linkReasons.push('동일 방문 흐름 연결');
+  const mismatchCnt=cons.filter(x=>x.status==='mismatch').length;
+  if(cons.length&&!mismatchCnt&&!linkReasons.length)linkReasons.push('기기 환경 일관성 정상');
+  else if(cons.length&&!mismatchCnt)linkReasons.push('기기 환경 정상 확인');
+  if(linkReasons.length){
+    mainChips.push(`<span class="b ok" title="같은 방문자로 연결한 쉬운 근거 요약입니다. (참고 전용 · 자동판정 제외)">🔗 연결 근거: ${esc(linkReasons.join(' + '))}</span>`);
+  }
+  if(mismatchCnt)mainChips.push(`<span class="b wait" title="기기 환경 일관성 검증 불일치(참고 전용)">⚙️ 기기 환경 불일치 ${mismatchCnt}건</span>`);
+  if(lies.length)mainChips.push(`<span class="b wait" title="위조·노이즈 감지 신호(참고 전용 · 자동판정 제외)">🧪 브라우저 위조·노이즈 의심 ${lies.length}건</span>`);
+  if(marks.length)mainChips.push(`<span class="b wait" title="행동 표식(참고 전용)">🎯 특수 행동 표식 ${marks.length}건</span>`);
+
+  // 3) 원시 기술 단서는 접힘 details 안으로 이동
+  const techRows=[];
+  if(visitIds.length)techRows.push(`<span class="b mid">방문연결 ID: <code>${esc(visitIds.join(', '))}</code></span>`);
+  if(chSrcs.length)techRows.push(`<span class="b mid">중계 유입: ${esc(chSrcs.map(jevKoSrcWord).join('·'))}</span>`);
   if(revList.length){
     const r0=revList[0];
     const stKo=jevKoRevisitStatus(r0.status);
-    const rfKo=r0.recovered_from?`(${jevKoRecoveredFrom(r0.recovered_from)})`:'';
-    chips.push(`<span class="b ok" title="브라우저 캐시 꼬리표·다중 저장소 재방문 상태(참고 전용 · 자동판정 제외)">🏷️ 캐시 꼬리표: ${esc(stKo)}${esc(rfKo)}</span>`);
+    const rfRaw=String(r0.recovered_from||'').trim().toLowerCase();
+    const rfKo=rfRaw?(rfRaw==='current'?`${jevKoRecoveredFrom(rfRaw)} · current`:jevKoRecoveredFrom(rfRaw)):'';
+    techRows.push(`<span class="b ok">캐시 꼬리표: ${esc(stKo)}${rfKo?`(${esc(rfKo)})`:''}</span>`);
   }
-  if(fp4s.length||fp4x.length)chips.push(`<span class="b mid" title="4세대 초정밀 기기지문·하드웨어 교차지문(참고 전용 · 자동판정 제외)">🧬 ${fp4s.length?'초정밀 기기지문':''}${fp4s.length&&fp4x.length?'·':''}${fp4x.length?'하드웨어 교차지문':''}</span>`);
-  if(lies.length)chips.push(`<span class="b wait" title="위조·노이즈 감지 신호(참고 전용 · 자동판정 제외)">🧪 위조·노이즈 신호 ${lies.length}건</span>`);
-  const mismatchCnt=cons.filter(x=>x.status==='mismatch').length;
-  if(cons.length)chips.push(`<span class="${mismatchCnt?'b wait':'b mid'}" title="기기 일관성 검증(참고 전용)">⚙️ 기기 검증 ${mismatchCnt?`불일치 ${mismatchCnt}건`:`일치 ${cons.length}건`}</span>`);
-  if(marks.length)chips.push(`<span class="b wait" title="행동 표식(참고 전용)">🎯 행동 표식 ${marks.length}건</span>`);
-  if(!chips.length)return '';
-  return `<div class="chips" style="margin-top:3px;gap:3px">${chips.join('')} <span class="sub" style="font-size:10.5px">(참고 전용 · 자동판정 제외)</span></div>`;
+  if(fp4s.length)techRows.push(`<span class="b mid">초정밀 기기지문: <code>${esc(fp4s.map(x=>String(x).slice(0,16)).join(', '))}</code></span>`);
+  if(fp4x.length)techRows.push(`<span class="b mid">하드웨어 교차지문: <code>${esc(fp4x.map(x=>String(x).slice(0,16)).join(', '))}</code></span>`);
+  if(cons.length)techRows.push(`<span class="${mismatchCnt?'b wait':'b mid'}">기기 일관성 검증(consistency): ${mismatchCnt?`불일치 ${mismatchCnt}건`:`일치 ${cons.length}건`}</span>`);
+  if(lies.length)techRows.push(`<span class="b wait">위조·노이즈: ${esc(lies.join(', '))}</span>`);
+  if(marks.length)techRows.push(`<span class="b wait">행동 표식: ${esc(marks.join(', '))}</span>`);
+
+  const detailsHtml=techRows.length
+    ?`<details class="jw-tech-clues" onclick="event.stopPropagation()"><summary>기술 단서 상세 보기 (참고 전용)</summary><div class="chips" style="margin-top:4px;gap:3px;flex-wrap:wrap">${techRows.join('')} <span class="sub" style="font-size:10.5px">자동판정 제외</span></div></details>`
+    :'';
+  return `<div style="margin-top:3px"><div class="chips" style="gap:3px">${mainChips.join('')}</div>${detailsHtml}</div>`;
 }
 function trafficBuildUnifiedPersonas(events){
   const seenEid=new Set();
@@ -11753,7 +11822,7 @@ function jevWatchClarityProjKey(rowOrItem){
   else if(ad)site='implant';
   else if(Array.isArray(rowOrItem.sites)&&rowOrItem.sites.length===1)site=String(rowOrItem.sites[0]||'').trim().toLowerCase();
   if(!site)return '';
-  if(site==='homepage')return String(projMap.homepage||'ztdrdbe1m8').toLowerCase();
+  if(site==='homepage'||site==='tistory')return String(projMap.homepage||'ztdrdbe1m8').toLowerCase();
   if(site==='landing'||site==='implant'||site==='ortho')return String(projMap.landing||'ztdr9m0tp8').toLowerCase();
   return 'site:'+site;
 }
@@ -12381,13 +12450,575 @@ function jevWatchReentryTimelineHtml(rel){
     </details>
   </div>`;
 }
-function jevWatchDetailHtml({item,mkFeed,isOwner,labelMap,rowKey,settings,priorEventsCache}={}){
+function jevWatchSiteInfo(site,ad,path){
+  const s=String(site||'').trim().toLowerCase();
+  const a=String(ad||'').trim().toLowerCase();
+  const p=String(path||'').trim().toLowerCase();
+  if(a==='implant'||s==='implant')return {key:'implant',label:'임플란트 랜딩',badge:'🎯 임플란트 랜딩',cls:'b ok'};
+  if(a==='ortho'||s==='ortho')return {key:'ortho',label:'교정 랜딩',badge:'🎯 교정 랜딩',cls:'b ok'};
+  if(s==='tistory'||a==='tistory')return {key:'tistory',label:'티스토리',badge:'📝 티스토리',cls:'b wait'};
+  if(s==='homepage_ru'||/\/(?:index|price|doctor)_rs\.php/.test(p))return {key:'homepage_ru',label:'러시아어 홈',badge:'🇷🇺 러시아어 홈',cls:'b mid'};
+  if(s==='homepage'||a==='homepage')return {key:'homepage',label:'공식홈',badge:'🌐 공식홈',cls:'b ok'};
+  if(s==='landing'||a==='landing')return {key:'landing',label:'상담 랜딩',badge:'🎯 상담 랜딩',cls:'b ok'};
+  if(s==='bio'||a==='bio')return {key:'bio',label:'바이오허브',badge:'🔗 바이오허브',cls:'b mid'};
+  if(s==='relay'||a==='relay')return {key:'relay',label:'중계링크',badge:'↪️ 중계링크',cls:'b mid'};
+  if(a&&a!=='unknown')return {key:a,label:'상담 랜딩',badge:'🎯 상담 랜딩',cls:'b ok'};
+  return {key:'homepage',label:'공식홈',badge:'🌐 공식홈',cls:'b mid'};
+}
+function jevWatchSitePathLabel(path,siteInfo){
+  const p=String(path||'').trim();
+  if((!p||p==='/'||p==='/index.php')&&siteInfo&&siteInfo.key&&siteInfo.key!=='homepage'){
+    return `${siteInfo.label} 메인`;
+  }
+  return jevWatchPathLabel(p);
+}
+function jevWatchClarityProjForSite(site,ad){
+  const projMap=(typeof TRAFFIC_CLARITY_PROJECTS==='object'&&TRAFFIC_CLARITY_PROJECTS)
+    ?TRAFFIC_CLARITY_PROJECTS
+    :{homepage:'ztdrdbe1m8',tistory:'ztdrdbe1m8',landing:'ztdr9m0tp8',implant:'ztdr9m0tp8',ortho:'ztdr9m0tp8'};
+  const s=String(site||'').trim().toLowerCase();
+  const a=String(ad||'').trim().toLowerCase();
+  const pick=k=>{
+    if(k==='homepage'||k==='homepage_ru'||k==='tistory')return String(projMap.homepage||'ztdrdbe1m8').toLowerCase();
+    if(k==='landing'||k==='implant'||k==='ortho')return String(projMap.landing||'ztdr9m0tp8').toLowerCase();
+    return '';
+  };
+  return pick(s)||pick(a)||'';
+}
+function jevWatchResolveClarity(obj,fallbackSite){
+  if(!obj||typeof obj!=='object')return {playerUrl:'',recordingsUrl:'',cid:'',csid:'',proj:''};
+  const d=(obj.detail&&typeof obj.detail==='object')?obj.detail:{};
+  const PLAYER_RE=/^https:\/\/clarity\.microsoft\.com\/player\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)\/([A-Za-z0-9_-]+)$/;
+  const REC_RE=/^https:\/\/clarity\.microsoft\.com\/projects\/view\/([A-Za-z0-9_-]+)\/impressions$/;
+  const rawPlayer=String(obj.clarity_player_url||d.clarity_player_url||'').trim();
+  const rawRec=String(obj.clarity_recordings_url||d.clarity_recordings_url||'').trim();
+  const pm=PLAYER_RE.exec(rawPlayer);
+  const rm=REC_RE.exec(rawRec);
+  let playerUrl=pm?rawPlayer:'';
+  let recordingsUrl=rm?rawRec:'';
+  const rawCid=String(obj.clarity_id||d.clarity_id||(pm?pm[2]:'')||'').trim();
+  const normCid=(typeof trafficNormalizeClarityId==='function')?trafficNormalizeClarityId(rawCid):rawCid.split(/[\^|]/)[0].trim();
+  const cid=/^[A-Za-z0-9_-]{4,64}$/.test(normCid)?normCid:'';
+  const rawCsid=String(obj.clarity_session_id||d.clarity_session_id||(pm?pm[3]:'')||'').trim();
+  const csid=/^[A-Za-z0-9_-]{3,64}$/.test(rawCsid)?rawCsid:'';
+  const explicitProj=String(obj.clarity_project||d.clarity_project||'').trim();
+  let proj=(pm?pm[1]:'')||(rm?rm[1]:'')||(/^[A-Za-z0-9_-]{4,32}$/.test(explicitProj)?explicitProj:'');
+  if(!proj){
+    const siteList=Array.isArray(obj.sites)?obj.sites.filter(Boolean):[];
+    const sCand=String(d.site||obj.site||obj.first_site||(siteList.length===1?siteList[0]:'')||fallbackSite||'').trim();
+    const aCand=String(obj.ad||obj.first_ad||d.ad||'').trim();
+    proj=jevWatchClarityProjForSite(sCand,aCand);
+    if(!proj&&siteList.length){
+      for(let i=0;i<siteList.length;i++){
+        const p=jevWatchClarityProjForSite(siteList[i],'');
+        if(p){proj=p;break;}
+      }
+    }
+    if(!proj&&!sCand&&!aCand&&!siteList.length){
+      const fic=String(obj.first_inflow_channel||'').trim().toLowerCase();
+      const exList=Array.isArray(obj.exemption_reasons)?obj.exemption_reasons.map(x=>String(x||'').trim().toLowerCase()):[];
+      if(fic==='tistory'||fic==='tistory_relay'||exList.includes('tistory'))proj=jevWatchClarityProjForSite('tistory','');
+      else if(exList.includes('landing_implant_ad')||exList.includes('landing_ortho_ad'))proj=jevWatchClarityProjForSite('landing','');
+    }
+  }
+  const hasClaritySignal=Boolean(playerUrl||recordingsUrl||cid||csid);
+  if(hasClaritySignal&&proj){
+    if(!playerUrl&&cid&&csid){
+      const synthP=`https://clarity.microsoft.com/player/${proj}/${cid}/${csid}`;
+      if(PLAYER_RE.test(synthP))playerUrl=synthP;
+    }
+    if(!recordingsUrl){
+      const synthR=`https://clarity.microsoft.com/projects/view/${proj}/impressions`;
+      if(REC_RE.test(synthR))recordingsUrl=synthR;
+    }
+  }
+  if(!PLAYER_RE.test(playerUrl))playerUrl='';
+  if(!REC_RE.test(recordingsUrl))recordingsUrl='';
+  return {playerUrl,recordingsUrl,cid,csid,proj};
+}
+function jevWatchClarityButtonsHtml(cl,opts){
+  const c=cl||{};
+  const compact=Boolean(opts&&opts.compact);
+  const stop=Boolean(opts&&opts.stopProp);
+  const onStop=stop?' onclick="event.stopPropagation()"':'';
+  const btns=[];
+  if(c.playerUrl){
+    btns.push(`<a class="mini stamp" href="${esc(c.playerUrl)}" target="_blank" rel="noopener noreferrer"${onStop} style="text-decoration:none">${compact?'🎥 Clarity':'🎥 Clarity 영상 바로 보기'}</a>`);
+  }
+  if(c.recordingsUrl){
+    const cls=c.playerUrl?'mini':'mini stamp';
+    btns.push(`<a class="${cls}" href="${esc(c.recordingsUrl)}" target="_blank" rel="noopener noreferrer"${onStop} style="text-decoration:none">${compact?'📺 Clarity 목록':'📺 Clarity 녹화목록'}</a>`);
+  }
+  if(c.cid){
+    btns.push(`<button type="button" class="mini" title="Clarity 사용자 ID 복사 (녹화목록 필터에 붙여넣기)" onclick="event.stopPropagation();jevWatchCopyCid('${jevJsArg(c.cid)}')">📋 ${compact?`ID: ${esc(c.cid)}`:`Clarity ID: ${esc(c.cid)}`}</button>`);
+  }
+  return btns.join('');
+}
+function jevWatchTimelineEvKo(evType){
+  const k=String(evType||'').trim().toLowerCase();
+  return ({
+    page_view:'페이지 열람',
+    page_enter:'진입',
+    page_exit:'이탈',
+    offer_popup_show:'혜택 팝업 노출',
+    offer_popup_close:'혜택 팝업 닫기',
+    offer_popup_click:'혜택 팝업 클릭',
+    popup_show:'팝업 노출',
+    popup_slide:'팝업 넘김',
+    popup_action:'팝업 닫기/클릭',
+    section_view:'구역 열람',
+    section_dwell:'구역 체류',
+    click:'클릭',
+    scroll:'스크롤',
+    scroll_depth:'스크롤',
+    revisit_marker:'재방문 캐시 확인',
+    clarity_link:'Clarity 연결',
+    price_item:'수가 확인',
+    tab_click:'탭 이동',
+    tab_hide:'탭 이탈',
+    video_play:'영상 재생',
+    video_pause:'영상 정지',
+    video_end:'영상 완료',
+    channel_visit:'중계 링크 접속',
+    banned_blocked:'차단됨',
+    home_403:'공식홈 403 차단',
+    crawler_403:'크롤러 403 차단'
+  })[k]||String(evType||'활동');
+}
+function jevWatchBlockReasonKo(reason){
+  const r=String(reason||'').trim().toLowerCase();
+  if(!r)return '';
+  const map={
+    ip:'동일 IP 차단',
+    vid:'동일 브라우저(vid)',
+    fp2:'정밀지문 v2 일치',
+    fp3:'정밀지문 v3 일치',
+    fp4_strict:'초정밀 기기지문 일치',
+    fp:'기기지문 일치',
+    net6:'IPv6 망 차단'
+  };
+  return Object.prototype.hasOwnProperty.call(map,r)?map[r]:r;
+}
+function jevWatchInflowDisplay(inflowChannel,inapp,refHost,fallbackChannel){
+  const ic=String(inflowChannel||'').trim().toLowerCase();
+  const ia=String(inapp||'').trim().toLowerCase();
+  const rh=String(refHost||'').trim();
+  const inappKoMap={daangn:'당근 앱',kakao:'카카오 앱',naver:'네이버 앱',instagram:'인스타 앱',ig:'인스타 앱',fb:'페북 앱',facebook:'페북 앱',band:'밴드 앱',line:'라인 앱'};
+  const iaKo=Object.prototype.hasOwnProperty.call(inappKoMap,ia)?inappKoMap[ia]:(ia?ia+' 앱':'');
+  let base='';
+  if(ic)base=jevKoInflowChannel(ic);
+  else if(ia==='daangn')base='당근마켓';
+  else if(ia==='kakao')base='카카오';
+  else if(ia==='naver')base='네이버 앱';
+  else if(fallbackChannel)base=jevKoChannel(fallbackChannel);
+  else base='직접방문';
+  if(iaKo&&!base.includes(iaKo.replace(' 앱','')))base=`${base} (${iaKo})`;
+  if(rh&&!base.includes(rh))base=`${base} · ${rh}`;
+  return base;
+}
+function jevWatchGroupLandingTimeline(rows){
+  if(!Array.isArray(rows)||!rows.length)return [];
+  const seen=new Set();
+  const clean=[];
+  rows.forEach(r=>{
+    if(!r||typeof r!=='object'||jwIsExcludedLandingEvent(r))return;
+    const d=(r.detail&&typeof r.detail==='object')?r.detail:{};
+    const eid=typeof d.event_id==='string'?d.event_id.trim():'';
+    const sig=eid?('eid:'+eid):[r.created_at||'',r.ip||'',r.event_type||'',d.path||'',r.stay_sec||0,d.section_key||'',d.reason||''].join('|');
+    if(seen.has(sig))return;
+    seen.add(sig);
+    const ms=jevWatchParseSortMs(r.created_at);
+    clean.push({r,d,ms:Number.isFinite(ms)?ms:0});
+  });
+  clean.sort((a,b)=>{
+    if(a.ms&&b.ms&&a.ms!==b.ms)return a.ms-b.ms;
+    return String((a.r&&a.r.created_at)||'').localeCompare(String((b.r&&b.r.created_at)||''));
+  });
+  const GAP_MS=30*60*1000;
+  const groups=[];
+  let cur=null;
+  clean.forEach(({r,d,ms})=>{
+    const day=ms>0?new Date(ms+9*3600*1000).toISOString().slice(0,10):'unknown';
+    if(!cur||(ms>0&&cur.lastMs>0&&(ms-cur.lastMs)>GAP_MS)||(!ms&&cur.day!==day)){
+      cur={
+        day,started_at:r.created_at||'',ended_at:r.created_at||'',firstMs:ms,lastMs:ms,
+        ip:String(r.ip||'').trim(),ips:[],siteRaw:'',adRaw:'',entryPath:'',entryTitle:'',
+        inflow_channel:'',inapp:'',ref_host:'',fallbackChannel:'',
+        paths:[],sections:[],sectionDwell:Object.create(null),sidMaxStay:Object.create(null),
+        events:[],vids:new Set(),fp2s:new Set(),fp3s:new Set(),fp4s:new Set(),visitIds:new Set(),
+        clarity_id:'',clarity_session_id:'',clarity_project:'',blocked:false,blockReasons:[]
+      };
+      groups.push(cur);
+    }
+    if(r.created_at&&(!cur.started_at||r.created_at<cur.started_at)){cur.started_at=r.created_at;if(ms>0)cur.firstMs=ms;}
+    if(r.created_at&&(!cur.ended_at||r.created_at>cur.ended_at)){cur.ended_at=r.created_at;if(ms>0)cur.lastMs=ms;}
+    const ip=String(r.ip||'').trim();
+    if(ip){if(!cur.ip)cur.ip=ip;if(!cur.ips.includes(ip))cur.ips.push(ip);}
+    const siteVal=String(d.origin_key||d.site||'').trim();
+    const adVal=String(r.ad||d.ad||'').trim();
+    if(!cur.siteRaw&&siteVal)cur.siteRaw=siteVal;
+    if(!cur.adRaw&&adVal)cur.adRaw=adVal;
+    const pVal=String(d.path||'').trim();
+    if(pVal){if(!cur.entryPath)cur.entryPath=pVal;if(!cur.paths.includes(pVal)&&cur.paths.length<12)cur.paths.push(pVal);}
+    const tVal=String(d.title||'').trim();
+    if(tVal&&!cur.entryTitle)cur.entryTitle=tVal;
+    if(!cur.inflow_channel&&d.inflow_channel)cur.inflow_channel=String(d.inflow_channel).trim();
+    if(!cur.inapp&&d.inapp)cur.inapp=String(d.inapp).trim();
+    if(!cur.ref_host&&d.ref_host)cur.ref_host=String(d.ref_host).trim();
+    let ck=r.click_ids;if(typeof ck==='string'){try{ck=JSON.parse(ck);}catch(_){ck=null;}}
+    if(!cur.fallbackChannel){
+      if(ck&&typeof ck==='object'&&(ck.gclid||ck.n_media||ck.n_ad||ck.fbclid))cur.fallbackChannel='paid_search';
+      else if(d.src&&d.src!=='direct')cur.fallbackChannel=String(d.src);
+      else if(r.utm_source)cur.fallbackChannel=String(r.utm_source);
+    }
+    const sid=String(r.session_id||'').trim()||day;
+    const st=Number(r.stay_sec||0);
+    if(st>(cur.sidMaxStay[sid]||0))cur.sidMaxStay[sid]=st;
+    if(d.section_key){
+      const sk=String(d.section_key).trim();
+      if(sk&&!cur.sections.includes(sk))cur.sections.push(sk);
+    }
+    if(d.section_dwell&&typeof d.section_dwell==='object'){
+      Object.entries(d.section_dwell).forEach(([sk,dv])=>{
+        if(!sk)return;
+        if(!cur.sections.includes(sk))cur.sections.push(sk);
+        const n=Number(dv||0);
+        if(n>(cur.sectionDwell[sk]||0))cur.sectionDwell[sk]=n;
+      });
+    }
+    if(d.slide_id&&/^popup_/.test(String(r.event_type||''))){
+      const pk='popup:'+String(d.slide_id);
+      if(!cur.sections.includes(pk))cur.sections.push(pk);
+    }
+    if(d.vid&&typeof d.vid==='string')cur.vids.add(d.vid.trim().toLowerCase());
+    if(d.device_fp_v2&&typeof d.device_fp_v2==='string'&&/^fp2_/i.test(d.device_fp_v2))cur.fp2s.add(d.device_fp_v2.trim().toLowerCase());
+    if(d.device_fp_v3&&typeof d.device_fp_v3==='string'&&/^fp3_/i.test(d.device_fp_v3))cur.fp3s.add(d.device_fp_v3.trim().toLowerCase());
+    if(d.fp4_strict&&typeof d.fp4_strict==='string'&&/^fp4s_/i.test(d.fp4_strict))cur.fp4s.add(d.fp4_strict.trim().toLowerCase());
+    if(d.visit_id&&typeof d.visit_id==='string'&&/^v6visit_/i.test(d.visit_id))cur.visitIds.add(d.visit_id.trim().toLowerCase());
+    if(d.clarity_id){
+      const nc=(typeof trafficNormalizeClarityId==='function')?trafficNormalizeClarityId(d.clarity_id):String(d.clarity_id).trim();
+      if(nc&&!cur.clarity_id)cur.clarity_id=nc;
+    }
+    if(d.clarity_session_id&&!cur.clarity_session_id)cur.clarity_session_id=String(d.clarity_session_id).trim();
+    if(d.clarity_project&&!cur.clarity_project)cur.clarity_project=String(d.clarity_project).trim();
+    const et=String(r.event_type||'').trim();
+    if(et==='banned_blocked'){
+      cur.blocked=true;
+      if(d.reason&&!cur.blockReasons.includes(String(d.reason)))cur.blockReasons.push(String(d.reason));
+    }
+    if(cur.events.length<40){
+      cur.events.push({
+        at:String(r.created_at||''),
+        type:et,
+        typeKo:jevWatchTimelineEvKo(et),
+        path:pVal,
+        title:tVal,
+        label:String(d.label||'').trim(),
+        section_key:String(d.section_key||'').trim(),
+        stay_sec:st,
+        reason:String(d.reason||'').trim(),
+        depth:d.depth!=null?Number(d.depth):(d.max_depth!=null?Number(d.max_depth):null)
+      });
+    }
+  });
+
+  // Compute link_basis across visits in chronological order
+  const seenVids=new Set(),seenFp2=new Set(),seenFp3=new Set(),seenFp4=new Set(),seenCids=new Set(),seenIps=new Set();
+  return groups.map((g,idx)=>{
+    const sumStay=Object.keys(g.sidMaxStay).reduce((acc,k)=>acc+g.sidMaxStay[k],0);
+    const spanSec=(g.firstMs>0&&g.lastMs>g.firstMs)?Math.round((g.lastMs-g.firstMs)/1000):0;
+    const siteInfo=jevWatchSiteInfo(g.siteRaw,g.adRaw,g.entryPath);
+    const clarity=jevWatchResolveClarity({
+      clarity_id:g.clarity_id,
+      clarity_session_id:g.clarity_session_id,
+      clarity_project:g.clarity_project,
+      site:g.siteRaw,
+      ad:g.adRaw
+    },siteInfo.key);
+    const basis=[];
+    if(idx===0){
+      basis.push('최초 진입');
+    }else{
+      if(Array.from(g.vids).some(v=>seenVids.has(v)))basis.push('같은 브라우저(vid)');
+      if(Array.from(g.fp4s).some(f=>seenFp4.has(f)))basis.push('초정밀 기기지문');
+      if(Array.from(g.fp3s).some(f=>seenFp3.has(f))||Array.from(g.fp2s).some(f=>seenFp2.has(f)))basis.push('정밀 기기지문');
+      if(clarity.cid&&seenCids.has(clarity.cid))basis.push('Clarity ID');
+      if(g.ips.some(ip=>seenIps.has(ip)))basis.push('동일 IP');
+    }
+    g.vids.forEach(v=>seenVids.add(v));
+    g.fp2s.forEach(f=>seenFp2.add(f));
+    g.fp3s.forEach(f=>seenFp3.add(f));
+    g.fp4s.forEach(f=>seenFp4.add(f));
+    if(clarity.cid)seenCids.add(clarity.cid);
+    g.ips.forEach(ip=>seenIps.add(ip));
+    return {
+      index:idx+1,
+      started_at:g.started_at,
+      ended_at:g.ended_at,
+      ip:g.ip||'-',
+      ips:g.ips,
+      siteInfo,
+      inflowLabel:jevWatchInflowDisplay(g.inflow_channel,g.inapp,g.ref_host,g.fallbackChannel),
+      entryPath:g.entryPath||'/',
+      entryTitle:g.entryTitle||'',
+      paths:g.paths,
+      sections:g.sections.slice(0,12),
+      sectionDwell:g.sectionDwell,
+      dwell_sec:Math.max(sumStay,spanSec),
+      events:g.events,
+      clarity,
+      blocked:g.blocked,
+      blockReasons:g.blockReasons,
+      link_basis:basis.join(' · ')
+    };
+  });
+}
+function jevWatchBuildVisitsFromItem(item){
+  if(!item||!Array.isArray(item.visit_timeline)||!item.visit_timeline.length)return [];
+  const sorted=item.visit_timeline.slice().sort((a,b)=>{
+    const ma=jevWatchParseSortMs(a&&a.started_at),mb=jevWatchParseSortMs(b&&b.started_at);
+    if(Number.isFinite(ma)&&Number.isFinite(mb)&&ma!==mb)return ma-mb;
+    return String((a&&a.started_at)||'').localeCompare(String((b&&b.started_at)||''));
+  });
+  return sorted.map((v,idx)=>{
+    const siteInfo=jevWatchSiteInfo(v.site,v.ad,v.path);
+    const clarity=jevWatchResolveClarity({
+      clarity_id:v.clarity_id,
+      clarity_session_id:v.clarity_session_id,
+      clarity_player_url:v.clarity_player_url,
+      clarity_recordings_url:v.clarity_recordings_url,
+      site:v.site,
+      ad:v.ad
+    },siteInfo.key);
+    const evList=Array.isArray(v.events)?v.events.map(e=>typeof e==='string'?{at:'',type:e,typeKo:jevWatchTimelineEvKo(e)}:{
+      at:String((e&&e.at)||''),
+      type:String((e&&e.type)||''),
+      typeKo:jevWatchTimelineEvKo((e&&e.type)||''),
+      path:String((e&&e.path)||''),
+      title:String((e&&e.title)||''),
+      label:String((e&&e.label)||''),
+      section_key:String((e&&e.section_key)||''),
+      stay_sec:Number((e&&e.stay_sec)||0),
+      reason:String((e&&e.reason)||'')
+    }):[];
+    return {
+      index:idx+1,
+      started_at:String(v.started_at||''),
+      ended_at:String(v.ended_at||v.started_at||''),
+      ip:String(v.ip||item.ip||'-'),
+      ips:v.ip?[String(v.ip)]:[],
+      siteInfo,
+      inflowLabel:jevWatchInflowDisplay(v.inflow_channel,v.inapp,v.ref_host,''),
+      entryPath:String(v.path||'/'),
+      entryTitle:String(v.title||''),
+      paths:v.path?[String(v.path)]:[],
+      sections:Array.isArray(v.sections)?v.sections.filter(Boolean):[],
+      sectionDwell:Object.create(null),
+      dwell_sec:Number(v.dwell_sec||0),
+      events:evList,
+      clarity,
+      blocked:evList.some(e=>e.type==='banned_blocked'),
+      blockReasons:[],
+      link_basis:Array.isArray(v.link_basis)?v.link_basis.join(' · '):String(v.link_basis||(idx===0?'최초 진입':''))
+    };
+  });
+}
+const _JEV_TIMELINE_FALLBACK_CACHE=Object.create(null);
+function jevWatchTimelineCache(){
+  if(typeof window!=='undefined'){
+    if(!window._jevVisitorTimelineCache)window._jevVisitorTimelineCache=Object.create(null);
+    return window._jevVisitorTimelineCache;
+  }
+  return _JEV_TIMELINE_FALLBACK_CACHE;
+}
+function jevWatchEnsureVisitorTimeline(item,force){
+  if(typeof ME==='undefined'||!ME||ME.role!=='owner')return Promise.resolve();
+  if(typeof sb==='undefined'||!sb||typeof sb.from!=='function')return Promise.resolve();
+  if(!item||typeof item!=='object')return Promise.resolve();
+  const rk=jevWatchRowKeyOf(item);
+  if(!rk)return Promise.resolve();
+  const cache=jevWatchTimelineCache();
+  const cur=cache[rk];
+  if(!force&&cur&&(cur.status==='loading'||cur.status==='ready'))return Promise.resolve();
+  const normIps=Array.from(new Set([item.ip,...(Array.isArray(item.ips)?item.ips:[])].map(x=>typeof jevWatchNormIp==='function'?jevWatchNormIp(x):String(x||'').trim()).filter(Boolean)));
+  const rawIps=Array.from(new Set([item.ip,...(Array.isArray(item.ips)?item.ips:[])].map(x=>String(x||'').trim()).filter(Boolean)));
+  const queryIps=Array.from(new Set([...normIps,...rawIps])).slice(0,25);
+  const queryVids=Array.from(new Set([item.vid,...(Array.isArray(item.vids)?item.vids:[])].map(x=>String(x||'').trim()).filter(v=>/^v_[a-z0-9_-]{3,48}$/i.test(v)))).slice(0,5);
+  if(!queryIps.length&&!queryVids.length)return Promise.resolve();
+  cache[rk]={status:'loading',rows:[],visits:[],truncated:false,error:''};
+  const cols='id,created_at,ip,ad,session_id,event_type,stay_sec,detail,utm_source,click_ids,country,city,user_agent';
+  const fetchByIps=async()=>{
+    if(!queryIps.length)return {rows:[],truncated:false};
+    const PAGE=500,MAX_PAGES=4,all=[];
+    let truncated=false;
+    for(let p=0;p<MAX_PAGES;p++){
+      let q=sb.from('landing_events').select(cols);
+      if(queryIps.length===1&&typeof q.eq==='function')q=q.eq('ip',queryIps[0]);
+      else if(typeof q.in==='function')q=q.in('ip',queryIps);
+      else if(typeof q.eq==='function')q=q.eq('ip',queryIps[0]);
+      if(typeof q.order==='function')q=q.order('created_at',{ascending:true});
+      const res=(typeof q.range==='function')?await q.range(p*PAGE,(p+1)*PAGE-1):await (typeof q.limit==='function'?q.limit(PAGE):q);
+      if(res&&res.error)throw new Error(res.error.message||'조회 오류');
+      const chunk=(res&&Array.isArray(res.data))?res.data:[];
+      all.push(...chunk);
+      if(typeof q.range!=='function'||chunk.length<PAGE)break;
+      if(p===MAX_PAGES-1&&chunk.length>=PAGE)truncated=true;
+    }
+    return {rows:all,truncated};
+  };
+  const fetchByVids=async()=>{
+    if(!queryVids.length)return [];
+    const out=[];
+    for(let i=0;i<queryVids.length;i++){
+      try{
+        let q=sb.from('landing_events').select(cols);
+        if(typeof q.eq!=='function')continue;
+        q=q.eq('detail->>vid',queryVids[i]);
+        if(typeof q.order==='function')q=q.order('created_at',{ascending:true});
+        if(typeof q.limit==='function')q=q.limit(400);
+        const res=await q;
+        if(res&&!res.error&&Array.isArray(res.data))out.push(...res.data);
+      }catch(_){}
+    }
+    return out;
+  };
+  return Promise.all([fetchByIps(),fetchByVids()]).then(([ipRes,vidRows])=>{
+    const combined=[...(ipRes.rows||[]),...(vidRows||[])].filter(r=>r&&typeof r==='object'&&!jwIsExcludedLandingEvent(r));
+    const visits=jevWatchGroupLandingTimeline(combined);
+    cache[rk]={status:'ready',rows:combined,visits,truncated:Boolean(ipRes.truncated),error:''};
+  }).catch(e=>{
+    cache[rk]={status:'error',rows:[],visits:[],truncated:false,error:String((e&&e.message)||e)};
+  }).then(()=>{
+    if(typeof window!=='undefined'&&window._jevWatchLastArgs){
+      const st=jevWatchMkState(window._jevWatchLastArgs.mkFeed);
+      if(!st.selectedRowKey||st.selectedRowKey===rk)jevWatchRerenderDetailOnly();
+    }
+  });
+}
+function jevWatchRefreshVisitorTimeline(){
+  if(typeof window==='undefined'||!window._jevWatchLastArgs)return;
+  const args=window._jevWatchLastArgs;
+  const st=jevWatchMkState(args.mkFeed);
+  const {items}=jevWatchGetSortedItems(args.report);
+  const activeItem=items.find(it=>jevWatchRowKeyOf(it)===st.selectedRowKey)||items[0]||null;
+  if(activeItem)jevWatchEnsureVisitorTimeline(activeItem,true);
+}
+function jevWatchVisitorTimelineHtml({item,timelineEntry}={}){
+  if(!item)return '';
+  const liveReady=Boolean(timelineEntry&&timelineEntry.status==='ready'&&Array.isArray(timelineEntry.visits)&&timelineEntry.visits.length);
+  const itemVisits=jevWatchBuildVisitsFromItem(item);
+  const visits=liveReady?timelineEntry.visits:itemVisits;
+  const isLoading=Boolean(timelineEntry&&timelineEntry.status==='loading');
+  const errMsg=timelineEntry&&timelineEntry.status==='error'?String(timelineEntry.error||''):'';
+
+  const firstV=visits.length?visits[0]:null;
+  const lastV=visits.length?visits[visits.length-1]:null;
+  const firstAtRaw=(firstV&&firstV.started_at)||item.first_seen||(Array.isArray(item.visit_dates)&&item.visit_dates.length?item.visit_dates.slice().sort()[0]:'')||item.last_seen||'';
+  const lastAtRaw=(lastV&&lastV.ended_at)||item.last_seen||firstAtRaw||'';
+  const firstSiteInfo=firstV?firstV.siteInfo:jevWatchSiteInfo(item.first_site||(Array.isArray(item.sites)&&item.sites[0])||'',item.first_ad||item.ad||'','');
+  const firstInflow=firstV?firstV.inflowLabel:jevWatchInflowDisplay(item.first_inflow_channel,'',item.first_ref_host,item.traffic_source);
+  const firstPathTxt=firstV?(firstV.entryTitle?`${jevWatchSitePathLabel(firstV.entryPath,firstV.siteInfo)} · ${firstV.entryTitle.slice(0,28)}`:`${jevWatchSitePathLabel(firstV.entryPath,firstV.siteInfo)} (${firstV.entryPath.slice(0,28)})`):'-';
+  const totalVisitsCnt=visits.length||Number(item.visits_30d||0);
+  const totalDwellSec=visits.length?visits.reduce((acc,v)=>acc+Number(v.dwell_sec||0),0):Number(item.total_dwell_sec||0);
+  const allSites=Array.from(new Set([
+    ...visits.map(v=>v.siteInfo&&v.siteInfo.label).filter(Boolean),
+    ...(Array.isArray(item.sites)?item.sites.map(s=>jevWatchSiteInfo(s,'','').label):[])
+  ]));
+  const ipCount=Array.from(new Set([
+    ...(Array.isArray(item.ips)?item.ips:(item.ip?[item.ip]:[])),
+    ...visits.map(v=>v.ip).filter(x=>x&&x!=='-')
+  ])).length;
+
+  const stripHtml=`<div class="jw-tl-strip">
+    <div class="jw-tl-stat">
+      <div class="jw-tl-stat-ttl">🚪 최초 진입</div>
+      <div><b>${esc(firstAtRaw?jevWatchFmtDtKst(firstAtRaw):'미기록')}</b> <span class="${esc(firstSiteInfo.cls)}" style="font-size:10.5px">${esc(firstSiteInfo.badge)}</span></div>
+      <div class="sub">유입: ${esc(firstInflow)}</div>
+      <div class="sub" title="${esc((firstV&&firstV.entryTitle)||firstPathTxt)}">진입 페이지: ${esc(firstPathTxt)}</div>
+    </div>
+    <div class="jw-tl-stat">
+      <div class="jw-tl-stat-ttl">🕒 최근 접속</div>
+      <div><b>${esc(lastAtRaw?jevWatchFmtDtKst(lastAtRaw):'미기록')}</b></div>
+      <div class="sub">IP: <span class="jw-ip">${esc((lastV&&lastV.ip)||item.ip||'-')}</span></div>
+      ${lastV?`<div class="sub">${esc(lastV.siteInfo.label)} · ${esc(lastV.inflowLabel)}</div>`:''}
+    </div>
+    <div class="jw-tl-stat">
+      <div class="jw-tl-stat-ttl">📊 총 방문 회차</div>
+      <div><b>총 ${esc(String(totalVisitsCnt))}회차</b> · ${esc(jevWatchFmtDwell(totalDwellSec))}</div>
+      <div class="sub">관측 IP ${esc(String(ipCount||1))}개${allSites.length?` · ${esc(allSites.join(', '))}`:''}</div>
+    </div>
+  </div>`;
+
+  let bodyHtml='';
+  if(visits.length){
+    const cards=visits.map(v=>{
+      const tStart=v.started_at?jevWatchFmtDtKst(v.started_at):'-';
+      const tEnd=v.ended_at?jevWatchFmtDtKst(v.ended_at).slice(6):'';
+      const timeRange=(tEnd&&tStart.slice(6)!==tEnd)?`${tStart}~${tEnd}`:tStart;
+      const clBtns=jevWatchClarityButtonsHtml(v.clarity,{compact:true,stopProp:true});
+      const secChips=(Array.isArray(v.sections)?v.sections:[]).slice(0,8).map(s=>{
+        const m=jevWatchSectionMeta(s);
+        const dw=v.sectionDwell&&v.sectionDwell[s]?` ${jevWatchFmtDwell(v.sectionDwell[s])}`:'';
+        return `<span class="mini" style="font-size:10.5px${m.sens?';border-color:rgba(255,77,79,.45);color:#ff9c9e':''}">${m.sens?'⚠️ ':''}${esc(m.label)}${esc(dw)}</span>`;
+      }).join(' ');
+      const pageLine=v.entryTitle
+        ?`<div class="sub" style="margin-top:3px">📄 ${esc(jevWatchSitePathLabel(v.entryPath,v.siteInfo))} <span style="opacity:.75">(${esc(v.entryPath.slice(0,32))})</span> — <b>${esc(v.entryTitle.slice(0,60))}</b></div>`
+        :(v.paths&&v.paths.length?`<div class="sub" style="margin-top:3px">📄 열람 페이지: ${v.paths.slice(0,5).map(p=>`${esc(jevWatchSitePathLabel(p,v.siteInfo))} (${esc(p.slice(0,24))})`).join(' → ')}</div>`:'');
+      const evHtml=Array.isArray(v.events)&&v.events.length?`<div class="jw-tl-evlist">${v.events.slice(0,18).map(e=>{
+        const eMs=e.at?jevWatchParseSortMs(e.at):NaN;
+        const tm=Number.isFinite(eMs)?new Date(eMs+9*3600*1000).toISOString().slice(11,19):(e.at?trafficCalKstTime(e.at):'');
+        const parts=[];
+        if(e.section_key)parts.push(jevWatchSectionMeta(e.section_key).label);
+        if(e.label)parts.push(`"${e.label}"`);
+        if(e.reason)parts.push(`근거: ${jevWatchBlockReasonKo(e.reason)}`);
+        if(e.depth!=null&&Number.isFinite(e.depth)&&e.depth>0&&(e.type==='scroll_depth'||e.type==='page_exit'))parts.push(`스크롤 ${e.depth}%`);
+        if(e.stay_sec>0)parts.push(jevWatchFmtDwell(e.stay_sec));
+        return `<div class="jw-tl-evrow"><span class="sub" style="min-width:52px">${esc(tm||'-')}</span><b>${esc(e.typeKo||jevWatchTimelineEvKo(e.type))}</b>${e.path?`<span class="sub">${esc(jevWatchSitePathLabel(e.path,v.siteInfo))}</span>`:''}${parts.length?`<span class="sub">· ${esc(parts.join(' · '))}</span>`:''}</div>`;
+      }).join('')}${v.events.length>18?`<div class="sub">… 외 ${v.events.length-18}건 이벤트</div>`:''}</div>`:'';
+      return `<div class="jw-tl-visit${v.blocked?' blocked':''}">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+          <div>
+            <b>${v.index}회차</b> · <b>${esc(timeRange)}</b>
+            <span class="${esc(v.siteInfo.cls)}" style="font-size:10.5px">${esc(v.siteInfo.badge)}</span>
+            <span class="sub">${esc(v.inflowLabel)} · 체류 <b>${esc(jevWatchFmtDwell(v.dwell_sec||0))}</b></span>
+          </div>
+          <div class="chips" style="gap:3px">${clBtns}</div>
+        </div>
+        <div class="sub" style="margin-top:2px">IP: <span class="jw-ip">${esc(v.ip)}</span>${v.link_basis?` · <span style="color:#9fe6e9">연결: ${esc(v.link_basis)}</span>`:''}${v.blocked?` · <span class="b no" style="font-size:10px">🛡️ 차단됨${v.blockReasons.length?` (${esc(v.blockReasons.map(jevWatchBlockReasonKo).join(', '))})`:''}</span>`:''}</div>
+        ${pageLine}
+        ${secChips?`<div class="chips" style="margin-top:4px;gap:3px">${secChips}</div>`:''}
+        ${evHtml}
+      </div>`;
+    }).join('');
+    bodyHtml=`<div class="jw-tl-visits">${cards}</div>`;
+  }else if(isLoading){
+    bodyHtml='<div class="empty" style="margin-top:8px">전체 방문 타임라인(공식홈·랜딩·티스토리)을 불러오는 중…</div>';
+  }else if(errMsg){
+    bodyHtml=`<div class="cal-error" style="margin-top:8px">전체 방문 타임라인 조회 실패: ${esc(errMsg)}</div><button type="button" class="mini" onclick="jevWatchRefreshVisitorTimeline()">다시 시도</button>`;
+  }else{
+    bodyHtml='<div class="empty" style="margin-top:8px">저장된 방문 이벤트 기록을 불러오는 중이거나 기록이 없습니다. <button type="button" class="mini" style="margin-left:6px" onclick="jevWatchRefreshVisitorTimeline()">🔄 지금 불러오기</button></div>';
+  }
+
+  const loadingTag=isLoading?' <span class="b mid" style="font-size:10.5px">불러오는 중…</span>':'';
+  const truncNote=(timelineEntry&&timelineEntry.truncated)?' <span class="sub">(최근 2,000건 기준)</span>':'';
+  return `<div class="jw-tl-card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+      <b style="font-size:13px">🧭 시간순 전체 방문 타임라인 (최초 진입 → 최신순)</b>
+      <div class="chips" style="gap:4px">${loadingTag}${truncNote}<button type="button" class="mini" onclick="jevWatchRefreshVisitorTimeline()">🔄 타임라인 새로고침</button></div>
+    </div>
+    ${stripHtml}
+    ${bodyHtml}
+  </div>`;
+}
+function jevWatchDetailHtml({item,mkFeed,isOwner,labelMap,rowKey,settings,priorEventsCache,timelineCache}={}){
   if(!item)return '<div class="empty">왼쪽 표에서 방문자를 클릭하면 경유지와 초 단위 행동이 여기에 표시됩니다.</div>';
   const st=jevWatchMkState(mkFeed);
   const days=Number(st.days)||7;
   const sessionsAll=(st.sessionsByDays&&Array.isArray(st.sessionsByDays[days]))?st.sessionsByDays[days]:[];
   const matched=jevWatchMatchSessions(item,sessionsAll);
   const rk=rowKey||jevWatchRowKeyOf(item);
+  const tlCacheObj=(timelineCache&&typeof timelineCache==='object')?timelineCache:jevWatchTimelineCache();
+  const timelineEntry=rk?tlCacheObj[rk]:null;
   const ip=String(item.ip||(Array.isArray(item.ips)&&item.ips[0])||'');
   const allIps=Array.isArray(item.ips)&&item.ips.length?item.ips:(ip?[ip]:[]);
   const extraIps=allIps.length>1?` <span class="sub">+${allIps.length-1}</span>`:'';
@@ -12400,9 +13031,19 @@ function jevWatchDetailHtml({item,mkFeed,isOwner,labelMap,rowKey,settings,priorE
     :liveLbl==='auto_ban_exempt'?'<span class="b ok">↩️ 환자복구</span>'
     :liveLbl==='memo'?'<span class="b mid">📝 메모</span>'
     :liveLbl==='watch'?'<span class="b">👁️ 주시</span>':'';
-  const playerUrl=typeof item.clarity_player_url==='string'&&/^https:\/\/clarity\.microsoft\.com\/player\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(item.clarity_player_url)?item.clarity_player_url:'';
+  let headClarity=jevWatchResolveClarity(item);
+  if((!headClarity.playerUrl||!headClarity.recordingsUrl||!headClarity.cid)&&timelineEntry&&Array.isArray(timelineEntry.visits)){
+    for(let i=timelineEntry.visits.length-1;i>=0;i--){
+      const vc=timelineEntry.visits[i]&&timelineEntry.visits[i].clarity;
+      if(!vc)continue;
+      if(!headClarity.playerUrl&&vc.playerUrl)headClarity=Object.assign({},headClarity,{playerUrl:vc.playerUrl});
+      if(!headClarity.recordingsUrl&&vc.recordingsUrl)headClarity=Object.assign({},headClarity,{recordingsUrl:vc.recordingsUrl});
+      if(!headClarity.cid&&vc.cid)headClarity=Object.assign({},headClarity,{cid:vc.cid});
+    }
+  }
   const headBtns=[];
-  if(playerUrl)headBtns.push(`<a class="mini stamp" href="${esc(playerUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 영상 바로 보기</a>`);
+  const headClarityHtml=jevWatchClarityButtonsHtml(headClarity,{compact:false,stopProp:true});
+  if(headClarityHtml)headBtns.push(headClarityHtml);
   if(isOwner&&ip&&!(typeof TRAFFIC_LABELS_LOCKED!=='undefined'&&TRAFFIC_LABELS_LOCKED)){
     headBtns.push(`<button type="button" class="mini" onclick="event.stopPropagation();editVisitorMemo('ip:${jevJsArg(ip)}','${jevJsArg(liveLbl)}','${jevJsArg(lblMemo)}')">📝 메모</button>`);
   }
@@ -12448,6 +13089,7 @@ function jevWatchDetailHtml({item,mkFeed,isOwner,labelMap,rowKey,settings,priorE
     if(Number(mk.rightclick_count||0)>0)mkSum.push(`우클릭 ${Number(mk.rightclick_count)}`);
     if(Number(mk.tab_switch_count||0)>0)mkSum.push(`탭전환 ${Number(mk.tab_switch_count)}`);
   }
+  const visitorTimelineHtml=jevWatchVisitorTimelineHtml({item,timelineEntry});
   const mkSumLine=mkSum.length?`<div class="sub">행동 요약: ${esc(mkSum.join(' · '))}</div>`:'';
   if(matched.length){
     const chosenId=(st.selectedMkIdByRow&&st.selectedMkIdByRow[rk])||'';
@@ -12524,7 +13166,7 @@ function jevWatchDetailHtml({item,mkFeed,isOwner,labelMap,rowKey,settings,priorE
       }
       evBody=`<div class="jw-ev-list">${rowsHtml.join('')}</div>`;
     }
-    return `${headHtml}${reentryHtml}${tabsHtml}${metaBox}
+    return `${headHtml}${reentryHtml}${visitorTimelineHtml}${tabsHtml}${metaBox}
       <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0">
         <b style="font-size:12.5px">📋 초 단위 행동 타임라인 (${esc(evCountTxt)} · 과거→최신순)</b>
         <div class="chips">
@@ -12551,9 +13193,9 @@ function jevWatchDetailHtml({item,mkFeed,isOwner,labelMap,rowKey,settings,priorE
     const expandBtns=[];
     if(days<30)expandBtns.push('<button type="button" class="mini" onclick="jevWatchLoadMkFeed(30,true)">🔍 30일 기록에서 더 찾기</button>');
     if(days<90)expandBtns.push('<button type="button" class="mini" onclick="jevWatchLoadMkFeed(90,true)">🔍 90일 전체 조회</button>');
-    statusHtml=`<div class="empty">${isFetched?`최근 ${days}일 공식 홈페이지 상세 기록에서 일치하는 세션이 없습니다. (랜딩 단독 방문이거나 기간 밖 기록)`:'상세 행동 기록 연결 대기 중입니다.'}${expandBtns.length?`<div class="chips" style="justify-content:center;margin-top:8px">${expandBtns.join('')}</div>`:''}</div>`;
+    statusHtml=`<div class="empty" style="padding:10px 12px;font-size:12px">${isFetched?`최근 ${days}일 공식 홈페이지 상세 기록에서 일치하는 세션이 없습니다. (랜딩·티스토리 방문은 위 전체 타임라인에서 확인하세요)`:'공식 홈페이지 초 단위 기록 연결 대기 중입니다.'}${expandBtns.length?`<div class="chips" style="justify-content:center;margin-top:6px">${expandBtns.join('')}</div>`:''}</div>`;
   }
-  return `${headHtml}${reentryHtml}${fallbackMeta}${statusHtml}`;
+  return `${headHtml}${reentryHtml}${visitorTimelineHtml}${fallbackMeta}${statusHtml}`;
 }
 function jevWatchGetSortedItems(rep){
   const activeFilter=(typeof window!=='undefined'&&window._jevWatchFilter)||'24h';
@@ -12636,6 +13278,7 @@ function jevWatchSetView(filter,sort){
     if(sort)window._jevWatchSort=sort;
   }
   jevWatchRerenderReport();
+  jevWatchEnsureActiveEvents();
 }
 function jevWatchSelectRow(rowKey,ev){
   if(ev&&ev.target&&typeof ev.target.closest==='function'&&ev.target.closest('button,a,input,select'))return;
@@ -12671,6 +13314,7 @@ function jevWatchEnsureActiveEvents(){
   const activeItem=items.find(it=>jevWatchRowKeyOf(it)===st.selectedRowKey)||items[0]||null;
   if(!activeItem)return;
   jevWatchEnsureReentryPriors(activeItem);
+  jevWatchEnsureVisitorTimeline(activeItem,false);
   const sessionsAll=(st.sessionsByDays&&Array.isArray(st.sessionsByDays[st.days||7]))?st.sessionsByDays[st.days||7]:[];
   if(!sessionsAll.length)return;
   const matched=jevWatchMatchSessions(activeItem,sessionsAll);
@@ -12724,6 +13368,7 @@ function jevWatchLoadMkFeed(days,force){
 }
 function jevWatchRefreshMkFeed(){
   const st=jevWatchMkState();
+  jevWatchRefreshVisitorTimeline();
   return jevWatchLoadMkFeed(st.days||7,true);
 }
 function jevWatchEnsureMkFeed(){
@@ -12734,7 +13379,10 @@ function jevWatchEnsureMkFeed(){
     const st0=jevWatchMkState(args.mkFeed);
     const {items}=jevWatchGetSortedItems(args.report);
     const activeItem=items.find(it=>jevWatchRowKeyOf(it)===st0.selectedRowKey)||items[0]||null;
-    if(activeItem)jevWatchEnsureReentryPriors(activeItem);
+    if(activeItem){
+      jevWatchEnsureReentryPriors(activeItem);
+      jevWatchEnsureVisitorTimeline(activeItem,false);
+    }
   }
   const st=jevWatchMkState();
   const d=st.days||7;
@@ -12860,15 +13508,18 @@ function jevWatchReportCardInnerHtml({report,isOwner,labelMap,mkFeed}={}){
     const memo=lblMemo||`Jev ${jevWatchSuspectLabel(it.suspect_type)} (${jevKoLoc(it.cities,it.country)})`;
     const extraIps=Array.isArray(it.ips)&&it.ips.length>1?` <span class="sub">+${it.ips.length-1}</span>`:'';
     const btns=[];
-    const playerUrl=typeof it.clarity_player_url==='string'&&/^https:\/\/clarity\.microsoft\.com\/player\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/.test(it.clarity_player_url)?it.clarity_player_url:'';
-    const recUrl=typeof it.clarity_recordings_url==='string'&&/^https:\/\/clarity\.microsoft\.com\/projects\/view\/[A-Za-z0-9_-]+\/impressions$/.test(it.clarity_recordings_url)?it.clarity_recordings_url:'';
-    const cid=typeof it.clarity_id==='string'&&/^[A-Za-z0-9_-]{4,64}$/.test(it.clarity_id)?it.clarity_id:'';
+    const rowCl=jevWatchResolveClarity(it);
+    const playerUrl=rowCl.playerUrl;
+    const recUrl=rowCl.recordingsUrl;
+    const cid=rowCl.cid;
     const labelsLocked=typeof TRAFFIC_LABELS_LOCKED!=='undefined'&&TRAFFIC_LABELS_LOCKED;
     if(playerUrl){
       btns.push(`<a class="mini stamp" href="${esc(playerUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 영상 바로 보기</a>`);
     }else if(cid){
       btns.push(`<button type="button" class="mini" onclick="jevWatchCopyCid('${jevJsArg(cid)}')">📋 ID 복사</button>`);
       if(recUrl)btns.push(`<a class="mini" href="${esc(recUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 녹화 목록</a>`);
+    }else if(recUrl){
+      btns.push(`<a class="mini" href="${esc(recUrl)}" target="_blank" rel="noopener noreferrer" style="text-decoration:none">🎥 녹화 목록</a>`);
     }
     if(isOwner&&ip&&!labelsLocked){
       btns.push(`<button type="button" class="mini" onclick="event.stopPropagation();editVisitorMemo('ip:${jevJsArg(ip)}','${jevJsArg(liveLbl)}','${jevJsArg(lblMemo)}')">📝 메모</button>`);
@@ -13036,16 +13687,18 @@ function jevWatchCopyCid(cid){
 
 /* ===== 날짜별 방문자 캘린더 + 전체 방문자 기간 조회 ===== */
 function trafficCalState(){
-  if(typeof window==='undefined')return {month:'2026-12',start:null,end:null,mode:'all',query:'',expandedIp:'',dayCounts:Object.create(null),dayIps:Object.create(null),dayBlockedIps:Object.create(null),dayHome403:Object.create(null),loadedHome403Months:Object.create(null),loadingHome403Months:Object.create(null),loadedMonths:Object.create(null),loadingMonths:Object.create(null),allRows:[],allKey:'',allLoading:false,allError:''};
+  if(typeof window==='undefined')return {month:'2026-12',start:null,end:null,mode:'all',query:'',expandedIp:'',dayCounts:Object.create(null),dayIps:Object.create(null),dayBlockedIps:Object.create(null),dayHome403:Object.create(null),loadedHome403Months:Object.create(null),loadingHome403Months:Object.create(null),loadedMonths:Object.create(null),loadingMonths:Object.create(null),allRows:[],allKey:'',allLoading:false,allError:'',blockHistOpen:Object.create(null),blockHistCache:Object.create(null)};
   if(!window._trafficCalState){
     const kstNow=new Date(Date.now()+9*3600*1000).toISOString().slice(0,7);
-    window._trafficCalState={month:kstNow,start:null,end:null,mode:'all',query:'',expandedIp:'',dayCounts:Object.create(null),dayIps:Object.create(null),dayBlockedIps:Object.create(null),dayHome403:Object.create(null),loadedHome403Months:Object.create(null),loadingHome403Months:Object.create(null),loadedMonths:Object.create(null),loadingMonths:Object.create(null),allRows:[],allKey:'',allLoading:false,allError:''};
+    window._trafficCalState={month:kstNow,start:null,end:null,mode:'all',query:'',expandedIp:'',dayCounts:Object.create(null),dayIps:Object.create(null),dayBlockedIps:Object.create(null),dayHome403:Object.create(null),loadedHome403Months:Object.create(null),loadingHome403Months:Object.create(null),loadedMonths:Object.create(null),loadingMonths:Object.create(null),allRows:[],allKey:'',allLoading:false,allError:'',blockHistOpen:Object.create(null),blockHistCache:Object.create(null)};
   }
   if(!window._trafficCalState.dayIps)window._trafficCalState.dayIps=Object.create(null);
   if(!window._trafficCalState.dayBlockedIps)window._trafficCalState.dayBlockedIps=Object.create(null);
   if(!window._trafficCalState.dayHome403)window._trafficCalState.dayHome403=Object.create(null);
   if(!window._trafficCalState.loadedHome403Months)window._trafficCalState.loadedHome403Months=Object.create(null);
   if(!window._trafficCalState.loadingHome403Months)window._trafficCalState.loadingHome403Months=Object.create(null);
+  if(!window._trafficCalState.blockHistOpen)window._trafficCalState.blockHistOpen=Object.create(null);
+  if(!window._trafficCalState.blockHistCache)window._trafficCalState.blockHistCache=Object.create(null);
   return window._trafficCalState;
 }
 async function trafficCalEnsureHome403Month(ym){
@@ -13525,7 +14178,7 @@ async function trafficCalLoadAllVisitors(startDs,endDs){
       if(jwIsExcludedLandingEvent(r))return;
       const ip=String((r&&r.ip)||'').trim();
       if(!ip)return;
-      if(!byIp[ip])byIp[ip]={ip,country:r.country||'',city:r.city||'',ua:r.user_agent||'',events:0,blockedCount:0,dwell:0,paths:new Set(),sections:new Set(),popupSlides:new Set(),hasPopupInteract:false,hasDoctor:false,clicks:[],rawKwEvents:[],cids:new Set(),timeline:[],firstAt:r.created_at,lastAt:r.created_at};
+      if(!byIp[ip])byIp[ip]={ip,country:r.country||'',city:r.city||'',ua:r.user_agent||'',events:0,blockedCount:0,blockReasons:new Set(),vids:new Set(),fp2s:new Set(),fp3s:new Set(),sites:new Set(),dwell:0,paths:new Set(),sections:new Set(),popupSlides:new Set(),hasPopupInteract:false,hasDoctor:false,clicks:[],rawKwEvents:[],cids:new Set(),csids:new Set(),timeline:[],firstAt:r.created_at,lastAt:r.created_at};
       const g=byIp[ip];
       g.events++;
       const et=String(r.event_type||'');
@@ -13534,6 +14187,12 @@ async function trafficCalLoadAllVisitors(startDs,endDs){
       if(r.created_at<g.firstAt)g.firstAt=r.created_at;
       if(r.created_at>g.lastAt)g.lastAt=r.created_at;
       const det=(r.detail&&typeof r.detail==='object')?r.detail:{};
+      if(et==='banned_blocked'&&det.reason)g.blockReasons.add(String(det.reason).trim());
+      if(det.vid&&typeof det.vid==='string')g.vids.add(det.vid.trim().toLowerCase());
+      if(det.device_fp_v2&&typeof det.device_fp_v2==='string'&&/^fp2_/i.test(det.device_fp_v2))g.fp2s.add(det.device_fp_v2.trim().toLowerCase());
+      if(det.device_fp_v3&&typeof det.device_fp_v3==='string'&&/^fp3_/i.test(det.device_fp_v3))g.fp3s.add(det.device_fp_v3.trim().toLowerCase());
+      const evSite=String(det.origin_key||det.site||r.ad||'').trim().toLowerCase();
+      if(evSite)g.sites.add(evSite);
       if(det.path){
         const dp=String(det.path);
         g.paths.add(dp);
@@ -13591,7 +14250,8 @@ async function trafficCalLoadAllVisitors(startDs,endDs){
           if(/의료진|정용태|협진|Чон\s*Ёнтхэ/i.test(lbl))g.hasDoctor=true;
         }
       }
-      if(det.clarity_id){const c=trafficNormalizeClarityId(det.clarity_id);if(c)g.cids.add(c);}
+      if(det.clarity_id){const c=(typeof trafficNormalizeClarityId==='function')?trafficNormalizeClarityId(det.clarity_id):String(det.clarity_id).trim();if(c)g.cids.add(c);}
+      if(det.clarity_session_id){const cs=String(det.clarity_session_id).trim();if(/^[A-Za-z0-9_-]{3,64}$/.test(cs))g.csids.add(cs);}
       if(g.rawKwEvents.length<50)g.rawKwEvents.push({click_ids:r.click_ids,detail:r.detail});
       if(g.timeline.length<80){
         g.timeline.push({
@@ -13600,6 +14260,13 @@ async function trafficCalLoadAllVisitors(startDs,endDs){
           type:et,
           label:String(det.label||''),
           stay:s,
+          reason:det.reason?String(det.reason):'',
+          site:evSite,
+          vid:det.vid?String(det.vid):'',
+          fp2:det.device_fp_v2?String(det.device_fp_v2):'',
+          fp3:det.device_fp_v3?String(det.device_fp_v3):'',
+          cid:det.clarity_id?String(det.clarity_id):'',
+          csid:det.clarity_session_id?String(det.clarity_session_id):'',
           slide_id:det.slide_id?String(det.slide_id):'',
           method:det.method?String(det.method):'',
           action:det.action?String(det.action):'',
@@ -13616,22 +14283,344 @@ async function trafficCalLoadAllVisitors(startDs,endDs){
       g.timeline.sort((a,b)=>String(a.at||'').localeCompare(String(b.at||'')));
       return {
         ip:g.ip,country:g.country,city:g.city,isMobile:/Mobi|Android|iPhone|iPad/i.test(g.ua),
-        events:g.events,blockedCount:g.blockedCount,dwell:g.dwell,
+        events:g.events,blockedCount:g.blockedCount,
+        blockReasons:Array.from(g.blockReasons),
+        vids:Array.from(g.vids),
+        fp2s:Array.from(g.fp2s),
+        fp3s:Array.from(g.fp3s),
+        sites:Array.from(g.sites),
+        dwell:g.dwell,
         paths:Array.from(g.paths).slice(0,8),
         sections:Array.from(g.sections).slice(0,12),
         popupSlides:Array.from(g.popupSlides),
         hasPopupInteract:g.hasPopupInteract,
         searchKw:jevWatchExtractSearchKeywords({landingEvents:g.rawKwEvents||[]}),
         hasDoctor:g.hasDoctor,
-        clicks:g.clicks,cid:Array.from(g.cids)[0]||'',timeline:g.timeline,firstAt:g.firstAt,lastAt:g.lastAt
+        clicks:g.clicks,cid:Array.from(g.cids)[0]||'',csid:Array.from(g.csids)[0]||'',timeline:g.timeline,firstAt:g.firstAt,lastAt:g.lastAt
       };
     }).sort((a,b)=>String(b.lastAt).localeCompare(String(a.lastAt)));
   }catch(e){st.allError=String((e&&e.message)||e);st.allRows=[];}
   st.allLoading=false;
   trafficCalRerender();
 }
-function trafficCalResultsBodyHtml({report,labelMap,isOwner}={}){
+function trafficCalResolveBlockOrigin({row,sus,labelMap,settings}={}){
+  const normIp=x=>typeof jevWatchNormIp==='function'?jevWatchNormIp(x):(typeof trafficNormalizeIp==='function'?trafficNormalizeIp(x):String(x||'').trim().toLowerCase());
+  const ipRaw=String((row&&row.ip)||(sus&&sus.ip)||'').trim();
+  const nip=normIp(ipRaw);
+  const archItems=(typeof banArchiveGet==='function'&&settings)?(banArchiveGet(settings).items||[]):[];
+  const vids=new Set();
+  const fp2s=new Set();
+  const fp3s=new Set();
+  const reasons=new Set();
+  const addSet=(set,arr)=>{(Array.isArray(arr)?arr:[]).forEach(x=>{const s=String(x||'').trim().toLowerCase();if(s)set.add(s);});};
+  if(row){
+    addSet(vids,row.vids);
+    addSet(fp2s,row.fp2s);
+    addSet(fp3s,row.fp3s);
+    addSet(reasons,row.blockReasons);
+    (Array.isArray(row.timeline)?row.timeline:[]).forEach(ev=>{
+      if(!ev)return;
+      if(ev.vid)vids.add(String(ev.vid).trim().toLowerCase());
+      if(ev.fp2&&/^fp2_/i.test(ev.fp2))fp2s.add(String(ev.fp2).trim().toLowerCase());
+      if(ev.fp3&&/^fp3_/i.test(ev.fp3))fp3s.add(String(ev.fp3).trim().toLowerCase());
+      if(ev.reason)reasons.add(String(ev.reason).trim().toLowerCase());
+    });
+  }
+  if(sus){
+    addSet(vids,sus.vids);
+    if(sus.fp2&&/^fp2_/i.test(sus.fp2))fp2s.add(String(sus.fp2).trim().toLowerCase());
+    if(sus.fp3&&/^fp3_/i.test(sus.fp3))fp3s.add(String(sus.fp3).trim().toLowerCase());
+  }
+  const findLbl=k=>typeof jevWatchFindLabelInMap==='function'?jevWatchFindLabelInMap(labelMap,k):(labelMap&&typeof labelMap.get==='function'?labelMap.get(k):null);
+  const matchedKeys=[];
+  const matchBasisSet=new Set();
+  const originIpSet=new Set();
+  let keyArchHit=null;
+  let keyLblHit=null;
+  const pushKey=(k,basisLabel)=>{
+    if(k&&!matchedKeys.includes(k))matchedKeys.push(k);
+    if(basisLabel)matchBasisSet.add(basisLabel);
+  };
+  const extractSourceIp=obj=>{
+    if(!obj||typeof obj!=='object')return '';
+    const cands=[obj.strong_ban_source_ip,obj.reentry_source_ip,obj.observed_ip,obj.ip];
+    for(let i=0;i<cands.length;i++){
+      const c=normIp(cands[i]);
+      if(c)return c;
+    }
+    return '';
+  };
+
+  // 1) Check direct IP ban
+  const ipLbl=nip?findLbl('ip:'+nip):null;
+  const ipArch=nip?archItems.find(x=>x&&!/^(vid|fp2|fp3|fp):/i.test(String(x.key||''))&&normIp(x.ip)===nip):null;
+  if((ipLbl&&ipLbl.label==='banned')||ipArch){
+    pushKey('ip:'+nip,'동일 IP 차단');
+    originIpSet.add(nip);
+  }
+
+  // 2) Check derived key matches (vid, fp3, fp2) in ban_archive & visitor_ip_labels
+  const checkDerived=(prefix,setVals,basisLabel)=>{
+    setVals.forEach(val=>{
+      const fullKey=`${prefix}:${val}`;
+      const lHit=findLbl(fullKey);
+      const aHit=archItems.find(x=>x&&(
+        String(x.key||'').toLowerCase()===fullKey
+        ||(prefix==='vid'&&String(x.vid||'').toLowerCase()===val)
+        ||(prefix==='fp3'&&String(x.fp3||'').toLowerCase()===val)
+        ||(prefix==='fp2'&&String(x.fp2||'').toLowerCase()===val)
+      ));
+      const parentArch=archItems.find(x=>x&&Array.isArray(x.strong_ban_keys)&&x.strong_ban_keys.some(sk=>String(sk||'').toLowerCase()===fullKey));
+      if((lHit&&lHit.label==='banned')||aHit||parentArch){
+        pushKey(fullKey,basisLabel);
+        if(!keyArchHit&&aHit)keyArchHit=aHit;
+        if(!keyLblHit&&lHit)keyLblHit=lHit;
+        const src1=extractSourceIp(aHit);
+        if(src1)originIpSet.add(src1);
+        const src2=extractSourceIp(parentArch);
+        if(src2)originIpSet.add(src2);
+        // Extract IP mentioned in memo if needed (e.g. "원본 211.249.40.23")
+        const mTxt=String((lHit&&lHit.memo)||(aHit&&aHit.memo)||'');
+        const mIp=/(\d{1,3}(?:\.\d{1,3}){3})/.exec(mTxt);
+        if(mIp&&normIp(mIp[1]))originIpSet.add(normIp(mIp[1]));
+      }
+    });
+  };
+  checkDerived('vid',vids,'동일 브라우저(vid) 일치');
+  checkDerived('fp3',fp3s,'정밀지문 v3 일치');
+  checkDerived('fp2',fp2s,'정밀지문 v2 일치');
+
+  // 3) Check suspect item reentry metadata
+  if(sus){
+    (Array.isArray(sus.matched_banned_ips)?sus.matched_banned_ips:[]).forEach(x=>{const c=normIp(x);if(c)originIpSet.add(c);});
+    (Array.isArray(sus.matched_banned_details)?sus.matched_banned_details:[]).forEach(d=>{
+      if(!d)return;
+      const c=normIp(d.ip);
+      if(c)originIpSet.add(c);
+      (Array.isArray(d.matched_by)?d.matched_by:[]).forEach(mb=>matchBasisSet.add(jevWatchClueKo(mb)+' 일치'));
+    });
+  }
+
+  // 4) Include explicit block reason from banned_blocked event
+  reasons.forEach(r=>{
+    const ko=jevWatchBlockReasonKo(r);
+    if(ko)matchBasisSet.add(ko);
+  });
+
+  const originIps=Array.from(originIpSet);
+  const originIp=originIps.find(x=>x!==nip)||originIps[0]||'';
+  const originArch=originIp?(archItems.find(x=>x&&!/^(vid|fp2|fp3|fp):/i.test(String(x.key||''))&&normIp(x.ip)===originIp)||null):null;
+  const originLbl=originIp?findLbl('ip:'+originIp):null;
+  const primaryArch=originArch||keyArchHit||ipArch||null;
+  const bannedAt=String((originArch&&originArch.banned_at)||(keyArchHit&&keyArchHit.banned_at)||(originLbl&&originLbl.updated_at)||(keyLblHit&&keyLblHit.updated_at)||(ipArch&&ipArch.banned_at)||(ipLbl&&ipLbl.updated_at)||'').trim();
+  const memo=String((originLbl&&originLbl.memo)||(originArch&&originArch.memo)||(keyLblHit&&keyLblHit.memo)||(keyArchHit&&keyArchHit.memo)||(ipLbl&&ipLbl.memo)||(ipArch&&ipArch.memo)||'').trim();
+  const sourceLabel=primaryArch?jevWatchSourceLabel(primaryArch.source,primaryArch):((originLbl||keyLblHit||ipLbl)?'영구차단 기록':'차단 원본 조회 필요');
+  const clarity=jevWatchResolveClarity(originArch||keyArchHit||sus||{});
+
+  return {
+    found:Boolean(originIp||matchedKeys.length||reasons.size),
+    currentIp:ipRaw,
+    originIp,
+    originIps,
+    bannedAt,
+    sourceLabel,
+    memo,
+    matchBasisKo:Array.from(matchBasisSet),
+    matchedKeys,
+    clarity,
+    originSnapshot:originArch||keyArchHit||null,
+    queryIps:originIps.length?originIps:(nip?[nip]:[]),
+    queryVids:Array.from(vids),
+    queryFp3s:Array.from(fp3s),
+    queryFp2s:Array.from(fp2s)
+  };
+}
+function trafficCalBlockHistoryBoxHtml({ip,row,sus,labelMap,settings,cacheEntry}={}){
+  const effSettings=settings||(typeof SETTINGS==='object'&&SETTINGS?SETTINGS:null);
+  const origin=(cacheEntry&&cacheEntry.origin)?cacheEntry.origin:trafficCalResolveBlockOrigin({row,sus,labelMap,settings:effSettings});
+  const status=cacheEntry?cacheEntry.status:'idle';
+  const visits=(cacheEntry&&Array.isArray(cacheEntry.visits))?cacheEntry.visits:[];
+  const errMsg=(cacheEntry&&cacheEntry.error)?String(cacheEntry.error):'';
+
+  const originIpTxt=origin.originIp?(origin.originIp===(typeof jevWatchNormIp==='function'?jevWatchNormIp(ip):ip)?`${origin.originIp} (동일 IP)`:origin.originIp):'차단 원본 IP 미확인';
+  const basisTxt=origin.matchBasisKo.length?origin.matchBasisKo.join(' · '):'차단 규칙 일치';
+  const clBtns=jevWatchClarityButtonsHtml(origin.clarity,{compact:true,stopProp:true});
+  const originCard=`<div style="background:rgba(0,0,0,.22);border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin-top:6px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+      <div><b>① 차단 원본:</b> <span class="jw-ip">${esc(originIpTxt)}</span> ${origin.bannedAt?`<span class="sub">· 차단 시각 ${esc(jevWatchFmtDtKst(origin.bannedAt))}</span>`:''}</div>
+      <div class="chips" style="gap:3px">${clBtns}</div>
+    </div>
+    <div class="sub" style="margin-top:3px">차단 구분: <b>${esc(origin.sourceLabel)}</b> · 일치 근거: <span class="b no" style="font-size:10.5px">${esc(basisTxt)}</span></div>
+    ${origin.memo?`<div class="sub" style="color:#ffd666;margin-top:3px">📝 원장 메모: ${esc(origin.memo)}</div>`:''}
+    ${origin.matchedKeys.length?`<details class="jw-tech-clues" onclick="event.stopPropagation()"><summary>차단 일치 키 상세 보기</summary><div style="margin-top:3px"><code>${esc(origin.matchedKeys.join(', '))}</code></div></details>`:''}
+  </div>`;
+
+  let priorBody='';
+  if(status==='loading'){
+    priorBody='<div class="sub" style="margin-top:6px">원본 차단 IP·기기 기존 진입 기록을 불러오는 중…</div>';
+  }else if(status==='error'){
+    priorBody=`<div class="cal-error" style="margin-top:6px">기존 진입 기록 조회 실패: ${esc(errMsg)}</div><button type="button" class="mini" onclick="event.stopPropagation();trafficCalLoadBlockHistory('${jevJsArg(ip)}',true)">다시 시도</button>`;
+  }else if(visits.length){
+    priorBody=`<div class="jw-tl-visits" style="max-height:260px;margin-top:6px">${visits.map(v=>{
+      const tStart=v.started_at?jevWatchFmtDtKst(v.started_at):'-';
+      const tEnd=v.ended_at?jevWatchFmtDtKst(v.ended_at).slice(6):'';
+      const timeRange=(tEnd&&tStart.slice(6)!==tEnd)?`${tStart}~${tEnd}`:tStart;
+      const vClBtns=jevWatchClarityButtonsHtml(v.clarity,{compact:true,stopProp:true});
+      const secTxt=(Array.isArray(v.sections)&&v.sections.length)?v.sections.slice(0,5).map(s=>jevWatchSectionMeta(s).label).join(', '):'';
+      const pathTxt=v.entryTitle?`${jevWatchSitePathLabel(v.entryPath,v.siteInfo)} — ${v.entryTitle.slice(0,40)}`:`${jevWatchSitePathLabel(v.entryPath,v.siteInfo)} (${v.entryPath.slice(0,28)})`;
+      return `<div class="jw-tl-visit${v.blocked?' blocked':''}" style="padding:6px 8px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+          <div><b>${v.index}회차</b> · <b>${esc(timeRange)}</b> <span class="${esc(v.siteInfo.cls)}" style="font-size:10px">${esc(v.siteInfo.badge)}</span> <span class="sub">${esc(v.inflowLabel)} · 체류 <b>${esc(jevWatchFmtDwell(v.dwell_sec||0))}</b></span></div>
+          <div class="chips" style="gap:3px">${vClBtns}</div>
+        </div>
+        <div class="sub" style="margin-top:2px">IP: <span class="jw-ip">${esc(v.ip)}</span> · 페이지: ${esc(pathTxt)}${secTxt?` · 구역: ${esc(secTxt)}`:''}</div>
+      </div>`;
+    }).join('')}</div>`;
+  }else if(status==='ready'){
+    priorBody='<div class="sub" style="margin-top:6px">저장된 기존 진입 기록이 없습니다.</div>';
+  }else{
+    priorBody=`<div class="sub" style="margin-top:6px">기존 진입 기록을 불러올 준비 중입니다… <button type="button" class="mini" onclick="event.stopPropagation();trafficCalLoadBlockHistory('${jevJsArg(ip)}',true)">지금 불러오기</button></div>`;
+  }
+
+  return `<div class="jw-cal-block-box" onclick="event.stopPropagation()">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap">
+      <b>📜 기존 차단·진입 기록</b>
+      <button type="button" class="mini" onclick="event.stopPropagation();trafficCalLoadBlockHistory('${jevJsArg(ip)}',true)">🔄 새로고침</button>
+    </div>
+    ${originCard}
+    <div style="margin-top:8px">
+      <b>② 기존 진입 기록 (시간순 · 과거→최신순${visits.length?` · ${visits.length}회차`:''})</b>
+      ${priorBody}
+    </div>
+  </div>`;
+}
+function trafficCalToggleBlockHistory(ip){
+  const target=String(ip||'').trim();
+  if(!target)return;
+  const st=trafficCalState();
+  if(!st.blockHistOpen)st.blockHistOpen=Object.create(null);
+  const next=!st.blockHistOpen[target];
+  st.blockHistOpen[target]=next;
+  if(!trafficCalRerenderResultsOnly())trafficCalRerender();
+  if(next){
+    const cur=st.blockHistCache&&st.blockHistCache[target];
+    if(!cur||cur.status==='error')trafficCalLoadBlockHistory(target,false);
+  }
+}
+async function trafficCalLoadBlockHistory(ip,force){
+  if(typeof ME==='undefined'||!ME||ME.role!=='owner')return;
+  const target=String(ip||'').trim();
+  if(!target)return;
+  const st=trafficCalState();
+  if(!st.blockHistCache)st.blockHistCache=Object.create(null);
+  const prev=st.blockHistCache[target];
+  if(!force&&prev&&(prev.status==='loading'||prev.status==='ready'))return;
+  const args=(typeof window!=='undefined'&&window._jevWatchLastArgs)||{};
+  const labelMap=(typeof TRAFFIC_LABEL_MAP!=='undefined'&&TRAFFIC_LABEL_MAP)||args.labelMap||null;
+  const effSettings=(typeof SETTINGS==='object'&&SETTINGS)?SETTINGS:null;
+  const rep=args.report||(typeof jevWatchReport==='function'?jevWatchReport(effSettings):null);
+  const normTarget=typeof jevWatchNormIp==='function'?jevWatchNormIp(target):target;
+  let curRow=(Array.isArray(st.allRows)?st.allRows:[]).find(x=>x&&(x.ip===target||(typeof jevWatchNormIp==='function'&&jevWatchNormIp(x.ip)===normTarget)))||{ip:target};
+  const sus=(rep&&Array.isArray(rep.items))?rep.items.find(it=>it&&([it.ip,...(Array.isArray(it.ips)?it.ips:[])].some(x=>(typeof jevWatchNormIp==='function'?jevWatchNormIp(x):x)===normTarget))):null;
+  let origin=trafficCalResolveBlockOrigin({row:curRow,sus,labelMap,settings:effSettings});
+  st.blockHistCache[target]={status:'loading',origin,visits:[],error:''};
+  if(!trafficCalRerenderResultsOnly())trafficCalRerender();
+  if(typeof sb==='undefined'||!sb||typeof sb.from!=='function'){
+    st.blockHistCache[target]={status:'ready',origin,visits:[],error:''};
+    if(!trafficCalRerenderResultsOnly())trafficCalRerender();
+    return;
+  }
+  try{
+    const cols='id,created_at,ip,ad,session_id,event_type,stay_sec,detail,utm_source,click_ids,country,city,user_agent';
+    // 1) If row didn't have fp3/fp2/vid details yet, fetch target IP's recent landing_events to inspect block clues
+    if(!origin.originIp||(!origin.queryFp3s.length&&!origin.queryFp2s.length&&!origin.queryVids.length)){
+      try{
+        let qSelf=sb.from('landing_events').select(cols).eq('ip',target);
+        if(typeof qSelf.order==='function')qSelf=qSelf.order('created_at',{ascending:false});
+        if(typeof qSelf.limit==='function')qSelf=qSelf.limit(80);
+        const selfRes=await qSelf;
+        if(selfRes&&!selfRes.error&&Array.isArray(selfRes.data)&&selfRes.data.length){
+          const extraRow=Object.assign({},curRow,{
+            vids:Array.isArray(curRow.vids)?curRow.vids.slice():[],
+            fp2s:Array.isArray(curRow.fp2s)?curRow.fp2s.slice():[],
+            fp3s:Array.isArray(curRow.fp3s)?curRow.fp3s.slice():[],
+            blockReasons:Array.isArray(curRow.blockReasons)?curRow.blockReasons.slice():[]
+          });
+          selfRes.data.forEach(ev=>{
+            const d=(ev&&ev.detail&&typeof ev.detail==='object')?ev.detail:{};
+            if(d.vid&&!extraRow.vids.includes(d.vid))extraRow.vids.push(d.vid);
+            if(d.device_fp_v2&&!extraRow.fp2s.includes(d.device_fp_v2))extraRow.fp2s.push(d.device_fp_v2);
+            if(d.device_fp_v3&&!extraRow.fp3s.includes(d.device_fp_v3))extraRow.fp3s.push(d.device_fp_v3);
+            if(ev.event_type==='banned_blocked'&&d.reason&&!extraRow.blockReasons.includes(d.reason))extraRow.blockReasons.push(d.reason);
+          });
+          curRow=extraRow;
+          origin=trafficCalResolveBlockOrigin({row:curRow,sus,labelMap,settings:effSettings});
+        }
+      }catch(_){}
+    }
+    // 2) Query visitor_ip_labels by key if memo/origin is still incomplete
+    const candLabelKeys=Array.from(new Set([
+      ...(origin.originIps.map(x=>'ip:'+x)),
+      ...origin.queryVids.map(v=>'vid:'+v),
+      ...origin.queryFp3s.map(f=>'fp3:'+f),
+      ...origin.queryFp2s.map(f=>'fp2:'+f)
+    ])).slice(0,20);
+    if(candLabelKeys.length&&(!origin.memo||!origin.originIp)){
+      try{
+        let qLbl=sb.from('visitor_ip_labels').select('key,label,memo,updated_at');
+        if(typeof qLbl.in==='function'){
+          const lRes=await qLbl.in('key',candLabelKeys);
+          if(lRes&&!lRes.error&&Array.isArray(lRes.data)&&lRes.data.length){
+            const mergedMap=new Map(labelMap&&typeof labelMap.entries==='function'?labelMap.entries():[]);
+            lRes.data.forEach(lr=>{if(lr&&lr.key)mergedMap.set(lr.key,lr);});
+            origin=trafficCalResolveBlockOrigin({row:curRow,sus,labelMap:mergedMap,settings:effSettings});
+          }
+        }
+      }catch(_){}
+    }
+    // 3) Fetch chronological prior landing_events for origin IP(s) and matching fp3/vid
+    const priorRows=[];
+    const fetchIps=origin.queryIps.slice(0,10);
+    if(fetchIps.length){
+      let qPrior=sb.from('landing_events').select(cols);
+      if(fetchIps.length===1&&typeof qPrior.eq==='function')qPrior=qPrior.eq('ip',fetchIps[0]);
+      else if(typeof qPrior.in==='function')qPrior=qPrior.in('ip',fetchIps);
+      else if(typeof qPrior.eq==='function')qPrior=qPrior.eq('ip',fetchIps[0]);
+      if(typeof qPrior.order==='function')qPrior=qPrior.order('created_at',{ascending:true});
+      if(typeof qPrior.limit==='function')qPrior=qPrior.limit(1000);
+      const pRes=await qPrior;
+      if(pRes&&pRes.error)throw new Error(pRes.error.message||'조회 오류');
+      if(pRes&&Array.isArray(pRes.data))priorRows.push(...pRes.data);
+    }
+    for(let i=0;i<Math.min(2,origin.queryFp3s.length);i++){
+      try{
+        let qFp3=sb.from('landing_events').select(cols).eq('detail->>device_fp_v3',origin.queryFp3s[i]);
+        if(typeof qFp3.order==='function')qFp3=qFp3.order('created_at',{ascending:true});
+        if(typeof qFp3.limit==='function')qFp3=qFp3.limit(300);
+        const fRes=await qFp3;
+        if(fRes&&!fRes.error&&Array.isArray(fRes.data))priorRows.push(...fRes.data);
+      }catch(_){}
+    }
+    for(let i=0;i<Math.min(2,origin.queryVids.length);i++){
+      try{
+        let qVid=sb.from('landing_events').select(cols).eq('detail->>vid',origin.queryVids[i]);
+        if(typeof qVid.order==='function')qVid=qVid.order('created_at',{ascending:true});
+        if(typeof qVid.limit==='function')qVid=qVid.limit(300);
+        const vRes=await qVid;
+        if(vRes&&!vRes.error&&Array.isArray(vRes.data))priorRows.push(...vRes.data);
+      }catch(_){}
+    }
+    const nonBlockedPrior=priorRows.filter(r=>r&&typeof r==='object'&&!jwIsExcludedLandingEvent(r)&&!(r.ip===target&&r.event_type==='banned_blocked'));
+    const visits=jevWatchGroupLandingTimeline(nonBlockedPrior.length?nonBlockedPrior:priorRows);
+    st.blockHistCache[target]={status:'ready',origin,visits,error:''};
+  }catch(e){
+    st.blockHistCache[target]={status:'error',origin,visits:[],error:String((e&&e.message)||e)};
+  }
+  if(!trafficCalRerenderResultsOnly())trafficCalRerender();
+}
+function trafficCalResultsBodyHtml({report,labelMap,isOwner,settings}={}){
   const isOwnerCal=(typeof isOwner==='boolean')?isOwner:(typeof ME!=='undefined'&&ME.role==='owner');
+  const effSettingsCal=settings||((typeof SETTINGS==='object'&&SETTINGS)?SETTINGS:null);
   const st=trafficCalState();
   if(!st.start)return '<div class="empty" style="margin-top:10px">👆 위 달력에서 날짜를 클릭하면 해당 날짜의 방문자 IP 목록과 행동 기록이 바로 아래에 표시됩니다.</div>';
   const rangeTxt=st.start===st.end?st.start:`${st.start} ~ ${st.end}`;
@@ -13702,7 +14691,10 @@ function trafficCalResultsBodyHtml({report,labelMap,isOwner}={}){
       const secs=Array.isArray(it.sections_viewed)?it.sections_viewed:[];
       const secChips=secs.slice(0,4).map(p=>`<span class="mini" style="font-size:10.5px">${esc(typeof jevWatchSectionMeta==='function'?jevWatchSectionMeta(p).label:p)}</span>`).join(' ');
       const extraIps=Array.isArray(it.ips)&&it.ips.length>1?` <span class="sub">+${it.ips.length-1}</span>`:'';
-      const vidBtn=it.clarity_player_url?`<a class="mini" href="${esc(it.clarity_player_url)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">🎬 영상</a>`:'';
+      const itCl=jevWatchResolveClarity(it);
+      const vidBtn=itCl.playerUrl
+        ?`<a class="mini" href="${esc(itCl.playerUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">🎬 영상</a>`
+        :(itCl.recordingsUrl?`<a class="mini" href="${esc(itCl.recordingsUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">📺 목록</a>`:'');
       const labelsLockedCal=typeof TRAFFIC_LABELS_LOCKED!=='undefined'&&TRAFFIC_LABELS_LOCKED;
       const memoBtnCal=(isOwnerCal&&!labelsLockedCal)?`<button type="button" class="mini" onclick="event.stopPropagation();editVisitorMemo('ip:${jevJsArg(nip||it.ip)}','${jevJsArg((lbl&&lbl.label)||'')}','${jevJsArg((lbl&&lbl.memo)||'')}')">📝 메모</button>`:'';
       const memoSubCal=(lbl&&lbl.memo)?`<div class="sub" style="color:#ffd666">📝 ${esc(lbl.memo)}</div>`:'';
@@ -13726,11 +14718,12 @@ function trafficCalResultsBodyHtml({report,labelMap,isOwner}={}){
           return `<span class="mini" style="font-size:11px">${esc(typeof jevWatchSectionMeta==='function'?jevWatchSectionMeta(s).label:s)} ${esc(jevWatchFmtDwell(dw))}${sc}</span>`;
         }).join(' '):'<span class="sub">상세 구역 정보 없음</span>';
         const trigTxt=Array.isArray(it.triggers)&&it.triggers.length?it.triggers.map(t=>jevWatchTriggerMeta(t).label).join(' · '):'없음';
+        const drawerClBtns=jevWatchClarityButtonsHtml(itCl,{compact:true,stopProp:true});
         drawer=`<tr class="jw-cal-drawer"><td colspan="6">
           <div class="rowflex" style="gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:6px">
             <b class="jw-ip">${esc(it.ip)}</b>
             <span class="sub">감지 신호: ${esc(trigTxt)}</span>
-            <a class="mini stamp" style="margin-left:auto;text-decoration:none" href="${esc(trafficCalDetailTabUrl(rowKey))}" target="_blank" rel="noopener noreferrer" title="새 탭에서 의심 감시 상세 열기" onclick="event.stopPropagation()">🚨 의심 감시 새 탭에서 열기 ↗</a>
+            <div class="chips" style="gap:4px;margin-left:auto">${drawerClBtns}<a class="mini stamp" style="text-decoration:none" href="${esc(trafficCalDetailTabUrl(rowKey))}" target="_blank" rel="noopener noreferrer" title="새 탭에서 의심 감시 상세 열기" onclick="event.stopPropagation()">🚨 의심 감시 새 탭에서 열기 ↗</a></div>
           </div>
           <div class="chips">${secDetail}</div>
         </td></tr>`;
@@ -13921,21 +14914,39 @@ function trafficCalResultsBodyHtml({report,labelMap,isOwner}={}){
     const clkTxt=Array.isArray(r.clicks)&&r.clicks.length?`<div class="sub">클릭: ${esc(r.clicks.slice(0,3).join(' · '))}</div>`:'';
     const tLast=trafficCalKstDate(r.lastAt)+' '+trafficCalKstTime(r.lastAt);
     const tFirst=trafficCalKstTime(r.firstAt);
-    const vidUrl=(sus&&sus.clarity_player_url)||'';
-    const vidBtn=vidUrl?`<a class="mini" href="${esc(vidUrl)}" target="_blank" rel="noopener" onclick="event.stopPropagation()">🎬 영상</a>`:'';
+    const rowCl=jevWatchResolveClarity({
+      clarity_player_url:(sus&&sus.clarity_player_url)||'',
+      clarity_recordings_url:(sus&&sus.clarity_recordings_url)||'',
+      clarity_id:r.cid||(sus&&sus.clarity_id)||'',
+      clarity_session_id:r.csid||(sus&&sus.clarity_session_id)||'',
+      sites:(Array.isArray(r.sites)&&r.sites.length)?r.sites:(sus&&Array.isArray(sus.sites)?sus.sites:[])
+    });
+    const vidBtn=rowCl.playerUrl
+      ?`<a class="mini" href="${esc(rowCl.playerUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">🎬 영상</a>`
+      :(rowCl.recordingsUrl?`<a class="mini" href="${esc(rowCl.recordingsUrl)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()">📺 목록</a>`:'');
     const labelsLockedAll=typeof TRAFFIC_LABELS_LOCKED!=='undefined'&&TRAFFIC_LABELS_LOCKED;
     const memoBtnAll=(isOwnerCal&&!labelsLockedAll)?`<button type="button" class="mini" onclick="event.stopPropagation();editVisitorMemo('ip:${jevJsArg(nip||r.ip)}','${jevJsArg((lbl&&lbl.label)||'')}','${jevJsArg((lbl&&lbl.memo)||'')}')">📝 메모</button>`:'';
     const banBtn=(!lbl||(lbl.label!=='banned'&&lbl.label!=='clinic_ignore'))?`<button type="button" class="mini" style="border-color:#ff4d4f;color:#ff7875" onclick="event.stopPropagation();banVisitorPermanently('${jevJsArg(r.ip)}','','날짜조회 차단 (${jevJsArg(rangeTxt)})')">🚫 영구차단</button><button type="button" data-owner-only="1" class="mini" style="border-color:#ff7a00;color:#ffb066;font-weight:700" onclick="event.stopPropagation();strongBanVisitor('${jevJsArg(r.ip)}','','날짜조회 강력차단 (${jevJsArg(rangeTxt)})')">🔥 강력차단</button>`:'';
-    const cidBtn=r.cid?`<button type="button" class="mini" onclick="event.stopPropagation();jevWatchCopyCid('${jevJsArg(r.cid)}')">📋 ID복사</button>`:'';
+    const cidBtn=rowCl.cid?`<button type="button" class="mini" onclick="event.stopPropagation();jevWatchCopyCid('${jevJsArg(rowCl.cid)}')">📋 ID복사</button>`:'';
     let drawer='';
     if(isOpen){
       const tl=(Array.isArray(r.timeline)?r.timeline:[]).slice().sort((a,b)=>String((a&&a.at)||'').localeCompare(String((b&&b.at)||'')));
       const susKey=sus?(typeof jevWatchRowKeyOf==='function'?jevWatchRowKeyOf(sus):('ip:'+nip)):'';
-      const susBtn=sus?`<a class="mini stamp" style="margin-left:auto;text-decoration:none" href="${esc(trafficCalDetailTabUrl(susKey))}" target="_blank" rel="noopener noreferrer" title="새 탭에서 의심 감시 상세 열기" onclick="event.stopPropagation()">🚨 의심 감시 새 탭에서 열기 ↗</a>`:'';
+      const susBtn=sus?`<a class="mini stamp" style="text-decoration:none" href="${esc(trafficCalDetailTabUrl(susKey))}" target="_blank" rel="noopener noreferrer" title="새 탭에서 의심 감시 상세 열기" onclick="event.stopPropagation()">🚨 의심 감시 새 탭에서 열기 ↗</a>`:'';
+      const drawerClBtns=jevWatchClarityButtonsHtml(rowCl,{compact:true,stopProp:true});
+      const canShowBlockHist=blkCnt>0||h403Cnt>0||Boolean(lbl&&lbl.label==='banned')||isRe;
+      const blockHistOpen=Boolean(st.blockHistOpen&&st.blockHistOpen[r.ip]);
+      const blockHistBtn=canShowBlockHist?`<button type="button" class="mini${blockHistOpen?' stamp':''}" onclick="event.stopPropagation();trafficCalToggleBlockHistory('${jevJsArg(r.ip)}')">${blockHistOpen?'▴ 기존 차단·진입 기록 닫기':'📜 기존 차단·진입 기록 보기'}</button>`:'';
+      const blockHistBoxHtml=(canShowBlockHist&&blockHistOpen)?trafficCalBlockHistoryBoxHtml({
+        ip:r.ip,row:r,sus,labelMap,
+        settings:effSettingsCal,
+        cacheEntry:(st.blockHistCache&&st.blockHistCache[r.ip])||null
+      }):'';
       const tlHtml=tl.length?tl.map(ev=>{
         const evT=trafficCalKstTime(ev.at);
         const evPath=ev.path?jevWatchPathLabel(ev.path):'';
         const extras=[];
+        if(ev.reason)extras.push(`근거: ${jevWatchBlockReasonKo(ev.reason)}`);
         if(ev.label)extras.push(`"${ev.label}"`);
         if(ev.slide_id){
           const sm=jevWatchSectionMeta('popup:'+ev.slide_id);
@@ -13964,9 +14975,10 @@ function trafficCalResultsBodyHtml({report,labelMap,isOwner}={}){
         <div class="rowflex" style="gap:8px;flex-wrap:wrap;align-items:center">
           <b class="jw-ip">${esc(r.ip)}</b>
           <span class="sub">총 ${r.events}건 · 체류 ${esc(jevWatchFmtDwell(r.dwell))} · 접속 ${esc(tFirst||'-')} ~ ${esc(trafficCalKstTime(r.lastAt)||'-')}</span>
-          ${susBtn}
+          <div class="chips" style="gap:4px;margin-left:auto">${drawerClBtns}${blockHistBtn}${susBtn}</div>
         </div>
         <div class="jw-cal-tl">${tlHtml}</div>
+        ${blockHistBoxHtml}
       </td></tr>`;
     }
     return `<tr class="jw-cal-row${isOpen?' open':''}" onclick="trafficCalToggleExpand('${jevJsArg(r.ip)}')">
