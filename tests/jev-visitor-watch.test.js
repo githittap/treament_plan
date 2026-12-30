@@ -5383,3 +5383,162 @@ test('알림 endpoint SHA-256 해시(push_ep_hash) 표시·대조 전용: 64-hex
   assert.doesNotMatch(detailBad, /알림해시/);
   assert.doesNotMatch(detailBad, /<img src=x>/);
 });
+
+test('Jev A안 개편 & Gemini 4 Helium(medium): 채증의도/구매직전보호/IP신뢰등급 표시 및 원단어 매칭표 동기화', () => {
+  const ctx = makeSandbox({
+    window: {},
+    ME: { role: 'owner' },
+    SETTINGS: {},
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    trafficNet6Of: () => '',
+  });
+  const htmlProtected = ctx.jevWatch6ProbsHtml({
+    fits: 0.62,
+    hunter_prob: 0.15,
+    deep_recon_prob: 0.22,
+    evidence_vs_pre_purchase_prob: 0.14,
+    local_patient_prob: 0.88,
+    pre_purchase_protected: true,
+    geo_reliability: 'low_mobile_cgnat',
+    intensity: 1.05,
+    suspect_type_probs: { hostile_reporter_or_ex_staff: 0.2, organic_competitor_spy: 0.5, periodic_monitor: 0.3 },
+  });
+  assert.match(htmlProtected, /채증의도 14%/);
+  assert.match(htmlProtected, /구매직전 보호/);
+  assert.match(htmlProtected, /모바일기지국\(위치오차\)/);
+
+  const htmlRisky = ctx.jevWatch6ProbsHtml({
+    fits: 0.91,
+    evidence_vs_pre_purchase_prob: 0.89,
+    pre_purchase_protected: false,
+    geo_reliability: 'untrusted_vpn_dc',
+    intensity: 2.6,
+  });
+  assert.match(htmlRisky, /채증의도 89%/);
+  assert.doesNotMatch(htmlRisky, /구매직전 보호/);
+  assert.match(htmlRisky, /VPN·DC\(신뢰낮음\)/);
+
+  const ug = vm.runInContext('TRAFFIC_USAGE_GUIDE_DATA', ctx);
+  assert.ok(Array.isArray(ug.glossary) && ug.glossary.length >= 18);
+  assert.match(JSON.stringify(ug.principles), /gemini-4-helium/);
+  assert.match(JSON.stringify(ug.principles), /7문항/);
+  assert.match(JSON.stringify(ug.changelog), /gemini-4-helium/);
+  assert.match(ctx.trafficUsageGuideBodyHtml('glossary', 'nplace'), /네이버 지도\(플레이스\) 유입/);
+  assert.match(ctx.trafficUsageGuideBodyHtml('glossary', 'heroSection'), /랜딩 페이지 내부 화면 블록 이름/);
+  assert.match(ctx.trafficUsageGuideBodyHtml('glossary', 'revisit_hmac_verified'), /별도 분리/);
+  assert.match(ctx.trafficUsageGuideBodyHtml('glossary', 'geo_reliability'), /IP 위치 신뢰도 등급/);
+  assert.match(ctx.trafficUsageGuideBodyHtml('glossary', 'evidence_vs_pre_purchase_check'), /Q4 구매 직전/);
+  assert.match(ctx.trafficUsageGuideBodyHtml('glossary', 'samsung_noise_filtered'), /삼성 인터넷 노이즈/);
+  assert.match(JSON.stringify(ug.principles), /maxOutputTokens: 4096/);
+  assert.match(JSON.stringify(ug.principles), /의료진 또는 수가 중 한쪽이라도 실제 열람한 방문자에 한해/);
+  assert.match(JSON.stringify(ug.principles), /행동 빈도·위험신호·열람 경로·연락 클릭과 함께/);
+  assert.ok(html.indexOf("['changelog','이력']") < html.indexOf("['glossary','용어 매칭']"));
+  assert.equal(ug.inflow_channels.filter(x => x.exempt).length, 8);
+  assert.equal(ug.inflow_channels.filter(x => !x.exempt).length, 8);
+  assert.equal(ug.fingerprint_catalog.length, 19);
+  assert.match(html, /data-ug-sec="glossary"|'glossary','용어 매칭'/);
+});
+
+test('Sol R1 회귀(B1~B4): 구매직전 보호 리포트 전달·0.2999 경계·unknown_kr_fixed End-to-End', () => {
+  const ctx = makeSandbox({
+    window: { _jevWatchFilter: 'all', _jevWatchSort: 'recent' },
+    ME: { role: 'owner' },
+    SETTINGS: {},
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    trafficNet6Of: () => '',
+  });
+  // B2: Q4 = 0.2999 -> '29.9%' (ok), not rounded to '30%'
+  const edgeHtml = ctx.jevWatch6ProbsHtml({
+    fits: 0.66,
+    evidence_vs_pre_purchase_prob: 0.2999,
+    pre_purchase_protected: true,
+    geo_reliability: 'unknown_kr_fixed',
+    intensity: 1.25,
+  });
+  assert.match(edgeHtml, /채증의도 29\.9%/);
+  assert.match(edgeHtml, /class="b ok"[^>]*>채증의도 29\.9%/);
+  assert.doesNotMatch(edgeHtml, />채증의도 30%</);
+  assert.match(edgeHtml, /🛍️ 구매직전 보호/);
+  // B4: unknown_kr_fixed -> 국내IP(통신망미확인), not 유선IP(신뢰높음)
+  assert.match(edgeHtml, /국내IP\(통신망미확인\)/);
+  assert.doesNotMatch(edgeHtml, /유선IP\(신뢰높음\)/);
+
+  // B1: End-to-end report payload -> jevWatchReport -> jevWatchReportCardInnerHtml
+  const e2eRep = {
+    generated_at: '2026-12-30T01:20:00+09:00',
+    mode: 'all',
+    dry_run: true,
+    summary: { total_clusters: 10, candidates: 2, immediate_count: 0, digest_count: 1, warning_count: 0, pre_purchase_protected_count: 1, dropped_count: 1 },
+    items: [
+      {
+        cluster_id: 'ip:1.1.1.10',
+        action: 'pre_purchase_protected',
+        ip: '1.1.1.10',
+        ips: ['1.1.1.10'],
+        cities: ['Asan'],
+        country: 'KR',
+        device_type: 'desktop',
+        isp_type: 'kr_wired_or_other',
+        geo_reliability: 'unknown_kr_fixed',
+        visits_30d: 2,
+        section_count: 2,
+        total_dwell_sec: 120,
+        last_seen: '2026-12-30T01:10:00+09:00',
+        fits: 0.66,
+        evidence_vs_pre_purchase_prob: 0.2999,
+        pre_purchase_protected: true,
+        local_patient_prob: 0.85,
+        intensity: 1.25,
+      },
+    ],
+  };
+  const parsed = ctx.jevWatchReport({ 'visitor_watch.latest_report': JSON.stringify(e2eRep) });
+  assert.equal(parsed.items.length, 1);
+  assert.equal(parsed.summary.pre_purchase_protected_count, 1);
+  const card = ctx.jevWatchReportCardInnerHtml({ report: parsed, isOwner: true, labelMap: new Map(), mkFeed: { sessionsByDays: {} } });
+  assert.match(card, /🛍️ 구매직전 보호 1건 포함/);
+  assert.match(card, /<span class="b ok">🛍️ 구매직전<\/span>/);
+  assert.doesNotMatch(card, /<span class="b wait">📋 요약<\/span>/);
+  assert.match(card, /채증의도 29\.9%/);
+  assert.match(card, /국내IP\(통신망미확인\)/);
+});
+
+test('Sol R2 회귀(B5): 구매직전 보호 방문자는 달력 의심자·위험경고에서 제외되고 메인 표 배지만 유지', () => {
+  const ctx = makeSandbox({
+    window: { _jevWatchFilter: 'all', _jevWatchSort: 'recent', _trafficCalState: { month: '2026-12', start: '2026-12-30', end: '2026-12-30', mode: 'all', dayCounts: {}, loadedMonths: { '2026-12': true }, loadingMonths: {} } },
+    ME: { role: 'owner' },
+    SETTINGS: {},
+    trafficNormalizeIp: x => String(x || '').trim().toLowerCase(),
+    trafficNet6Of: () => '',
+  });
+  const protItem = {
+    cluster_id: 'ip:1.2.3.4',
+    action: 'pre_purchase_protected',
+    pre_purchase_protected: true,
+    mobile_region_ref_label: '통신사 모바일 위치참고',
+    ip: '1.2.3.4',
+    ips: ['1.2.3.4'],
+    cities: ['Suwon'],
+    country: 'KR',
+    device_type: 'mobile',
+    geo_reliability: 'low_mobile_cgnat',
+    visit_dates: ['2026-12-30'],
+    last_seen: '2026-12-30T01:10:00+09:00',
+    fits: 0.64,
+    evidence_vs_pre_purchase_prob: 0.14,
+    intensity: 1.1,
+  };
+  assert.equal(ctx.jevWatchIsWarningItem(protItem), false);
+  const rep = {
+    generated_at: '2026-12-30T01:20:00+09:00',
+    summary: { total_clusters: 1, candidates: 1, immediate_count: 0, digest_count: 0, warning_count: 0, pre_purchase_protected_count: 1, dropped_count: 1 },
+    items: [protItem],
+  };
+  assert.equal(ctx.trafficCalSuspectsForRange(rep, '2026-12-30', '2026-12-30').length, 0);
+  const calHtml = ctx.trafficCalCardHtml({ report: rep, isOwner: true, labelMap: new Map() });
+  assert.doesNotMatch(calHtml, /의심자 \(1\)/);
+  assert.doesNotMatch(calHtml, /경고 1/);
+  const mainCard = ctx.jevWatchReportCardInnerHtml({ report: rep, isOwner: true, labelMap: new Map(), mkFeed: { sessionsByDays: {} } });
+  assert.match(mainCard, /<span class="b ok">🛍️ 구매직전<\/span>/);
+  assert.match(mainCard, /채증의도 14%/);
+});
