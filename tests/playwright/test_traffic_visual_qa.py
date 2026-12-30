@@ -824,10 +824,10 @@ def test_qa_09_ban_archive_remove_pending_and_push_hash_kpi(browser):
         ban_txt = "\n".join(page.locator('[data-tr-sec="ban"]').all_inner_texts())
         assert "211.249.40.23" in ban_txt
         arch_det = page.locator(".ban-arch-card details").first
-        if arch_det.count() > 0:
-            arch_det.evaluate("d => d.open = true")
-            arch_txt = page.locator(".ban-arch-card").inner_text()
-            assert "203.244.80.11" in arch_txt
+        assert arch_det.count() > 0
+        arch_det.evaluate("d => d.open = true")
+        arch_txt = page.locator(".ban-arch-card").inner_text()
+        assert "203.244.80.11" in arch_txt
         assert c_err == [] and p_err == []
     finally:
         ctx.close()
