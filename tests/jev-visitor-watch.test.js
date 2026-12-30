@@ -6254,3 +6254,1182 @@ test('쁘락치 덫 2단계: 기본값·원격 누락 Fail-Closed·유효성 검
   assert.match(html, /비검증 제미나이 유입\(document\.referrer\)이 미끼를 밟은 경우 차단만 제외하고 경보는 유지/);
   assert.match(html, /안동·VPN·초정밀지문·알림해시·미끼 경보도 함께 제외됩니다/);
 });
+
+test('T8 UX 1: 우측 상세창 시간순 전체 방문 타임라인 (최초 진입~최신순) — 임플란트 랜딩·티스토리·합성제외·비동기 조회', async () => {
+  const ip6A = '2001:4430:d702:2124:c1e6:a242:b4c1:9abd';
+  const ip6B = '2001:4430:4180:ffa9:ec78:4e2:a4c8:799a';
+  const ip6C = '2001:4430:4185:11e4:3d4c:d4a5:1811:5b48';
+  const landingRows = [
+    // 일부러 역순·합성 노이즈 섞어 정렬·제외 검증
+    {
+      id: 99, created_at: '2026-12-29T05:09:10Z', ip: ip6C, ad: 'implant', session_id: 'synth_rollout_x',
+      event_type: 'page_view', stay_sec: 1, detail: { site: 'landing', preview_only: true },
+    },
+    {
+      id: 3, created_at: '2026-12-29T05:09:00Z', ip: ip6C, ad: 'implant', session_id: 's3',
+      event_type: 'page_view', stay_sec: 59,
+      detail: { site: 'landing', inflow_channel: 'daangn', inapp: 'daangn', path: '/', vid: 'v_g2rprbdw', device_fp_v3: 'fp3_1111222233334444', clarity_id: '1ozvymr', clarity_session_id: '1ye0ww6' },
+    },
+    {
+      id: 4, created_at: '2026-12-29T05:09:15Z', ip: ip6C, ad: 'implant', session_id: 's3',
+      event_type: 'offer_popup_show', stay_sec: 59,
+      detail: { site: 'landing', inflow_channel: 'daangn', path: '/', vid: 'v_g2rprbdw' },
+    },
+    {
+      id: 1, created_at: '2026-12-23T06:46:00Z', ip: ip6A, ad: 'implant', session_id: 's1',
+      event_type: 'page_view', stay_sec: 12,
+      detail: { site: null, path: '/', vid: 'v_g2rprbdw', device_fp_v3: 'fp3_1111222233334444', clarity_id: '1ozvymr', clarity_session_id: 'digq0c' },
+    },
+    {
+      id: 2, created_at: '2026-12-25T11:30:00Z', ip: ip6B, ad: 'implant', session_id: 's2',
+      event_type: 'offer_popup_show', stay_sec: 33,
+      detail: { site: null, path: '/', vid: 'v_g2rprbdw', device_fp_v3: 'fp3_1111222233334444', clarity_id: '1ozvymr', clarity_session_id: '1amfok7' },
+    },
+  ];
+  const ctx = makeSandbox({
+    window: {},
+    ME: { role: 'owner' },
+    sb: {
+      from(tbl) {
+        assert.equal(tbl, 'landing_events');
+        return {
+          select() { return this; },
+          in() { return this; },
+          eq() { return this; },
+          order() { return this; },
+          range() { return Promise.resolve({ data: landingRows, error: null }); },
+          limit() { return Promise.resolve({ data: [], error: null }); },
+        };
+      },
+    },
+  });
+
+  const item = {
+    cluster_id: 'ip:' + ip6C,
+    ip: ip6C,
+    ips: [ip6C, ip6A, ip6B],
+    vids: ['v_g2rprbdw'],
+    cities: ['Asan'],
+    country: 'KR',
+    device_type: 'mobile',
+    visits_30d: 3,
+    total_dwell_sec: 104,
+    last_seen: '2026-12-29T14:09:15+09:00',
+  };
+  await ctx.jevWatchEnsureVisitorTimeline(item, true);
+  const detHtml = ctx.jevWatchDetailHtml({ item, mkFeed: { days: 7, fetchedAt: { 7: Date.now() }, sessionsByDays: { 7: [] } }, isOwner: true });
+
+  // 상단 요약 스트립: 최초 진입(12-23 15:46, 임플란트 랜딩, 직접방문) + 최근 접속 + 총 3회차
+  assert.match(detHtml, /🧭 시간순 전체 방문 타임라인 \(최초 진입 → 최신순\)/);
+  assert.match(detHtml, /🚪 최초 진입/);
+  assert.match(detHtml, /12-23 15:46/);
+  assert.match(detHtml, /🎯 임플란트 랜딩/);
+  assert.match(detHtml, /임플란트 랜딩 메인/);
+  assert.match(detHtml, /총 3회차/);
+  // 시간순(1회차 12-23 → 2회차 12-25 → 3회차 12-29) 순서 검증
+  const i1 = detHtml.indexOf('<b>1회차</b>');
+  const i2 = detHtml.indexOf('<b>2회차</b>');
+  const i3 = detHtml.indexOf('<b>3회차</b>');
+  assert.ok(i1 > 0 && i2 > i1 && i3 > i2, '1회차 -> 2회차 -> 3회차 과거→최신순이어야 함');
+  assert.match(detHtml, /혜택 팝업 노출/);
+  assert.match(detHtml, /당근마켓/);
+  assert.match(detHtml, /같은 브라우저\(vid\)/);
+  assert.doesNotMatch(detHtml, /synth_rollout_x/);
+  // Phase 2 precomputed visit_timeline 폴백(티스토리 221.142.107.80)
+  const tistoryItem = {
+    cluster_id: 'ip:221.142.107.80',
+    ip: '221.142.107.80',
+    ips: ['221.142.107.80'],
+    sites: ['tistory'],
+    first_seen: '2026-12-29T10:38:00+09:00',
+    last_seen: '2026-12-29T10:39:00+09:00',
+    clarity_id: '16x1j64',
+    clarity_session_id: '1lcmdv3',
+    clarity_player_url: '',
+    clarity_recordings_url: 'https://clarity.microsoft.com/projects/view//impressions',
+    visit_timeline: [{
+      started_at: '2026-12-29T10:38:00+09:00',
+      ended_at: '2026-12-29T10:38:57+09:00',
+      ip: '221.142.107.80',
+      site: 'tistory',
+      inflow_channel: 'tistory_relay',
+      inapp: 'kakao',
+      path: '/46',
+      title: '치아교정 부작용, 한번 내려간 잇몸은 다시 올라오지 않습니다',
+      dwell_sec: 57,
+      sections: ['doctor_jung_yongtae'],
+      events: [{ at: '2026-12-29T10:38:00+09:00', type: 'page_view', path: '/46' }, { at: '2026-12-29T10:38:57+09:00', type: 'page_exit', stay_sec: 57 }],
+      clarity_id: '16x1j64',
+      clarity_session_id: '1lcmdv3',
+    }],
+  };
+  const tsHtml = ctx.jevWatchDetailHtml({ item: tistoryItem, mkFeed: { days: 7, fetchedAt: { 7: Date.now() }, sessionsByDays: { 7: [] } }, isOwner: true, timelineCache: {} });
+  assert.match(tsHtml, /📝 티스토리/);
+  assert.match(tsHtml, /티스토리·중계 \(카카오 앱\)/);
+  assert.match(tsHtml, /치아교정 부작용, 한번 내려간 잇몸은 다시 올라오지 않습니다/);
+  assert.match(tsHtml, /정용태 대표원장/);
+  assert.match(tsHtml, /페이지 열람/);
+  assert.match(tsHtml, /이탈/);
+});
+
+test('T8 UX 2: Clarity 영상 바로 보기 / 녹화목록 항상 제공 + 깨진 /view//impressions 차단 + 티스토리 ztdrdbe1m8 보정 + 달력 Clarity 링크', () => {
+  const ctx = makeSandbox({ window: {} });
+
+  // 1) 깨진 /view//impressions + 티스토리(221.142.107.80) → ztdrdbe1m8 자동 보정
+  const clTs = ctx.jevWatchResolveClarity({
+    sites: ['tistory'],
+    clarity_id: '16x1j64',
+    clarity_session_id: '1lcmdv3',
+    clarity_player_url: '',
+    clarity_recordings_url: 'https://clarity.microsoft.com/projects/view//impressions',
+  });
+  assert.equal(clTs.playerUrl, 'https://clarity.microsoft.com/player/ztdrdbe1m8/16x1j64/1lcmdv3');
+  assert.equal(clTs.recordingsUrl, 'https://clarity.microsoft.com/projects/view/ztdrdbe1m8/impressions');
+  assert.equal(clTs.cid, '16x1j64');
+
+  // 2) 프로젝트 없는 bio 사이트 + 깨진 URL → 절대 /view//impressions 생성 금지
+  const clBio = ctx.jevWatchResolveClarity({
+    sites: ['bio'],
+    clarity_id: 'abc1234',
+    clarity_recordings_url: 'https://clarity.microsoft.com/projects/view//impressions',
+    clarity_player_url: 'javascript:alert(1)',
+  });
+  assert.equal(clBio.playerUrl, '');
+  assert.equal(clBio.recordingsUrl, '');
+  assert.equal(clBio.cid, 'abc1234');
+
+  // 3) clarity_session_id 누락된 홈페이지 방문자 → 녹화목록 + 복사 가능한 Clarity ID 배지 표시
+  const noSessHtml = ctx.jevWatchDetailHtml({
+    item: {
+      cluster_id: 'ip:118.42.10.55',
+      ip: '118.42.10.55',
+      ips: ['118.42.10.55'],
+      sites: ['homepage'],
+      clarity_id: 'olduser99',
+      clarity_recordings_url: 'https://clarity.microsoft.com/projects/view/ztdrdbe1m8/impressions',
+    },
+    isOwner: true,
+    timelineCache: {},
+  });
+  assert.doesNotMatch(noSessHtml, /🎥 Clarity 영상 바로 보기/);
+  assert.match(noSessHtml, /📺 Clarity 녹화목록/);
+  assert.match(noSessHtml, /https:\/\/clarity\.microsoft\.com\/projects\/view\/ztdrdbe1m8\/impressions/);
+  assert.match(noSessHtml, /📋 Clarity ID: olduser99/);
+  assert.doesNotMatch(noSessHtml, /\/view\/\/impressions/);
+
+  // 4) playerUrl 있는 방문자 → 🎥 Clarity 영상 바로 보기 + 동반 📺 Clarity 녹화목록 + ID 복사
+  const withSessHtml = ctx.jevWatchDetailHtml({
+    item: {
+      cluster_id: 'ip:221.142.107.80',
+      ip: '221.142.107.80',
+      ips: ['221.142.107.80'],
+      sites: ['tistory'],
+      clarity_id: '16x1j64',
+      clarity_session_id: '1lcmdv3',
+      clarity_recordings_url: 'https://clarity.microsoft.com/projects/view//impressions',
+    },
+    isOwner: true,
+    timelineCache: {},
+  });
+  assert.match(withSessHtml, /🎥 Clarity 영상 바로 보기/);
+  assert.match(withSessHtml, /📺 Clarity 녹화목록/);
+  assert.match(withSessHtml, /https:\/\/clarity\.microsoft\.com\/player\/ztdrdbe1m8\/16x1j64\/1lcmdv3/);
+  assert.doesNotMatch(withSessHtml, /\/view\/\/impressions/);
+
+  // 5) 캘린더 펼침 행에도 Clarity 링크 제공
+  ctx.window._trafficCalState = {
+    month: '2026-12', start: '2026-12-29', end: '2026-12-29', mode: 'all', query: '',
+    expandedIp: '221.142.107.80',
+    dayCounts: { '2026-12-29': 1 }, dayIps: {}, dayBlockedIps: {}, dayHome403: {},
+    loadedHome403Months: {}, loadingHome403Months: {}, loadedMonths: { '2026-12': true }, loadingMonths: {},
+    allRows: [{
+      ip: '221.142.107.80', country: 'KR', city: 'Asan', isMobile: true,
+      events: 10, blockedCount: 0, dwell: 57, paths: ['/46'], sections: ['doctor_jung_yongtae'],
+      clicks: [], cid: '16x1j64', csid: '1lcmdv3', sites: ['tistory'],
+      timeline: [{ at: '2026-12-29T01:38:00Z', path: '/46', type: 'page_view', label: '', stay: 57 }],
+      firstAt: '2026-12-29T01:38:00Z', lastAt: '2026-12-29T01:39:00Z',
+    }],
+    allKey: '2026-12-29_2026-12-29', allLoading: false, allError: '',
+    blockHistOpen: {}, blockHistCache: {},
+  };
+  const calHtml = ctx.trafficCalResultsBodyHtml({ report: { items: [] }, labelMap: new Map(), isOwner: true });
+  assert.match(calHtml, /🎥 Clarity/);
+  assert.match(calHtml, /📺 Clarity 목록/);
+  assert.match(calHtml, /https:\/\/clarity\.microsoft\.com\/player\/ztdrdbe1m8\/16x1j64\/1lcmdv3/);
+});
+
+test('T8 UX 3: 달력 🛡️ 재진입 막음 행(211.249.40.22)에서 차단 원본(211.249.40.23) 및 기존 진입 기록 보기', async () => {
+  const settings = {
+    'visitor_watch.ban_archive': JSON.stringify({
+      updated_at: '2026-12-29T06:00:00+09:00',
+      items: [
+        {
+          key: 'fp3:fp3_389dbe0d198ba9f3',
+          fp3: 'fp3_389dbe0d198ba9f3',
+          ip: '',
+          strong_ban_source_ip: '211.249.40.23',
+          banned_at: '2026-12-27T02:25:00+09:00',
+          source: 'manual_owner_strong_fp3',
+          memo: '강력차단 파생 fp3',
+        },
+        {
+          key: 'ip:211.249.40.23',
+          ip: '211.249.40.23',
+          banned_at: '2026-12-23T12:52:02+09:00',
+          source: 'manual_owner_strong',
+          memo: '원장 일괄 차단(2026-12-23) · 서울 PC 주기감시',
+          strong_ban_keys: ['fp3:fp3_389dbe0d198ba9f3'],
+          clarity_id: '1r5gnrp',
+          clarity_session_id: 'j2eyf0',
+          clarity_player_url: 'https://clarity.microsoft.com/player/ztdrdbe1m8/1r5gnrp/j2eyf0',
+          clarity_recordings_url: 'https://clarity.microsoft.com/projects/view/ztdrdbe1m8/impressions',
+        },
+      ],
+    }),
+  };
+  const priorRows = [
+    {
+      id: 101, created_at: '2026-12-15T15:44:00Z', ip: '211.249.40.23', ad: 'homepage', session_id: 'p1',
+      event_type: 'page_view', stay_sec: 33, detail: { site: 'homepage', path: '/', inflow_channel: 'direct' },
+    },
+    {
+      id: 102, created_at: '2026-12-22T05:33:00Z', ip: '211.249.40.23', ad: 'homepage', session_id: 'p2',
+      event_type: 'page_view', stay_sec: 30,
+      detail: { site: 'homepage', path: '/', clarity_id: '1r5gnrp', clarity_session_id: 'j2eyf0', section_key: 'pricing_non_covered' },
+    },
+    {
+      id: 103, created_at: '2026-12-22T08:04:00Z', ip: '211.249.40.6', ad: 'homepage', session_id: 'p3',
+      event_type: 'page_view', stay_sec: 61,
+      detail: { site: 'homepage', path: '/', device_fp_v3: 'fp3_389dbe0d198ba9f3', clarity_id: '1lz3hf9', clarity_session_id: 'xnc7k3' },
+    },
+  ];
+  const labelMap = new Map([
+    ['ip:211.249.40.23', { key: 'ip:211.249.40.23', label: 'banned', memo: '원장 일괄 차단(2026-12-23) · 서울 PC 주기감시', updated_at: '2026-12-23T12:52:02+09:00' }],
+    ['fp3:fp3_389dbe0d198ba9f3', { key: 'fp3:fp3_389dbe0d198ba9f3', label: 'banned', memo: '강력차단 fp3', updated_at: '2026-12-27T02:25:00+09:00' }],
+  ]);
+
+  const ctx = makeSandbox({
+    window: {
+      _trafficCalState: {
+        month: '2026-12', start: '2026-12-29', end: '2026-12-29', mode: 'all', query: '',
+        expandedIp: '211.249.40.22',
+        dayCounts: { '2026-12-29': 1 }, dayIps: {}, dayBlockedIps: { '2026-12-29': ['211.249.40.22'] }, dayHome403: {},
+        loadedHome403Months: {}, loadingHome403Months: {}, loadedMonths: { '2026-12': true }, loadingMonths: {},
+        allRows: [{
+          ip: '211.249.40.22', country: 'KR', city: 'Seoul', isMobile: false,
+          events: 3, blockedCount: 1, blockReasons: ['fp3'],
+          vids: [], fp2s: [], fp3s: ['fp3_389dbe0d198ba9f3'], sites: ['homepage'],
+          dwell: 1, paths: ['/'], sections: [], clicks: [], cid: '', csid: '',
+          timeline: [
+            { at: '2026-12-28T20:48:58Z', path: '/', type: 'popup_show', label: '', stay: 0 },
+            { at: '2026-12-28T20:48:59Z', path: '/', type: 'banned_blocked', label: '', stay: 0, reason: 'fp3', fp3: 'fp3_389dbe0d198ba9f3' },
+          ],
+          firstAt: '2026-12-28T20:48:58Z', lastAt: '2026-12-28T20:48:59Z',
+        }],
+        allKey: '2026-12-29_2026-12-29', allLoading: false, allError: '',
+        blockHistOpen: {}, blockHistCache: {},
+      },
+      _jevWatchLastArgs: { report: { items: [] }, labelMap },
+    },
+    ME: { role: 'owner' },
+    SETTINGS: settings,
+    TRAFFIC_LABEL_MAP: labelMap,
+    sb: {
+      from(tbl) {
+        return {
+          select() { return this; },
+          eq(_c, v) { this._v = v; return this; },
+          in(_c, arr) { this._arr = arr; return this; },
+          order() { return this; },
+          limit() {
+            if (tbl === 'landing_events') {
+              if (this._v === '211.249.40.23') return Promise.resolve({ data: priorRows.slice(0, 2), error: null });
+              if (this._v === 'fp3_389dbe0d198ba9f3') return Promise.resolve({ data: [priorRows[2]], error: null });
+            }
+            return Promise.resolve({ data: [], error: null });
+          },
+        };
+      },
+    },
+  });
+
+  // 1) 닫힌 상태: 📜 기존 차단·진입 기록 보기 버튼 노출 + 타임라인에 근거(정밀지문 v3 일치) 표시
+  const beforeHtml = ctx.trafficCalResultsBodyHtml({ report: { items: [] }, labelMap, isOwner: true, settings });
+  assert.match(beforeHtml, /🛡️ 재진입 막음 1회/);
+  assert.match(beforeHtml, /📜 기존 차단·진입 기록 보기/);
+  assert.match(beforeHtml, /근거: 정밀지문 v3 일치/);
+
+  // 2) 버튼 열기 + 비동기 로드 → ① 차단 원본(211.249.40.23 · 메모 · 정밀지문 v3) + ② 시간순 기존 진입 기록(12-16 → 12-22)
+  ctx.window._trafficCalState.blockHistOpen['211.249.40.22'] = true;
+  await ctx.trafficCalLoadBlockHistory('211.249.40.22', true);
+  const afterHtml = ctx.trafficCalResultsBodyHtml({ report: { items: [] }, labelMap, isOwner: true, settings });
+  assert.match(afterHtml, /① 차단 원본:/);
+  assert.match(afterHtml, /211\.249\.40\.23/);
+  assert.match(afterHtml, /원장 일괄 차단\(2026-12-23\) · 서울 PC 주기감시/);
+  assert.match(afterHtml, /정밀지문 v3 일치/);
+  assert.match(afterHtml, /② 기존 진입 기록 \(시간순 · 과거→최신순 · 3회차\)/);
+  assert.match(afterHtml, /12-16 00:44/);
+  assert.match(afterHtml, /12-22 14:33/);
+  assert.match(afterHtml, /12-22 17:04/);
+  assert.match(afterHtml, /211\.249\.40\.6/);
+  assert.match(afterHtml, /https:\/\/clarity\.microsoft\.com\/player\/ztdrdbe1m8\/1r5gnrp\/j2eyf0/);
+  assert.match(afterHtml, /https:\/\/clarity\.microsoft\.com\/player\/ztdrdbe1m8\/1lz3hf9\/xnc7k3/);
+});
+
+test('T8 UX 4: 방문연결 v6visit_·캐시 꼬리표(current)·기기 검증 일치 2건 쉬운 한글 개편 및 기술 단서 접힘', () => {
+  const ctx = makeSandbox();
+  const html = ctx.jevWatchReviewOnlyBadgesHtml({
+    first_seen: '2026-12-23T15:46:00+09:00',
+    sites: ['implant'],
+    first_inflow_channel: 'direct',
+    visit_ids: ['v6visit_255ac9407c024b74'],
+    revisit_statuses: [{ status: 'present', recovered_from: 'current', visit_id: 'v6visit_255ac9407c024b74' }],
+    fp4_stricts: ['fp4s_' + 'a'.repeat(32)],
+    v6_consistency_checks: [{ id: 'c1', status: 'match' }, { id: 'c2', status: 'match' }],
+  });
+
+  const idxDetails = html.indexOf('<details');
+  assert.ok(idxDetails > 0, '기술 단서 <details> 블록이 있어야 함');
+  const mainPart = html.slice(0, idxDetails);
+  const detailsPart = html.slice(idxDetails);
+
+  // 메인 화면에는 쉬운 한글 요약만 표시 (원시 코드 없음)
+  assert.match(mainPart, /🚪 최초 진입: 12-23 임플란트 랜딩\(직접 접속\)/);
+  assert.match(mainPart, /🔗 연결 근거: 같은 브라우저 저장소 재확인 \+ 초정밀 기기지문 일치 \+ 기기 환경 정상 확인/);
+  assert.doesNotMatch(mainPart, /v6visit_|current|fp4s_|consistency|방문연결 v6visit|캐시 꼬리표|기기 검증 일치/);
+
+  // 원시 내부 코드는 접힌 <details> 안으로 이동
+  assert.match(detailsPart, /<summary>기술 단서 상세 보기 \(참고 전용\)<\/summary>/);
+  assert.match(detailsPart, /v6visit_255ac9407c024b74/);
+  assert.match(detailsPart, /현재 브라우저 저장소 · current/);
+  assert.match(detailsPart, /fp4s_aaaaaaaaaaa/);
+  assert.match(detailsPart, /일치 2건/);
+});
+
+test('T8 UX 보안·XSS: 신규 타임라인·Clarity·차단기록·배지의 XSS 완전 이스케이프 및 매니저 비동기 조회 차단', async () => {
+  let sbCalled = 0;
+  const mgrCtx = makeSandbox({
+    ME: { role: 'manager' },
+    sb: { from() { sbCalled++; return {}; } },
+  });
+  await mgrCtx.jevWatchEnsureVisitorTimeline({ ip: '1.2.3.4', ips: ['1.2.3.4'] }, true);
+  await mgrCtx.trafficCalLoadBlockHistory('1.2.3.4', true);
+  assert.equal(sbCalled, 0, '매니저는 타임라인·차단기록 Supabase 조회 불가');
+
+  const ctx = makeSandbox({ window: {} });
+  const xssItem = {
+    cluster_id: 'ip:1.2.3.4',
+    ip: '1.2.3.4',
+    ips: ['1.2.3.4'],
+    sites: ['tistory'],
+    clarity_id: '16x1j64"<img src=x>',
+    clarity_player_url: 'https://evil.example/<script>alert(1)</script>',
+    clarity_recordings_url: 'https://clarity.microsoft.com/projects/view//impressions',
+    visit_ids: ['v6visit_1234567890abcdef'],
+    v4_lie_flags: ['<script>xss_lie()</script>'],
+    visit_timeline: [{
+      started_at: '2026-12-29T10:00:00+09:00',
+      ip: '1.2.3.4',
+      site: 'tistory',
+      inflow_channel: 'tistory_relay',
+      ref_host: 'evil.test/<img src=x onerror=alert(1)>',
+      path: '/<script>p()</script>',
+      title: '<img src=x onerror=alert(2)>제목',
+      dwell_sec: 10,
+      events: [{ at: '2026-12-29T10:00:00+09:00', type: 'click', label: '<script>ev()</script>', reason: '<img src=x>' }],
+      link_basis: '<svg onload=alert(3)>',
+    }],
+  };
+  const detOut = ctx.jevWatchDetailHtml({ item: xssItem, isOwner: true, timelineCache: {} });
+  assert.doesNotMatch(detOut, /<script>|<img src=x|<svg onload=/);
+  assert.doesNotMatch(detOut, /\/view\/\/impressions/);
+  assert.match(detOut, /&lt;img src=x onerror=alert\(2\)&gt;제목/);
+  assert.match(detOut, /&lt;script&gt;xss_lie\(\)&lt;\/script&gt;/);
+
+  const blockXss = ctx.trafficCalBlockHistoryBoxHtml({
+    ip: '211.249.40.22',
+    row: { ip: '211.249.40.22', blockReasons: ['<script>r()</script>'], fp3s: ['fp3_1111222233334444'] },
+    labelMap: new Map([['ip:211.249.40.23', { label: 'banned', memo: '<img src=x onerror=alert(9)>메모' }]]),
+    settings: {
+      'visitor_watch.ban_archive': JSON.stringify({
+        items: [{ key: 'fp3:fp3_1111222233334444', fp3: 'fp3_1111222233334444', strong_ban_source_ip: '211.249.40.23' }],
+      }),
+    },
+    cacheEntry: { status: 'ready', visits: [] },
+  });
+  assert.doesNotMatch(blockXss, /<script>|<img src=x/);
+  assert.match(blockXss, /&lt;img src=x onerror=alert\(9\)&gt;메모/);
+});
+
+test('T8 UX 검증 보완 3건: visit_dates 날짜전용 가짜 09:00 방지·homepage_ru 분류·최신 2,000건 문구', () => {
+  const ctx = makeSandbox();
+
+  // 1) visit_dates 날짜 전용("2026-12-23") 폴백 시 "12-23"만 출력(가짜 "12-23 09:00" 금지) + 절단 시 "(최신 2,000건 기준)"
+  const tlHtml = ctx.jevWatchVisitorTimelineHtml({
+    item: {
+      ip: '1.2.3.4',
+      visit_dates: ['2026-12-25', '2026-12-23'],
+      last_seen: '2026-12-29T14:10:00+09:00',
+      sites: ['homepage_ru'],
+      visits_30d: 2,
+      total_dwell_sec: 45,
+    },
+    timelineEntry: { status: 'ready', visits: [], truncated: true, error: '' },
+  });
+  assert.match(tlHtml, /<b>12-23<\/b>/);
+  assert.doesNotMatch(tlHtml, /12-23 09:00/);
+  assert.match(tlHtml, /🇷🇺 러시아어 홈/);
+  assert.match(tlHtml, /\(최신 2,000건 기준\)/);
+  assert.doesNotMatch(tlHtml, /\(최초 2,000건 기준\)/);
+
+  // 2) jevWatchReviewOnlyBadgesHtml: sites=['homepage_ru'] 오분류 방지 + 구리포트 visit_dates 폴백
+  const ruBadgeHtml = ctx.jevWatchReviewOnlyBadgesHtml({
+    visit_dates: ['2026-12-26', '2026-12-23'],
+    sites: ['homepage_ru'],
+    first_inflow_channel: 'direct',
+    visit_ids: ['v6visit_abcdef1234567890'],
+  });
+  assert.match(ruBadgeHtml, /🚪 최초 진입: 12-23 러시아어 홈\(직접 접속\)/);
+  assert.doesNotMatch(ruBadgeHtml, /상담 랜딩/);
+});
+
+test('M1-A 긴급보강 1~7 및 v3 알림(jevWatchPushKpi·jevWatchPushHashHtml) 보존 종합 검증', async () => {
+  // 1) fetchByIps 공용 IP 타 vid 혼입 차단 + vid/site 변경 시 회차 분리(homepage<->homepage_ru 통합)
+  const sharedIp = '203.244.50.10';
+  const orderCalls = [];
+  const mixedRows = [
+    { id: 1, created_at: '2026-12-29T01:00:00Z', ip: sharedIp, ad: 'homepage', session_id: 's1', event_type: 'page_view', stay_sec: 10, detail: { site: 'homepage', path: '/', vid: 'v_target1' } },
+    { id: 2, created_at: '2026-12-29T01:02:00Z', ip: sharedIp, ad: 'homepage', session_id: 's1', event_type: 'page_view', stay_sec: 15, detail: { site: 'homepage_ru', path: '/index_rs.php', vid: 'v_target1' } },
+    { id: 3, created_at: '2026-12-29T01:03:00Z', ip: sharedIp, ad: '', session_id: 's1', event_type: 'revisit_marker', stay_sec: 0, detail: { path: '/' } }, // site/ad·vid 모두 없는 보조/구형 이벤트 → 허용 및 미분할
+    { id: 4, created_at: '2026-12-29T01:04:00Z', ip: sharedIp, ad: 'implant', session_id: 's2', event_type: 'page_view', stay_sec: 20, detail: { site: 'landing', path: '/', vid: 'v_target1' } },
+    { id: 5, created_at: '2026-12-29T01:05:00Z', ip: sharedIp, ad: 'tistory', session_id: 's3', event_type: 'page_view', stay_sec: 25, detail: { site: 'tistory', path: '/46', vid: 'v_target1' } },
+    { id: 6, created_at: '2026-12-29T01:06:00Z', ip: sharedIp, ad: 'relay', session_id: 's4', event_type: 'channel_visit', stay_sec: 5, detail: { site: 'relay', path: '/r', vid: 'v_target1' } },
+    { id: 7, created_at: '2026-12-29T01:01:30Z', ip: sharedIp, ad: 'implant', session_id: 'other', event_type: 'page_view', stay_sec: 99, detail: { site: 'landing', path: '/evil_other', vid: 'v_other99' } },
+  ];
+  const ctx1 = makeSandbox({
+    window: {},
+    ME: { role: 'owner' },
+    sb: {
+      from(tbl) {
+        assert.equal(tbl, 'landing_events');
+        let mode = 'ip';
+        return {
+          select() { return this; },
+          eq(col) { if (col === 'detail->>vid') mode = 'vid'; return this; },
+          in() { mode = 'ip'; return this; },
+          order(col, opts) { orderCalls.push({ mode, col, opts }); return this; },
+          range() { return Promise.resolve({ data: mode === 'ip' ? mixedRows : [], error: null }); },
+          limit() { return Promise.resolve({ data: [], error: null }); },
+        };
+      },
+    },
+  });
+  const item1 = { cluster_id: 'ip:' + sharedIp, ip: sharedIp, ips: [sharedIp], vids: ['V_TARGET1'] };
+  await ctx1.jevWatchEnsureVisitorTimeline(item1, true);
+  const entry1 = ctx1.jevWatchTimelineCache()['ip:' + sharedIp];
+  assert.equal(entry1.status, 'ready');
+  // (4) fetchByIps는 created_at descending 순서 요청
+  assert.ok(orderCalls.some(o => o.mode === 'ip' && o.col === 'created_at' && o.opts && o.opts.ascending === false));
+  // 타 vid(v_other99) 제외 + vid 없는 구형 이벤트 허용
+  assert.ok(!entry1.rows.some(r => r.detail && r.detail.vid === 'v_other99'));
+  assert.ok(entry1.rows.some(r => r.event_type === 'revisit_marker'));
+  // homepage + homepage_ru(한↔러 전환)는 1회차 유지, 이후 landing → tistory → relay 각각 분리되어 총 4회차
+  assert.equal(entry1.visits.length, 4);
+  assert.equal(entry1.visits[0].siteInfo.key, 'homepage');
+  assert.equal(entry1.visits[1].siteInfo.key, 'implant');
+  assert.equal(entry1.visits[2].siteInfo.key, 'tistory');
+  assert.equal(entry1.visits[3].siteInfo.key, 'relay');
+
+  // 동일 사이트 계열 내에서도 다른 vid가 들어오면 회차 분리
+  const vidSplitVisits = ctx1.jevWatchGroupLandingTimeline([
+    { id: 10, created_at: '2026-12-29T02:00:00Z', ip: sharedIp, ad: 'homepage', event_type: 'page_view', detail: { site: 'homepage', vid: 'v_aaa' } },
+    { id: 11, created_at: '2026-12-29T02:01:00Z', ip: sharedIp, ad: 'homepage', event_type: 'page_view', detail: { site: 'homepage', vid: 'v_bbb' } },
+  ]);
+  assert.equal(vidSplitVisits.length, 2);
+
+  // 2) headClarity 단일 방문 원자 추출 (playerUrl > recordingsUrl&&cid > cid; 타 방문 짜깁기 금지)
+  const ctx2 = makeSandbox({ window: {} });
+  const detAtomic = ctx2.jevWatchDetailHtml({
+    item: { cluster_id: 'ip:9.9.9.9', ip: '9.9.9.9', ips: ['9.9.9.9'], sites: ['homepage'] },
+    isOwner: true,
+    rowKey: 'ip:9.9.9.9',
+    timelineCache: {
+      'ip:9.9.9.9': {
+        status: 'ready',
+        visits: [
+          {
+            index: 1, started_at: '2026-12-29T01:00:00Z', ended_at: '2026-12-29T01:01:00Z',
+            ip: '9.9.9.9', siteInfo: { key: 'homepage', label: '공식홈', badge: '🌐 공식홈', cls: 'b ok' },
+            inflowLabel: '직접방문', entryPath: '/', paths: ['/'], sections: [], events: [], blockReasons: [],
+            clarity: { playerUrl: 'https://clarity.microsoft.com/player/ztdrdbe1m8/cid_p1/sess_p1', recordingsUrl: 'https://clarity.microsoft.com/projects/view/ztdrdbe1m8/impressions', cid: 'cid_p1', csid: 'sess_p1', proj: 'ztdrdbe1m8' },
+          },
+          {
+            index: 2, started_at: '2026-12-29T02:00:00Z', ended_at: '2026-12-29T02:01:00Z',
+            ip: '9.9.9.9', siteInfo: { key: 'implant', label: '임플란트 랜딩', badge: '🎯 임플란트 랜딩', cls: 'b ok' },
+            inflowLabel: '직접방문', entryPath: '/', paths: ['/'], sections: [], events: [], blockReasons: [],
+            clarity: { playerUrl: '', recordingsUrl: 'https://clarity.microsoft.com/projects/view/ztdr9m0tp8/impressions', cid: 'cid_v2_other', csid: '', proj: 'ztdr9m0tp8' },
+          },
+        ],
+      },
+    },
+  });
+  const headPart = detAtomic.slice(0, detAtomic.indexOf('🧭 시간순 전체 방문 타임라인'));
+  assert.match(headPart, /https:\/\/clarity\.microsoft\.com\/player\/ztdrdbe1m8\/cid_p1\/sess_p1/);
+  assert.match(headPart, /Clarity ID: cid_p1/);
+  assert.doesNotMatch(headPart, /cid_v2_other/);
+
+  // 3) 📺 Clarity 녹화목록 클릭 시 cid 복사 + 비차단 토스트 (alert/prompt 차단 없음)
+  const recBtns = ctx2.jevWatchClarityButtonsHtml({
+    playerUrl: '',
+    recordingsUrl: 'https://clarity.microsoft.com/projects/view/ztdrdbe1m8/impressions',
+    cid: 'cid_copy99',
+  }, { compact: false, stopProp: true });
+  assert.match(recBtns, /onclick="event\.stopPropagation\(\);jevWatchCopyCid\('cid_copy99',\{silent:true\}\)"/);
+  assert.match(recBtns, /📺 Clarity 녹화목록/);
+
+  const copiedTexts = [];
+  const toastNodes = {};
+  let alertCalls = 0, promptCalls = 0;
+  const toastCtx = makeSandbox({
+    navigator: { clipboard: { writeText: async t => { copiedTexts.push(t); } } },
+    alert: () => { alertCalls++; },
+    prompt: () => { promptCalls++; },
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    document: {
+      body: { appendChild: el => { toastNodes[el.id] = el; } },
+      getElementById: id => toastNodes[id] || null,
+      createElement: () => ({ id: '', style: {}, setAttribute() {}, textContent: '' }),
+    },
+  });
+  toastCtx.jevWatchCopyCid('cid_copy99', { silent: true });
+  await new Promise(r => setTimeout(r, 0));
+  assert.deepEqual(copiedTexts, ['cid_copy99']);
+  assert.equal(alertCalls, 0);
+  assert.equal(promptCalls, 0);
+  assert.match(toastNodes.jevWatchToast.textContent, /Clarity ID\(cid_copy99\)를 복사했습니다 — 녹화목록 필터에 붙여넣기/);
+
+  // 4) fetchByVids 오류 표면화 + 5분 TTL 재조회 검증
+  let fetchCnt = 0;
+  const ttlItem = { cluster_id: 'ip:7.7.7.7', ip: '7.7.7.7', ips: ['7.7.7.7'], vids: ['v_failvid1'] };
+  const ttlCtx = makeSandbox({
+    window: {},
+    ME: { role: 'owner' },
+    sb: {
+      from() {
+        let isVid = false;
+        return {
+          select() { return this; },
+          eq(col) { if (col === 'detail->>vid') isVid = true; return this; },
+          in() { return this; },
+          order() { return this; },
+          range() {
+            fetchCnt++;
+            return Promise.resolve({ data: [{ id: 1, created_at: '2026-12-29T01:00:00Z', ip: '7.7.7.7', ad: 'homepage', event_type: 'page_view', detail: { site: 'homepage', vid: 'v_failvid1' } }], error: null });
+          },
+          limit() {
+            if (isVid) return Promise.resolve({ data: null, error: { message: 'vid query timeout' } });
+            return Promise.resolve({ data: [], error: null });
+          },
+        };
+      },
+    },
+  });
+  await ttlCtx.jevWatchEnsureVisitorTimeline(ttlItem, false);
+  assert.equal(fetchCnt, 1);
+  const ttlEntry = ttlCtx.jevWatchTimelineCache()['ip:7.7.7.7'];
+  assert.equal(ttlEntry.vidError, 'vid query timeout');
+  assert.ok(Number.isFinite(ttlEntry.fetchedAt) && ttlEntry.fetchedAt > 0);
+  const errHtml = ttlCtx.jevWatchVisitorTimelineHtml({ item: ttlItem, timelineEntry: ttlEntry });
+  assert.match(errHtml, /일부 브라우저\(vid\) 추가 이력 조회 실패: vid query timeout/);
+
+  // 5분 이내 재호출 → 캐시 적중(fetchCnt 증가 없음), 5분 초과 시 → 재조회
+  await ttlCtx.jevWatchEnsureVisitorTimeline(ttlItem, false);
+  assert.equal(fetchCnt, 1);
+  ttlEntry.fetchedAt = Date.now() - 300001;
+  await ttlCtx.jevWatchEnsureVisitorTimeline(ttlItem, false);
+  assert.equal(fetchCnt, 2);
+
+  // 5) 미번역 영문 이벤트 9종 한글화
+  const evPairs = [
+    ['ctrl_shortcut', 'Ctrl 단축키'],
+    ['contextmenu', '우클릭'],
+    ['copy', '복사 시도'],
+    ['print', '인쇄 시도'],
+    ['device_fp_v6', '기기지문 v6 확인'],
+    ['relay_log', '중계링크 기록'],
+    ['form_input', '상담 폼 입력'],
+    ['lead_submit', '상담 신청 제출'],
+    ['consult_submit', '상담 접수 완료'],
+  ];
+  for (const [evKey, evKo] of evPairs) {
+    assert.equal(ctx2.jevWatchTimelineEvKo(evKey), evKo);
+  }
+
+  // 6) Clarity 프로젝트 매핑 단일화 (TRAFFIC_CLARITY_PROJECTS + jevWatchClarityProjForSite + jevWatchClarityProjKey)
+  assert.match(html, /const TRAFFIC_CLARITY_PROJECTS=\{homepage:'ztdrdbe1m8',homepage_ru:'ztdrdbe1m8',tistory:'ztdrdbe1m8',landing:'ztdr9m0tp8',implant:'ztdr9m0tp8',ortho:'ztdr9m0tp8'\};/);
+  assert.equal(ctx2.jevWatchClarityProjForSite('homepage_ru', ''), 'ztdrdbe1m8');
+  assert.equal(ctx2.jevWatchClarityProjForSite('tistory', ''), 'ztdrdbe1m8');
+  assert.equal(ctx2.jevWatchClarityProjForSite('landing', ''), 'ztdr9m0tp8');
+  assert.equal(ctx2.jevWatchClarityProjForSite('bio', ''), '');
+  assert.equal(ctx2.jevWatchClarityProjKey({ site: 'homepage_ru' }), 'ztdrdbe1m8');
+  assert.equal(ctx2.jevWatchClarityProjKey({ sites: ['homepage', 'homepage_ru'] }), 'ztdrdbe1m8');
+  const ruCl = ctx2.jevWatchResolveClarity({ sites: ['homepage_ru'], clarity_id: 'ru9999', clarity_session_id: 'rsess1' });
+  assert.equal(ruCl.playerUrl, 'https://clarity.microsoft.com/player/ztdrdbe1m8/ru9999/rsess1');
+  assert.equal(ruCl.recordingsUrl, 'https://clarity.microsoft.com/projects/view/ztdrdbe1m8/impressions');
+
+  // 7) 4상태 분리(loading / error / fallback / empty) + 1280px 이하 jevWatchSelectRow 자동 스크롤
+  const stateItem = { ip: '5.5.5.5', ips: ['5.5.5.5'], sites: ['homepage'] };
+  const sLoading = ctx2.jevWatchVisitorTimelineHtml({ item: stateItem, timelineEntry: { status: 'loading', visits: [] } });
+  const sErr = ctx2.jevWatchVisitorTimelineHtml({ item: stateItem, timelineEntry: { status: 'error', error: 'DB 다운', visits: [] } });
+  const sEmpty = ctx2.jevWatchVisitorTimelineHtml({ item: stateItem, timelineEntry: { status: 'ready', visits: [] } });
+  const sFallback = ctx2.jevWatchVisitorTimelineHtml({
+    item: {
+      ...stateItem,
+      visit_timeline: [{ started_at: '2026-12-29T10:00:00+09:00', site: 'homepage', path: '/', dwell_sec: 10, events: [] }],
+    },
+    timelineEntry: { status: 'loading', visits: [] },
+  });
+  assert.match(sLoading, /불러오는 중…/);
+  assert.doesNotMatch(sLoading, /기록이 없습니다/);
+  assert.match(sErr, /전체 방문 타임라인 조회 실패: DB 다운/);
+  assert.match(sEmpty, /저장된 상세 방문 이벤트 기록이 없습니다/);
+  assert.match(sFallback, /요약본/);
+  assert.match(sFallback, /1회차/);
+
+  const scrollCalls = [];
+  const makeScrollCtx = width => makeSandbox({
+    window: { innerWidth: width },
+    document: {
+      querySelectorAll: () => [],
+      getElementById: id => (id === 'jevWatchSplitDetail'
+        ? { innerHTML: '', scrollIntoView: opts => scrollCalls.push({ width, opts }) }
+        : null),
+    },
+  });
+  makeScrollCtx(1280).jevWatchSelectRow('ip:1.1.1.1');
+  makeScrollCtx(1440).jevWatchSelectRow('ip:1.1.1.1');
+  assert.equal(scrollCalls.length, 1);
+  assert.equal(scrollCalls[0].width, 1280);
+  assert.equal(scrollCalls[0].opts.behavior, 'smooth');
+  assert.equal(scrollCalls[0].opts.block, 'start');
+
+  // 8) v3 알림 보존 (jevWatchPushKpi & jevWatchPushHashHtml)
+  const hashVal = '0123456789abcdef'.repeat(4);
+  const v3Panel = ctx2.jevWatchPanelHtml({
+    report: {
+      generated_at: '2026-12-29T20:00:00+09:00',
+      summary: { total_clusters: 1, candidates: 1, immediate_count: 0, digest_count: 1, dropped_count: 0 },
+      items: [{ cluster_id: 'ip:8.8.4.4', ip: '8.8.4.4', ips: ['8.8.4.4'], cities: ['Asan'], country: 'KR' }],
+    },
+    isOwner: true,
+    mkFeed: {
+      days: 7,
+      summaryByDays: { 7: { push_sessions: 2 } },
+      fetchedAt: { 7: Date.now() },
+      sessionsByDays: { 7: [{ mk_id: 'mk1', ip: '8.8.4.4', last_dt: '2026-12-29 19:50:00', has_push: 1, consented: 1, push_ep_hash: hashVal, events: 4 }] },
+      selectedRowKey: 'ip:8.8.4.4',
+      selectedMkIdByRow: {},
+      evById: {},
+      evBusy: {},
+      evFilter: 'all',
+    },
+  });
+  assert.match(v3Panel, /id="jevWatchPushKpi"/);
+  assert.match(v3Panel, /알림해시 01234567/);
+});
+
+test('M2-A: 달력 경합 가드(allReqSeq/monthReqSeq/home403ReqSeq), jevWatchIsWarningItem 단일 정본, normSiteFamily unknown 폴백', async () => {
+  // 1) trafficCalLoadAllVisitors 경합 가드 (느린 구요청 성공·실패 및 동일날짜 재요청 모두 차단)
+  const deferred = () => {
+    let resolve, reject;
+    const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+    return { promise, resolve, reject };
+  };
+  const d1 = deferred();
+  const d2 = deferred();
+  const d3 = deferred();
+  let callIdx = 0;
+  const calRaceCtx = makeSandbox({
+    ME: { role: 'owner' },
+    window: {},
+    trafficCalRerender: () => {},
+    sb: {
+      from() {
+        return {
+          select() { return this; },
+          gte() { return this; },
+          lt() { return this; },
+          order() { return this; },
+          range() {
+            callIdx++;
+            if (callIdx === 1) return d1.promise;
+            if (callIdx === 2) return d2.promise;
+            return d3.promise;
+          },
+        };
+      },
+    },
+  });
+  const p1 = calRaceCtx.trafficCalLoadAllVisitors('2026-12-20', '2026-12-20'); // seq 1 (slow)
+  const p2 = calRaceCtx.trafficCalLoadAllVisitors('2026-12-21', '2026-12-21'); // seq 2 (fast)
+  d2.resolve({
+    data: [{ ip: '2.2.2.2', country: 'KR', city: 'Seoul', ad: 'homepage', event_type: 'page_view', detail: {}, created_at: '2026-12-21T01:00:00Z' }],
+    error: null,
+  });
+  await p2;
+  assert.equal(calRaceCtx.trafficCalState().allRows.length, 1);
+  assert.equal(calRaceCtx.trafficCalState().allRows[0].ip, '2.2.2.2');
+  assert.equal(calRaceCtx.trafficCalState().allLoading, false);
+
+  // 이제 오래된 p1이 뒤늦게 오류 또는 구데이터로 완료돼도 p2 결과를 덮어쓰지 않음
+  d1.resolve({ data: null, error: { message: 'stale error' } });
+  await p1;
+  assert.equal(calRaceCtx.trafficCalState().allKey, '2026-12-21_2026-12-21');
+  assert.equal(calRaceCtx.trafficCalState().allError, '');
+  assert.equal(calRaceCtx.trafficCalState().allRows.length, 1);
+  assert.equal(calRaceCtx.trafficCalState().allRows[0].ip, '2.2.2.2');
+
+  // 동일 날짜(2026-12-21) 재요청 중 새 요청(seq 3)이 먼저 시작한 뒤 구요청이 끼어들어도 seq로 차단
+  const d1b = deferred();
+  callIdx = 0;
+  const calSameCtx = makeSandbox({
+    ME: { role: 'owner' },
+    window: {},
+    trafficCalRerender: () => {},
+    sb: {
+      from() {
+        return {
+          select() { return this; },
+          gte() { return this; },
+          lt() { return this; },
+          order() { return this; },
+          range() {
+            callIdx++;
+            if (callIdx === 1) return d1b.promise;
+            if (callIdx === 2) return Promise.resolve({ data: [], error: null });
+            return Promise.resolve({ data: [{ ip: '9.9.9.9', country: 'KR', city: 'Asan', ad: 'homepage', event_type: 'page_view', detail: {}, created_at: '2026-12-20T05:00:00Z' }], error: null });
+          },
+        };
+      },
+    },
+  });
+  const s1 = calSameCtx.trafficCalLoadAllVisitors('2026-12-20', '2026-12-20'); // seq 1
+  const s2 = calSameCtx.trafficCalLoadAllVisitors('2026-12-21', '2026-12-21'); // seq 2
+  await s2;
+  const s3 = calSameCtx.trafficCalLoadAllVisitors('2026-12-20', '2026-12-20'); // seq 3 (same key as s1!)
+  await s3;
+  d1b.resolve({ data: [{ ip: '1.1.1.1', country: 'KR', city: 'Busan', ad: 'homepage', event_type: 'page_view', detail: {}, created_at: '2026-12-20T01:00:00Z' }], error: null });
+  await s1;
+  assert.equal(calSameCtx.trafficCalState().allRows.length, 1);
+  assert.equal(calSameCtx.trafficCalState().allRows[0].ip, '9.9.9.9');
+
+  // 2) trafficCalEnsureMonthCounts & trafficCalEnsureHome403Month 경합 가드
+  const m1 = deferred();
+  const m2 = deferred();
+  let mIdx = 0;
+  const monthRaceCtx = makeSandbox({
+    ME: { role: 'owner' },
+    window: {},
+    trafficNormalizeIp: x => String(x || '').trim(),
+    trafficCalEnsureHome403Month: () => {},
+    trafficCalRerender: () => {},
+    sb: {
+      from() {
+        return {
+          select() { return this; },
+          gte() { return this; },
+          lt() { return this; },
+          order() { return this; },
+          range() { mIdx++; return mIdx === 1 ? m1.promise : m2.promise; },
+        };
+      },
+    },
+  });
+  const mp1 = monthRaceCtx.trafficCalEnsureMonthCounts('2026-12');
+  const mp2 = monthRaceCtx.trafficCalEnsureMonthCounts('2026-12', true);
+  m2.resolve({ data: [{ ip: '22.22.22.22', event_type: 'page_view', detail: {}, created_at: '2026-12-28T03:00:00Z' }], error: null });
+  await mp2;
+  m1.resolve({ data: [{ ip: '11.11.11.11', event_type: 'page_view', detail: {}, created_at: '2026-12-28T01:00:00Z' }], error: null });
+  await mp1;
+  assert.deepEqual(Array.from(monthRaceCtx.trafficCalState().dayIps['2026-12-28']), ['22.22.22.22']);
+  assert.equal(monthRaceCtx.trafficCalState().loadingMonths['2026-12'], false);
+
+  const h1 = deferred();
+  const h2 = deferred();
+  let hIdx = 0;
+  const h403Ctx = makeSandbox({
+    ME: { role: 'owner' },
+    window: {},
+    trafficNormalizeIp: x => String(x || '').trim(),
+    trafficCalRerender: () => {},
+    sb: { auth: { getSession: async () => ({ data: { session: { access_token: 'tok' } } }) } },
+    fetch: async () => { hIdx++; return hIdx === 1 ? h1.promise : h2.promise; },
+  });
+  const hp1 = h403Ctx.trafficCalEnsureHome403Month('2026-12');
+  await new Promise(r => setTimeout(r, 0));
+  const hp2 = h403Ctx.trafficCalEnsureHome403Month('2026-12', true);
+  h2.resolve({ ok: true, json: async () => ({ ok: true, by_day: { '2026-12-28': { '44.44.44.44': { count: 2 } } } }) });
+  await hp2;
+  h1.resolve({ ok: true, json: async () => ({ ok: true, by_day: { '2026-12-28': { '33.33.33.33': { count: 9 } } } }) });
+  await hp1;
+  assert.deepEqual(Object.keys(h403Ctx.trafficCalState().dayHome403['2026-12-28']), ['44.44.44.44']);
+  assert.equal(h403Ctx.trafficCalState().loadingHome403Months['2026-12'], false);
+
+  // 3) jevWatchIsWarningItem 단일 정본: mobile_region_ref_label 제외 · warning_risk 최우선 · 정보배지 제외 · ctrl_strike_count 우선
+  const wCtx = makeSandbox({ window: {} });
+  assert.equal(wCtx.jevWatchIsWarningItem({ mobile_region_ref_label: '📍 서울 기지국 참고', warning_risk: false }), false);
+  assert.equal(wCtx.jevWatchIsWarningItem({ mobile_region_ref_label: '📍 서울 기지국 참고' }), false);
+  assert.equal(wCtx.jevWatchIsWarningItem({ warning_risk: false, warning_badges: ['🚨 거짓배지'], ctrl_count: 3 }), false);
+  assert.equal(wCtx.jevWatchIsWarningItem({ warning_risk: true, warning_badges: [] }), true);
+  // 레거시(warning_risk 미포함): 정보성 배지만 있으면 false, 위험 배지면 true, ctrl_strike_count=0이면 ctrl_count 무시
+  assert.equal(wCtx.jevWatchIsWarningItem({ warning_badges: ['ℹ️ 안내', '🍏 아이폰', '📍 부산 참고', '🔗 중계'] }), false);
+  assert.equal(wCtx.jevWatchIsWarningItem({ ctrl_strike_count: 0, ctrl_count: 2 }), false);
+  assert.equal(wCtx.jevWatchIsWarningItem({ ctrl_strike_count: 1 }), true);
+  for (const rb of ['🚨 VPN', '⚠️ 단축키', '🔎 지문', '📋 복사', '🖨️ 인쇄', '🔄 재접속', '🌐 해외']) {
+    assert.equal(wCtx.jevWatchIsWarningItem({ warning_badges: ['📍 부산 참고', rb] }), true, `${rb} must count as warning`);
+  }
+
+  // warnRepCnt와 달력 warnMatchedCnt 일치 검증
+  const repItems = [
+    { cluster_id: 'ip:1.1.1.1', ip: '1.1.1.1', visit_dates: ['2026-12-28'], last_seen: '2026-12-28T10:00:00+09:00', warning_risk: true, warning_badges: ['⚠️ 단축키'] },
+    { cluster_id: 'ip:2.2.2.2', ip: '2.2.2.2', visit_dates: ['2026-12-28'], last_seen: '2026-12-28T11:00:00+09:00', warning_risk: false, mobile_region_ref_label: '📍 서울 기지국 참고' },
+  ];
+  const repMatchHtml = wCtx.jevWatchPanelHtml({
+    report: { generated_at: '2026-12-28T12:00:00+09:00', summary: { total_clusters: 2, candidates: 2, immediate_count: 1, digest_count: 1, dropped_count: 0 }, items: repItems },
+    isOwner: true,
+  });
+  wCtx.window._trafficCalState = { month: '2026-12', start: '2026-12-28', end: '2026-12-28', mode: 'warn', dayCounts: {}, dayIps: {}, dayBlockedIps: {}, dayHome403: {}, loadedHome403Months: { '2026-12': true }, loadingHome403Months: {}, loadedMonths: { '2026-12': true }, loadingMonths: {}, allRows: [], allKey: '', allLoading: false, allError: '', blockHistOpen: {}, blockHistCache: {} };
+  const calMatchHtml = wCtx.trafficCalCardHtml({ report: { items: repItems }, isOwner: true, labelMap: new Map() });
+  assert.match(repMatchHtml, /⚠️ 위험경고 1건/);
+  assert.match(calMatchHtml, /⚠️ 위험경고 \(1\)/);
+
+  // 4) normSiteFamily: site === 'unknown'일 때 adVal('implant')로 폴백
+  const unkVisits = wCtx.jevWatchGroupLandingTimeline([
+    { id: 1, created_at: '2026-12-29T03:00:00Z', ip: '8.8.8.8', ad: 'implant', event_type: 'page_view', detail: { site: 'unknown', path: '/', vid: 'v_unk1' } },
+    { id: 2, created_at: '2026-12-29T03:01:00Z', ip: '8.8.8.8', ad: 'implant', event_type: 'offer_popup_show', detail: { site: 'landing', path: '/', vid: 'v_unk1' } },
+    { id: 3, created_at: '2026-12-29T03:02:00Z', ip: '8.8.8.8', ad: 'homepage', event_type: 'page_view', detail: { site: 'homepage', path: '/', vid: 'v_unk1' } },
+  ]);
+  assert.equal(unkVisits.length, 2, 'unknown+implant와 landing+implant는 한 방문, 이후 homepage는 분리');
+  assert.equal(unkVisits[0].siteInfo.key, 'implant');
+  assert.equal(unkVisits[1].siteInfo.key, 'homepage');
+});
+
+test('M3-A: #trafficHealthStrip · 8대 신호등 · 치명결함 빨간 오버라이드 · 2클릭 드릴다운 · SETTINGS worker_heartbeat 우선', () => {
+  const nowMs = Date.parse('2026-12-29T15:00:00+09:00');
+  const isoAgo = min => new Date(nowMs - min * 60000).toISOString();
+  const baseHealthyArgs = {
+    nowMs,
+    report: {
+      generated_at: isoAgo(10),
+      config_ok: true,
+      labels_truncated: false,
+      mkstat_status: 'ok',
+      fail_open_summary: { total_hits: 0 },
+      sync_health: {
+        cf_sync: { ok: true, status: 'synced', age_min: 5 },
+        ban_wal: { ok: true, unresolved_total: 0, stale_30m: false },
+        feed_truncated: false,
+      },
+      items: [
+        { ip: '1.1.1.1', sites: ['tistory'], clarity_session_id: 'cs1', clarity_player_url: 'https://clarity.microsoft.com/player/ztdrdbe1m8/c1/cs1' },
+        { ip: '2.2.2.2', sites: ['homepage_ru'], clarity_session_id: 'cs2' },
+        { ip: '3.3.3.3', sites: ['bio'] }, // Clarity 대상 외 채널
+      ],
+    },
+    trackerHealth: {
+      checked_at: isoAgo(15),
+      site_ok: true,
+      cors_ok: true,
+      mkstat_status: 'ok',
+      channel_stats: {
+        homepage: { ok: true, count_24h: 10, median_28d: 8 },
+        homepage_ru: { ok: true, count_24h: 4, median_28d: 3 },
+        landing: { ok: true, count_24h: 12, median_28d: 10 },
+        tistory: { ok: true, count_24h: 5, median_28d: 4 },
+        relay: { ok: true, count_24h: 3, median_28d: 3 },
+        bio: { ok: false, count_24h: 0, median_28d: 0 }, // 은퇴 채널은 정상 판정에 영향 없음
+      },
+    },
+    banArchive: { items: [{ key: 'ip:9.9.9.9', ip: '9.9.9.9', ad_sync: { naver: 'synced', google: 'synced' } }] },
+    settings: {
+      'visitor_watch.worker_heartbeat': JSON.stringify({
+        checked_at: isoAgo(5),
+        ok: true,
+        status: 'ok',
+        pc_watch_ok: true,
+        pc_watch_age_min: 10,
+        ban_check_ok: true,
+        ban_check_status: 200,
+        supabase_read_ok: true,
+        tracker_site_ok: true,
+        issues: [],
+      }),
+    },
+    calState: { allError: '' },
+    timelineCache: {},
+  };
+
+  const ctx = makeSandbox({ window: {}, SETTINGS: baseHealthyArgs.settings });
+  const mOk = ctx.jevWatchComputeHealthModel(baseHealthyArgs);
+  assert.equal(mOk.signals.length, 8);
+  assert.equal(mOk.status, 'ok');
+  assert.equal(mOk.score, 100);
+  assert.equal(mOk.coveragePct, 100);
+  assert.equal(mOk.criticalOverride, false);
+  assert.ok(mOk.signals.every(s => s.level === 'ok'));
+
+  // 2) 치명 결함 빨간 오버라이드: 7/8 ok(88점)인데 1개 핵심 신호(cf_waf_sync)가 bad면 critical 강제
+  const critArgs = {
+    ...baseHealthyArgs,
+    report: {
+      ...baseHealthyArgs.report,
+      sync_health: { ...baseHealthyArgs.report.sync_health, cf_sync: { ok: false, status: 'stale_60m', stale_60m: true, age_min: 75 } },
+    },
+  };
+  const mCrit = ctx.jevWatchComputeHealthModel(critArgs);
+  assert.equal(mCrit.score, 88);
+  assert.equal(mCrit.coveragePct, 100);
+  assert.equal(mCrit.criticalOverride, true);
+  assert.equal(mCrit.status, 'critical');
+  const stripCrit = ctx.jevWatchHealthStripHtml(mCrit);
+  assert.match(stripCrit, /id="trafficHealthStrip"/);
+  assert.match(stripCrit, /🔴 치명 고장/);
+  assert.match(stripCrit, /건강점수 <b>88<\/b>|건강점수 <b>88점<\/b>/);
+  assert.match(stripCrit, /측정커버리지 <b>100%<\/b>/);
+  assert.match(stripCrit, /onclick="setTrafficSubTab\('health'\)"/);
+
+  // 비핵심 신호(clarity_coverage)만 bad이면 criticalOverride=false, status='warn'
+  const warnNonCrit = ctx.jevWatchComputeHealthModel({
+    ...baseHealthyArgs,
+    report: {
+      ...baseHealthyArgs.report,
+      items: [
+        { ip: '1.1.1.1', sites: ['tistory'], clarity_session_id: '' },
+        { ip: '2.2.2.2', sites: ['homepage'], clarity_session_id: '' },
+        { ip: '3.3.3.3', sites: ['landing'], clarity_session_id: '' },
+      ],
+    },
+  });
+  assert.equal(warnNonCrit.criticalOverride, false);
+  assert.equal(warnNonCrit.status, 'warn');
+
+  // 3) M4 이전 fail_open_summary 미존재 + worker_heartbeat 미연결 중립 처리 (가짜 치명/0 오인 금지)
+  const preDeployArgs = {
+    ...baseHealthyArgs,
+    report: {
+      ...baseHealthyArgs.report,
+      mkstat_status: undefined,
+      fail_open_summary: undefined,
+      sync_health: { cf_sync: { ok: true, status: 'synced', age_min: 5 }, ban_wal: { ok: true, unresolved_total: 0 } },
+    },
+    trackerHealth: { ...baseHealthyArgs.trackerHealth, mkstat_status: undefined },
+    settings: {},
+  };
+  const ctxPre = makeSandbox({ window: {}, SETTINGS: {} });
+  const mPre = ctxPre.jevWatchComputeHealthModel(preDeployArgs);
+  const sigMk = mPre.signals.find(s => s.id === 'cafe24_mkstat');
+  const sigHb = mPre.signals.find(s => s.id === 'cf_worker_heartbeat');
+  assert.equal(sigMk.level, 'unconnected');
+  assert.match(sigMk.summary, /미연결/);
+  assert.doesNotMatch(sigMk.summary, /0건/);
+  assert.equal(sigHb.level, 'unconnected');
+  assert.equal(mPre.coveragePct, 75);
+  assert.equal(mPre.score, 100);
+  assert.equal(mPre.status, 'ok');
+
+  // mkstat_status='ok' 이고 fail_open_summary만 없을 때는 ok + 'Fail-Open 미연결'
+  const mPreMk = ctxPre.jevWatchComputeHealthModel({
+    ...preDeployArgs,
+    trackerHealth: { ...baseHealthyArgs.trackerHealth, mkstat_status: 'ok' },
+  });
+  const sigMkOk = mPreMk.signals.find(s => s.id === 'cafe24_mkstat');
+  assert.equal(sigMkOk.level, 'ok');
+  assert.match(sigMkOk.summary, /Fail-Open 미연결/);
+
+  // 4) SETTINGS['visitor_watch.worker_heartbeat'] 직접 값이 latest_report 폴백보다 우선
+  const mHbOverride = ctx.jevWatchComputeHealthModel({
+    ...baseHealthyArgs,
+    report: {
+      ...baseHealthyArgs.report,
+      worker_heartbeat: { checked_at: isoAgo(120), ok: false, status: 'stale', pc_watch_ok: false },
+    },
+    settings: {
+      'visitor_watch.worker_heartbeat': JSON.stringify({
+        checked_at: isoAgo(3),
+        ok: true,
+        status: 'ok',
+        pc_watch_ok: true,
+        pc_watch_age_min: 10,
+        ban_check_ok: true,
+        ban_check_status: 200,
+        supabase_read_ok: true,
+        tracker_site_ok: true,
+        issues: [],
+      }),
+    },
+  });
+  assert.equal(mHbOverride.heartbeatSource, 'settings');
+  assert.equal(mHbOverride.signals.find(s => s.id === 'cf_worker_heartbeat').level, 'ok');
+
+  // SETTINGS worker_heartbeat가 stale(>30m warn, >60m/ok=false bad)인 경우
+  const mHbWarn = ctx.jevWatchComputeHealthModel({
+    ...baseHealthyArgs,
+    settings: {
+      'visitor_watch.worker_heartbeat': JSON.stringify({
+        checked_at: isoAgo(40), ok: true, status: 'warn', pc_watch_ok: true, ban_check_ok: true, supabase_read_ok: true,
+      }),
+    },
+  });
+  assert.equal(mHbWarn.signals.find(s => s.id === 'cf_worker_heartbeat').level, 'warn');
+
+  // 5) 관제 상태 패널 렌더 + 2클릭 드릴다운
+  const panelHtml = ctx.jevWatchHealthPanelHtml(mCrit);
+  assert.match(panelHtml, /id="trafficHealthPanel"/);
+  assert.match(panelHtml, /data-tr-sec="health"/);
+  assert.match(panelHtml, /치명 결함 오버라이드 발동/);
+  for (const sig of mCrit.signals) {
+    assert.match(panelHtml, new RegExp(`data-health-card="${sig.id}"`));
+    assert.match(panelHtml, new RegExp(`data-health-drill="${sig.id}"`));
+  }
+
+  const drillCalls = [];
+  const drillCtx = makeSandbox({
+    window: { _jevWatchFilter: '24h' },
+    setTrafficSubTab: tab => drillCalls.push(['tab', tab]),
+    setTrafficBanFilter: f => drillCalls.push(['banFilter', f]),
+    document: {
+      getElementById: () => ({ scrollIntoView: () => drillCalls.push(['scroll']) }),
+    },
+  });
+  drillCtx.trafficHealthDrilldown('ban', { banFilter: 'warn' });
+  drillCtx.trafficHealthDrilldown('suspect', { suspectFilter: 'all' });
+  assert.deepEqual(drillCalls, [['tab', 'ban'], ['banFilter', 'warn'], ['scroll'], ['tab', 'suspect'], ['scroll']]);
+  assert.equal(drillCtx.window._jevWatchFilter, 'all');
+
+  // 6) hr.html 정적 배선 + 기존 기능 보존 확인
+  assert.match(html, /#trafficTablesWrap\[data-tr-active="health"\]/);
+  assert.match(html, /id:'health',label:'🩺 관제 상태'/);
+  assert.match(html, /async function trafficRefreshVisitorWatchSettings\(/);
+  assert.match(html, /jevWatchPushKpi/);
+  assert.match(html, /jevWatchPushHashHtml/);
+  assert.match(html, /allReqSeq/);
+  assert.match(html, /typeof it\.warning_risk==='boolean'/);
+});
+
+test('M3-A Gate2 회귀: jevWatchReport M3 필드 보존(SETTINGS→HealthModel 종단) 및 Signal #8 cfg 드릴다운 대상', () => {
+  const nowMs = Date.parse('2026-12-29T16:00:00+09:00');
+  const isoAgo = min => new Date(nowMs - min * 60000).toISOString();
+  const fullSettings = {
+    'visitor_watch.latest_report': JSON.stringify({
+      generated_at: isoAgo(8),
+      mode: 'all',
+      dry_run: false,
+      jev_disabled: false,
+      config_ok: false,
+      labels_truncated: true,
+      mkstat_status: 'ok',
+      fail_open_summary: { total_hits: 4 },
+      sync_health: {
+        cf_sync: { ok: false, status: 'stale_60m', stale_60m: true, age_minutes: 72 },
+        ban_wal: { ok: false, pending_count: 3, stale_count: 2 },
+        feed_truncated: true,
+      },
+      tracker_health: { checked_at: isoAgo(10), site_ok: true, cors_ok: true },
+      worker_heartbeat: { checked_at: isoAgo(95), ok: false, status: 'stale' },
+      summary: { total_clusters: 1 },
+      items: [],
+    }),
+    'visitor_watch.worker_heartbeat': JSON.stringify({
+      checked_at: isoAgo(4),
+      ok: true,
+      status: 'ok',
+      pc_watch_ok: true,
+      pc_watch_age_min: 8,
+      ban_check_ok: true,
+      ban_check_status: 200,
+      supabase_read_ok: true,
+      tracker_site_ok: true,
+      alert_active: false,
+      issues: [],
+    }),
+  };
+
+  const ctx = makeSandbox({ window: {}, SETTINGS: fullSettings });
+  const parsedRep = ctx.jevWatchReport(fullSettings);
+  assert.ok(parsedRep.sync_health, 'sync_health must not be stripped');
+  assert.equal(parsedRep.sync_health.cf_sync.age_minutes, 72);
+  assert.equal(parsedRep.sync_health.ban_wal.stale_count, 2);
+  assert.equal(parsedRep.mkstat_status, 'ok');
+  assert.equal(parsedRep.labels_truncated, true);
+  assert.equal(parsedRep.config_ok, false);
+  assert.equal(parsedRep.fail_open_summary.total_hits, 4);
+  assert.ok(parsedRep.worker_heartbeat);
+  assert.ok(parsedRep.tracker_health);
+
+  // SETTINGS만 넘겼을 때 jevWatchReport(SETTINGS) 경로를 통해 HealthModel이 정확히 bad/warn/critical 반영
+  const m = ctx.jevWatchComputeHealthModel({ settings: fullSettings, nowMs });
+  assert.equal(m.status, 'critical');
+  assert.equal(m.criticalOverride, true);
+  assert.equal(m.signals.find(s => s.id === 'cf_waf_sync').level, 'bad');
+  assert.match(m.signals.find(s => s.id === 'cf_waf_sync').detail, /72분 경과/);
+  assert.equal(m.signals.find(s => s.id === 'ad_sync_parity').level, 'bad');
+  assert.equal(m.signals.find(s => s.id === 'db_errors_truncation').level, 'bad');
+  assert.match(m.signals.find(s => s.id === 'db_errors_truncation').summary, /라벨 잘림.*설정 미로드/);
+  assert.equal(m.signals.find(s => s.id === 'cafe24_mkstat').level, 'warn');
+  assert.match(m.signals.find(s => s.id === 'cafe24_mkstat').summary, /Fail-Open 4건/);
+  assert.equal(m.signals.find(s => s.id === 'cf_worker_heartbeat').level, 'ok');
+
+  // Signal #8 드릴다운 타겟이 data-tr-sec="cfg" 안의 #trafficWorkerHeartbeatCfgCard를 가리키는지 검증
+  const sig8 = m.signals.find(s => s.id === 'cf_worker_heartbeat');
+  assert.equal(sig8.targetTab, 'cfg');
+  assert.equal(sig8.targetFilter.focusId, 'trafficWorkerHeartbeatCfgCard');
+  const cfgCardHtml = ctx.jevWatchWorkerHeartbeatCfgCardHtml(m);
+  assert.match(cfgCardHtml, /id="trafficWorkerHeartbeatCfgCard" data-tr-sec="cfg"/);
+  assert.match(cfgCardHtml, /\*\/15 \* \* \* \*/);
+  assert.match(cfgCardHtml, /HTTP 200/);
+  assert.match(cfgCardHtml, /PC 감시관 생존/);
+
+  // 390px 모바일 폭 오버플로우 방지 CSS 검증
+  assert.match(html, /minmax\(min\(260px,100%\),1fr\)/);
+  assert.match(html, /\.tr-health-card\{[^}]*min-width:0;overflow-wrap:anywhere/);
+
+  // 2) Signal #5 (cafe24_mkstat): fetch_mkstat_feed 상태값 분류 및 effReport 우선 적용 검증
+  const baseMk = {
+    nowMs,
+    report: { generated_at: isoAgo(5), config_ok: true, items: [] },
+    trackerHealth: { checked_at: isoAgo(5), site_ok: true, cors_ok: true, mkstat_status: 'ok' },
+  };
+  for (const failSt of ['fetch_error:HTTP Error 500', 'invalid_payload', 'http_502']) {
+    const mFail = ctx.jevWatchComputeHealthModel({
+      ...baseMk,
+      report: { ...baseMk.report, mkstat_status: failSt },
+    });
+    const s5 = mFail.signals.find(s => s.id === 'cafe24_mkstat');
+    assert.equal(s5.level, 'bad', `${failSt} must be bad`);
+    assert.match(s5.summary, /자체통계 수집 실패/);
+    assert.equal(mFail.status, 'critical');
+    assert.equal(mFail.criticalOverride, true);
+  }
+  const mUnk = ctx.jevWatchComputeHealthModel({
+    nowMs,
+    report: { generated_at: isoAgo(5), config_ok: true, mkstat_status: 'unknown', sync_health: { feed_truncated: false }, items: [] },
+    trackerHealth: { checked_at: isoAgo(5), site_ok: true, cors_ok: true },
+  });
+  assert.equal(mUnk.signals.find(s => s.id === 'cafe24_mkstat').level, 'unconnected');
+  const mNoTok = ctx.jevWatchComputeHealthModel({
+    nowMs,
+    report: { generated_at: isoAgo(5), config_ok: true, mkstat_status: 'no_token', items: [] },
+    trackerHealth: { checked_at: isoAgo(5), site_ok: true, cors_ok: true },
+  });
+  const s5NoTok = mNoTok.signals.find(s => s.id === 'cafe24_mkstat');
+  assert.equal(s5NoTok.level, 'unconnected');
+  assert.match(s5NoTok.summary, /토큰 미설정/);
+  const mOverride = ctx.jevWatchComputeHealthModel({
+    ...baseMk,
+    report: { ...baseMk.report, mkstat_status: 'fetch_error:500' },
+    trackerHealth: { checked_at: isoAgo(5), site_ok: true, cors_ok: true, mkstat_status: 'ok' },
+  });
+  assert.equal(mOverride.signals.find(s => s.id === 'cafe24_mkstat').level, 'bad');
+  assert.equal(mOverride.status, 'critical');
+});
