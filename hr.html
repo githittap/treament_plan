@@ -10917,12 +10917,12 @@ function jevWatchConfig(settingsObj,opts){
       reentry_2track_enabled:abIn.reentry_2track_enabled!==false,
       push_ep_hash_reban_enabled:abIn.push_ep_hash_reban_enabled===undefined?true:jevWatchStrictBool(abIn.push_ep_hash_reban_enabled,true),
       fits_auto_ban_enabled:abIn.fits_auto_ban_enabled===undefined?true:jevWatchStrictBool(abIn.fits_auto_ban_enabled,true),
-      fits_auto_ban_min:Number.isFinite(Number(abIn.fits_auto_ban_min))?Number(abIn.fits_auto_ban_min):def.auto_ban.fits_auto_ban_min,
-      days_7d_fits_min:Number.isFinite(Number(abIn.days_7d_fits_min))?Number(abIn.days_7d_fits_min):def.auto_ban.days_7d_fits_min,
-      visits_7d_fits_min:Number.isFinite(Number(abIn.visits_7d_fits_min))?Number(abIn.visits_7d_fits_min):def.auto_ban.visits_7d_fits_min,
-      visits_10d_fits_min:Number.isFinite(Number(abIn.visits_10d_fits_min))?Number(abIn.visits_10d_fits_min):def.auto_ban.visits_10d_fits_min,
-      visits_30d_single_sec_fits_min:Number.isFinite(Number(abIn.visits_30d_single_sec_fits_min))?Number(abIn.visits_30d_single_sec_fits_min):def.auto_ban.visits_30d_single_sec_fits_min,
-      local_patient_hold_threshold:Number.isFinite(Number(abIn.local_patient_hold_threshold))?Number(abIn.local_patient_hold_threshold):def.auto_ban.local_patient_hold_threshold
+      fits_auto_ban_min:(abIn.fits_auto_ban_min!=null&&abIn.fits_auto_ban_min!==''&&Number.isFinite(Number(abIn.fits_auto_ban_min)))?Number(abIn.fits_auto_ban_min):def.auto_ban.fits_auto_ban_min,
+      days_7d_fits_min:(abIn.days_7d_fits_min!=null&&abIn.days_7d_fits_min!==''&&Number.isFinite(Number(abIn.days_7d_fits_min)))?Number(abIn.days_7d_fits_min):def.auto_ban.days_7d_fits_min,
+      visits_7d_fits_min:(abIn.visits_7d_fits_min!=null&&abIn.visits_7d_fits_min!==''&&Number.isFinite(Number(abIn.visits_7d_fits_min)))?Number(abIn.visits_7d_fits_min):def.auto_ban.visits_7d_fits_min,
+      visits_10d_fits_min:(abIn.visits_10d_fits_min!=null&&abIn.visits_10d_fits_min!==''&&Number.isFinite(Number(abIn.visits_10d_fits_min)))?Number(abIn.visits_10d_fits_min):def.auto_ban.visits_10d_fits_min,
+      visits_30d_single_sec_fits_min:(abIn.visits_30d_single_sec_fits_min!=null&&abIn.visits_30d_single_sec_fits_min!==''&&Number.isFinite(Number(abIn.visits_30d_single_sec_fits_min)))?Number(abIn.visits_30d_single_sec_fits_min):def.auto_ban.visits_30d_single_sec_fits_min,
+      local_patient_hold_threshold:(abIn.local_patient_hold_threshold!=null&&abIn.local_patient_hold_threshold!==''&&Number.isFinite(Number(abIn.local_patient_hold_threshold)))?Number(abIn.local_patient_hold_threshold):def.auto_ban.local_patient_hold_threshold
     },
     messages:{...def.messages,...mIn}
   };
@@ -11345,7 +11345,7 @@ const JEV_KW_PARAM_PRIORITY=['n_query','n_keyword','utm_term','searchText','quer
 const JEV_KW_PARAM_MAP=Object.create(null);
 JEV_KW_PARAM_PRIORITY.forEach((p,i)=>{JEV_KW_PARAM_MAP[p.toLowerCase()]={canon:p,rank:i};});
 const JEV_KW_BRAND_TOKENS=['정플란트','아산정플란트','아산정플란트치과','정용태','jungplant','jung-plant'];
-const JEV_KW_DETAIL_URL_KEYS=['doc_ref','referer','referrer','ref','entry_path','url','href','page','search_url'];
+const JEV_KW_DETAIL_URL_KEYS=['doc_ref','referer','referrer','ref','landing_ref','entry_path','url','href','page','search_url'];
 const JEV_KW_DETAIL_KW_KEYS=['searchText','n_query','n_keyword','utm_term','search_keyword','keyword'];
 function jevKwUnescapeHtml(s){
   return String(s==null?'':s)
@@ -12729,7 +12729,7 @@ function jevWatchNormalizeJourneyList(item){
         started_at:startedAt,
         ended_at:endedAt,
         dwell_sec:Math.max(0,Number((v&&v.dwell_sec)||0)),
-        is_first_landing:Boolean(v&&v.is_first_landing===true)||idx===1,
+        is_first_landing:(v&&typeof v.is_first_landing==='boolean')?v.is_first_landing:(idx===1),
         landing_kind:lKind,
         landing_kind_ko:lKindKo,
         inflow_channel:ch,

@@ -6021,3 +6021,67 @@ test('후속 기능 #1(달력 7·10일 테두리 비겹침·범례) & #2(알림�
   assert.equal(memoRows[0].disp, H_IP);
   assert.equal(memoRows[0].group, 'clinic');
 });
+
+test('Gate 2 회귀: visit_journey_30d[0] is_first_landing=false 보존 · config null/빈문자 폴백 · landing_ref 검색어 추출', () => {
+  const ctx = makeSandbox();
+  // 1) 45일 전 최초 진입 + 30일 내 재방문(visit_index: 1, is_first_landing: false) 시 (최초 랜딩)으로 덮어쓰지 않아야 함
+  const item45d = {
+    cluster_id: 'ip:198.51.100.45',
+    ip: '198.51.100.45',
+    first_seen: '2026-11-15T09:00:00+09:00',
+    first_landing_kind: 'ad_landing',
+    first_inflow_channel: 'paid_naver',
+    first_search_keyword: '아산 임플란트',
+    visit_journey_30d: [
+      {
+        visit_index: 1,
+        date_kst: '2026-12-20',
+        started_at: '2026-12-20T10:00:00+09:00',
+        ended_at: '2026-12-20T10:03:00+09:00',
+        dwell_sec: 180,
+        is_first_landing: false,
+        landing_kind: 'main',
+        inflow_channel: 'direct',
+        entry_path: '/index.php',
+        sections: ['home'],
+      },
+    ],
+  };
+  const normList = ctx.jevWatchNormalizeJourneyList(item45d);
+  assert.equal(normList[0].is_first_landing, false);
+  const storyHtml = ctx.jevWatchJourneyStoryHtml(item45d, { rowKey: 'ip:198.51.100.45' });
+  assert.match(storyHtml, />1회차</);
+  assert.doesNotMatch(storyHtml, /\(최초 랜딩\)/);
+
+  // 2) jevWatchConfig: auto_ban 수치 필드에 null 또는 ''이 들어와도 0으로 강제 변환하지 않고 기본값으로 폴백
+  const cfgNull = ctx.jevWatchConfig({
+    'visitor_watch.config': JSON.stringify({
+      auto_ban: {
+        fits_auto_ban_min: null,
+        days_7d_fits_min: '',
+        visits_7d_fits_min: null,
+        visits_10d_fits_min: '',
+        visits_30d_single_sec_fits_min: null,
+        local_patient_hold_threshold: '',
+      },
+    }),
+  });
+  assert.equal(cfgNull.auto_ban.fits_auto_ban_min, 0.70);
+  assert.equal(cfgNull.auto_ban.days_7d_fits_min, 3);
+  assert.equal(cfgNull.auto_ban.visits_7d_fits_min, 4);
+  assert.equal(cfgNull.auto_ban.visits_10d_fits_min, 5);
+  assert.equal(cfgNull.auto_ban.visits_30d_single_sec_fits_min, 6);
+  assert.equal(cfgNull.auto_ban.local_patient_hold_threshold, 0.70);
+
+  // 3) JEV_KW_DETAIL_URL_KEYS에 landing_ref 포함 → detail.landing_ref에서 검색어 추출
+  const kwRes = ctx.jevWatchExtractSearchKeywords({
+    landingEvents: [
+      {
+        detail: {
+          landing_ref: 'https://m.map.naver.com/search2/searchMore.naver?query=%EC%95%84%EC%82%B0%20%EC%B9%98%EA%B3%BC',
+        },
+      },
+    ],
+  });
+  assert.ok(kwRes.keywords.includes('아산 치과'));
+});
