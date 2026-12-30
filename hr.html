@@ -10982,6 +10982,10 @@ function jevWatchConfig(settingsObj,opts){
   const tIn=(parsed&&parsed.thresholds&&typeof parsed.thresholds==='object')?parsed.thresholds:{};
   const mIn=(parsed&&parsed.messages&&typeof parsed.messages==='object')?parsed.messages:{};
   const abIn=(parsed&&parsed.auto_ban&&typeof parsed.auto_ban==='object')?parsed.auto_ban:{};
+  const hasTrapMin=Boolean(parsed&&Object.prototype.hasOwnProperty.call(parsed,'trap_noul_min'));
+  const rawTrapMin=hasTrapMin?parsed.trap_noul_min:def.trap_noul_min;
+  const trapMinNum=(rawTrapMin!==null&&rawTrapMin!==undefined&&typeof rawTrapMin!=='boolean'&&!/^\s*$/.test(String(rawTrapMin)))?Number(rawTrapMin):NaN;
+  const trapMinValid=!hasTrapMin||(Number.isFinite(trapMinNum)&&trapMinNum>=0.10&&trapMinNum<=0.99);
   return {
     version:1,
     target_regions:regions,
@@ -11004,7 +11008,8 @@ function jevWatchConfig(settingsObj,opts){
     jp_trap_auto_ban_enabled:(parsed&&Object.prototype.hasOwnProperty.call(parsed,'jp_trap_auto_ban_enabled'))?jevWatchStrictBool(parsed.jp_trap_auto_ban_enabled,false):(parsed?false:def.jp_trap_auto_ban_enabled),
     llm_trap_guard_enabled:(parsed&&Object.prototype.hasOwnProperty.call(parsed,'llm_trap_guard_enabled'))?jevWatchStrictBool(parsed.llm_trap_guard_enabled,true):def.llm_trap_guard_enabled,
     gemini_bot_protect_enabled:(parsed&&Object.prototype.hasOwnProperty.call(parsed,'gemini_bot_protect_enabled'))?jevWatchStrictBool(parsed.gemini_bot_protect_enabled,true):def.gemini_bot_protect_enabled,
-    trap_noul_min:(parsed&&parsed.trap_noul_min!=null&&parsed.trap_noul_min!==''&&Number.isFinite(Number(parsed.trap_noul_min)))?Number(parsed.trap_noul_min):def.trap_noul_min,
+    trap_noul_min:trapMinValid?(hasTrapMin?trapMinNum:def.trap_noul_min):rawTrapMin,
+    _trap_noul_min_invalid:!trapMinValid,
     invite_tags:jevWatchNormalizeInviteTags(parsed&&parsed.invite_tags),
     canary_phrases:jevWatchPreserveCanaryPhrases(parsed&&parsed.canary_phrases),
     reserved_relay_slugs:(parsed&&Array.isArray(parsed.reserved_relay_slugs))?parsed.reserved_relay_slugs.map(x=>String(x||'').trim().toLowerCase()).filter(Boolean):[]
@@ -11039,8 +11044,10 @@ function jevWatchValidateConfig(cfg){
   if(!Number.isFinite(visits10Fits)||!Number.isInteger(visits10Fits)||visits10Fits<2||visits10Fits>50)return {ok:false,error:'10일 결합 방문 횟수(visits_10d_fits_min)는 2~50 사이 정수여야 합니다.'};
   if(!Number.isFinite(visits30Single)||!Number.isInteger(visits30Single)||visits30Single<2||visits30Single>50)return {ok:false,error:'30일 1구역 집중 방문 횟수(visits_30d_single_sec_fits_min)는 2~50 사이 정수여야 합니다.'};
   if(!Number.isFinite(localHold)||localHold<0.50||localHold>0.99)return {ok:false,error:'동네환자 보류 상한(local_patient_hold_threshold)은 0.50~0.99 사이여야 합니다.'};
-  const trapMin=(cfg&&cfg.trap_noul_min!=null&&cfg.trap_noul_min!=='')?Number(cfg.trap_noul_min):0.70;
-  if(!Number.isFinite(trapMin)||trapMin<0.10||trapMin>0.99)return {ok:false,error:'미끼 탐지 문턱(trap_noul_min)은 0.10~0.99 사이여야 합니다.'};
+  const hasTrapMinCfg=Boolean(cfg&&Object.prototype.hasOwnProperty.call(cfg,'trap_noul_min'));
+  const rawTrapMinCfg=hasTrapMinCfg?cfg.trap_noul_min:0.70;
+  const trapMin=(rawTrapMinCfg!==null&&rawTrapMinCfg!==undefined&&typeof rawTrapMinCfg!=='boolean'&&!/^\s*$/.test(String(rawTrapMinCfg)))?Number(rawTrapMinCfg):NaN;
+  if((cfg&&cfg._trap_noul_min_invalid)||!Number.isFinite(trapMin)||trapMin<0.10||trapMin>0.99)return {ok:false,error:'미끼 탐지 문턱(trap_noul_min)은 0.10~0.99 사이 숫자여야 합니다. 기존 DB 값이 잘못됐거나 비어 있어 저장 전 수정이 필요합니다.'};
   const dynamicReserved=new Set(
     ((cfg&&Array.isArray(cfg.reserved_relay_slugs))?cfg.reserved_relay_slugs:[])
       .concat((typeof window!=='undefined'&&Array.isArray(window._jevWatchReservedRelaySlugs))?window._jevWatchReservedRelaySlugs:[])
@@ -13682,7 +13689,7 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap,mkFeed}={}){
         <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="jevWatchTrapAutoBanOn" ${jevWatchStrictBool(cfg.jp_trap_auto_ban_enabled,false)?'checked':''}> <b>🪤 미끼링크+Jev 즉시 자동 차단</b></label>
         <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="jevWatchLlmTrapGuardOn" ${!(cfg.llm_trap_guard_enabled===false)?'checked':''}> <b>🧠 제미나이 조언기 미끼 완화 금지</b></label>
         <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="jevWatchGeminiBotProtectOn" ${!(cfg.gemini_bot_protect_enabled===false)?'checked':''}> <b>🛡️ 공식 구글·제미나이 봇 보호</b></label>
-        <label class="sub">미끼 탐지 문턱 <input type="number" step="0.05" min="0.10" max="0.99" id="jevWatchTrapNoulMin" value="${esc(cfg.trap_noul_min!=null?cfg.trap_noul_min:0.70)}" style="width:62px"></label>
+        <label class="sub">미끼 탐지 문턱 <input type="number" step="0.05" min="0.10" max="0.99" id="jevWatchTrapNoulMin" value="${esc(cfg._trap_noul_min_invalid?'':(cfg.trap_noul_min!=null?cfg.trap_noul_min:0.70))}" style="width:62px">${cfg._trap_noul_min_invalid?` <span class="b no" style="font-size:10px">⚠️ DB 값 오류(${esc(String(cfg.trap_noul_min))}) · 차단 보류 중</span>`:''}</label>
       </div>
       <div style="margin:8px 0">
         <div class="sub" style="font-weight:700;margin-bottom:4px">🎫 불투명 초대링크 매핑표 (<code>lp.jung-plant.com/go/&lt;코드&gt;</code> → 내부 태그, 주소창 노출 없음)</div>
@@ -16517,7 +16524,8 @@ async function saveJevWatchConfig(root){
     jp_trap_auto_ban_enabled:trapAbEl?Boolean(trapAbEl.checked):jevWatchStrictBool(base.jp_trap_auto_ban_enabled,false),
     llm_trap_guard_enabled:llmGuardEl?Boolean(llmGuardEl.checked):!(base.llm_trap_guard_enabled===false),
     gemini_bot_protect_enabled:gemProtEl?Boolean(gemProtEl.checked):!(base.gemini_bot_protect_enabled===false),
-    trap_noul_min:trapMinEl?Number(trapMinEl.value):(base.trap_noul_min!=null?Number(base.trap_noul_min):0.70),
+    trap_noul_min:trapMinEl?(trapMinEl.value.trim()===''?(base._trap_noul_min_invalid?base.trap_noul_min:''):Number(trapMinEl.value.trim())):(Object.prototype.hasOwnProperty.call(base,'trap_noul_min')?base.trap_noul_min:0.70),
+    _trap_noul_min_invalid:Boolean(trapMinEl?(trapMinEl.value.trim()===''&&base._trap_noul_min_invalid):base._trap_noul_min_invalid),
     invite_tags:invClean,
     canary_phrases:canWrapEl?jevWatchReadCanaryFromDom(host):(base.canary_phrases||[])
   };

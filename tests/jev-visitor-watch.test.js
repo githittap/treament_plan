@@ -6233,4 +6233,19 @@ test('쁘락치 덫 2단계: 기본값·원격 누락 Fail-Closed·유효성 검
   assert.equal(loadedOver.canary_phrases.length, 51);
   assert.equal(loadedOver.canary_phrases[0].channel.length, 61);
   assert.equal(ctx.jevWatchValidateConfig(loadedOver).ok, false);
+
+  // [R4-B3] 기존 DB의 잘못된 trap_noul_min(문자열/null)은 0.70으로 바꾸지 않고 저장 차단·오류 표시
+  for (const badVal of ['bad_value', null, 0.05, 1.2]) {
+    const ldBad = ctx.jevWatchConfig({
+      'visitor_watch.config': JSON.stringify({
+        target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }],
+        jp_trap_auto_ban_enabled: true,
+        trap_noul_min: badVal,
+      }),
+    }, { preserveLoaded: true });
+    assert.equal(ldBad._trap_noul_min_invalid, true);
+    assert.equal(ctx.jevWatchValidateConfig(ldBad).ok, false);
+    const panelBad = ctx.jevWatchPanelHtml({ report: null, config: ldBad, isOwner: true });
+    assert.match(panelBad, /DB 값 오류/);
+  }
 });
