@@ -172,8 +172,8 @@ test('리포트 렌더링은 즉시·요약·해외봇 배지와 실시간 딱�
   const labelMap = new Map([['ip:118.42.10.55', { key: 'ip:118.42.10.55', label: 'banned' }]]);
 
   const ownerHtml = ctx.jevWatchPanelHtml({ report: rep, config: ctx.jevWatchConfig({}), isOwner: true, labelMap });
-  assert.match(ownerHtml, /<th>30일 방문·구역<\/th>/);
-  assert.match(ownerHtml, /<b>30일 1회<\/b> \/ 5구역/);
+  assert.match(ownerHtml, /<th>방문\(7·10·30일\) · 구역<\/th>/);
+  assert.match(ownerHtml, /<b>7일 0회 · 10일 0회 · 30일 1회<\/b> \/ 5구역/);
   assert.match(ownerHtml, /🚨 즉시/);
   assert.match(ownerHtml, /🎯 신고·퇴사자/);
   assert.match(ownerHtml, /🎥 영상 바로 보기/);
@@ -5541,4 +5541,299 @@ test('Sol R2 회귀(B5): 구매직전 보호 방문자는 달력 의심자·위�
   const mainCard = ctx.jevWatchReportCardInnerHtml({ report: rep, isOwner: true, labelMap: new Map(), mkFeed: { sessionsByDays: {} } });
   assert.match(mainCard, /<span class="b ok">🛍️ 구매직전<\/span>/);
   assert.match(mainCard, /채증의도 14%/);
+});
+
+test('3축 개편 R2: 7·10·30일 표기, 90일 최초진입 한 줄 띠, 30일 상시 미니 달력(클릭 필터/복귀), 시간순 행동 스토리 & XSS 방어', () => {
+  // 1) window === undefined(Node 최소 샌드박스)에서도 jevWatchMkState·R2 렌더러가 안전하게 동작함
+  const bare = makeSandbox();
+  assert.ok(bare.jevWatchMkState().selectedDateByRow && typeof bare.jevWatchMkState().selectedDateByRow === 'object');
+  assert.ok(bare.jevWatchMkState().journeyOrderByRow && typeof bare.jevWatchMkState().journeyOrderByRow === 'object');
+  bare.jevWatchSelectJourneyDate('ip:1.1.1.1', '2026-12-28');
+  assert.equal(bare.jevWatchMkState().selectedDateByRow['ip:1.1.1.1'], '2026-12-28');
+  bare.jevWatchSelectJourneyDate('ip:1.1.1.1', '');
+  assert.equal(bare.jevWatchMkState().selectedDateByRow['ip:1.1.1.1'], undefined);
+  bare.jevWatchToggleJourneyOrder('ip:1.1.1.1');
+  assert.equal(bare.jevWatchMkState().journeyOrderByRow['ip:1.1.1.1'], 'desc');
+
+  // 2) 31~90일 전 최초 진입(광고 랜딩 + 검색어) vs 최근 30일 내 재방문(홈페이지 메인 + 직접 접속) 구분
+  const item90d = {
+    cluster_id: 'ip:10.20.30.40',
+    action: 'immediate_alert',
+    ip: '10.20.30.40',
+    ips: ['10.20.30.40'],
+    cities: ['Asan'],
+    country: 'KR',
+    device_type: 'desktop',
+    visits_7d: 3,
+    visits_10d: 4,
+    visits_30d: 6,
+    section_count: 4,
+    total_dwell_sec: 420,
+    last_seen: '2026-12-30T10:15:00+09:00',
+    first_seen: '2026-11-10T09:00:00+09:00',
+    first_landing_kind: 'ad_landing',
+    first_landing_kind_ko: '광고 랜딩(lp.jung-plant.com)',
+    first_inflow_channel: 'paid_naver',
+    first_site: 'implant',
+    first_path: '/implant',
+    first_ref_host: 'adcr.naver.com',
+    first_search_keyword: '아산 임플란트',
+    first_search_keyword_kind: 'general_local',
+    daily_visits_30d: {
+      '2026-12-05': 1,
+      '2026-12-20': 2,
+      '2026-12-29': 3,
+    },
+    visit_journey_30d: [
+      {
+        visit_index: 1,
+        date_kst: '2026-12-05',
+        started_at: '2026-12-05T10:00:00+09:00',
+        ended_at: '2026-12-05T10:05:00+09:00',
+        dwell_sec: 300,
+        is_first_landing: true,
+        landing_kind: 'main',
+        landing_kind_ko: '홈페이지 메인',
+        inflow_channel: 'direct',
+        inflow_channel_ko: '직접 접속',
+        ref_host: '',
+        search_keyword: '',
+        search_keyword_kind: 'none',
+        search_keyword_reason: '직접 접속·즐겨찾기(검색어 없음)',
+        entry_path: '/index.php',
+        sections: ['home', 'pricing_non_covered'],
+        clicks: ['비급여 안내'],
+        security_signals: { copy: 0, print: 0, rightclick: 0, tab_switch: 0, ctrl: 0 },
+        summary_ko: '12월 5일 홈페이지 메인으로 직접 들어와 비급여 수가를 5분간 살펴봤습니다.',
+      },
+      {
+        visit_index: 2,
+        date_kst: '2026-12-29',
+        started_at: '2026-12-29T14:00:00+09:00',
+        ended_at: '2026-12-29T14:08:00+09:00',
+        dwell_sec: 480,
+        is_first_landing: false,
+        landing_kind: 'detail',
+        landing_kind_ko: '상세 페이지',
+        inflow_channel: 'naver_search',
+        inflow_channel_ko: '네이버 검색',
+        ref_host: 'search.naver.com',
+        search_keyword: '',
+        search_keyword_kind: 'none',
+        search_keyword_reason: '포털 정책상 검색어 비공개',
+        entry_path: '/doctor.php',
+        sections: ['doctors_staff', 'doctor_jung_yongtae'],
+        clicks: ['의료진 약력'],
+        security_signals: { copy: 1, print: 0, rightclick: 2, tab_switch: 4, ctrl: 1 },
+        summary_ko: '12월 29일 네이버 검색으로 상세 페이지에 들어와 의료진 약력을 복사·우클릭하며 정독했습니다.',
+      },
+    ],
+  };
+
+  const strip90d = bare.jevWatchInitialEntryStripHtml(item90d);
+  assert.match(strip90d, /광고 랜딩\(lp\.jung-plant\.com\)/);
+  assert.match(strip90d, /네이버 유료광고/);
+  assert.match(strip90d, /아산 임플란트/);
+  assert.doesNotMatch(strip90d, /직접 접속·즐겨찾기/);
+
+  // 90일 first_* 누락 시에만 visit_journey_30d[0] 폴백
+  const itemFallbackFirst = {
+    cluster_id: 'ip:10.20.30.41',
+    ip: '10.20.30.41',
+    visit_journey_30d: [
+      {
+        visit_index: 1,
+        date_kst: '2026-12-28',
+        started_at: '2026-12-28T11:00:00+09:00',
+        landing_kind: 'detail',
+        landing_kind_ko: '상세 페이지',
+        inflow_channel: 'naver_search',
+        inflow_channel_ko: '네이버 검색',
+        ref_host: 'search.naver.com',
+        search_keyword: '',
+        search_keyword_kind: 'none',
+        search_keyword_reason: '포털 정책상 검색어 비공개',
+        entry_path: '/price.php',
+      },
+    ],
+  };
+  const stripFb = bare.jevWatchInitialEntryStripHtml(itemFallbackFirst);
+  assert.match(stripFb, /상세 페이지/);
+  assert.match(stripFb, /네이버 검색/);
+  assert.match(stripFb, /포털 정책상 검색어 비공개/);
+
+  // 3) 30일 미니 달력 히트맵 농도 클래스 & reportGeneratedAt 기준 30일 그리드 & mkFeed 없이 상시 노출
+  const calHtml = bare.jevWatchMiniCal30Html(item90d, '2026-12-29', '2026-12-30T11:00:00+09:00', 'ip:10.20.30.40');
+  assert.equal((calHtml.match(/data-jw-mcal-date=/g) || []).length, 30);
+  assert.match(calHtml, /class="jw-mcal-cell jw-mcal-1" data-jw-mcal-date="2026-12-05"/);
+  assert.match(calHtml, /class="jw-mcal-cell jw-mcal-2" data-jw-mcal-date="2026-12-20"/);
+  assert.match(calHtml, /class="jw-mcal-cell jw-mcal-3 jw-mcal-sel" data-jw-mcal-date="2026-12-29"/);
+  assert.match(calHtml, /class="jw-mcal-cell jw-mcal-0" data-jw-mcal-date="2026-12-30"/);
+  assert.match(calHtml, /전체 회차 보기/);
+
+  // mkFeed가 전혀 로드되지 않아도 상세창 상단에 최초 진입 띠 + 30일 미니 달력 + 시간순 행동 스토리가 상시 노출됨
+  const detailEl = { innerHTML: '' };
+  const domCtx = makeSandbox({
+    window: { _jevWatchFilter: 'all', _jevWatchSort: 'recent' },
+    document: {
+      getElementById: id => (id === 'jevWatchSplitDetail' ? detailEl : null),
+      querySelectorAll: () => [],
+    },
+  });
+  const rep = {
+    generated_at: '2026-12-30T11:00:00+09:00',
+    summary: { total_clusters: 1, candidates: 1, immediate_count: 1, digest_count: 0, dropped_count: 0 },
+    items: [item90d],
+  };
+  const panelHtml = domCtx.jevWatchPanelHtml({ report: rep, config: domCtx.jevWatchConfig({}), isOwner: true, labelMap: new Map() });
+  assert.match(panelHtml, /<th>방문\(7·10·30일\) · 구역<\/th>/);
+  assert.match(panelHtml, /<b>7일 3회 · 10일 4회 · 30일 6회<\/b> \/ 4구역/);
+  assert.match(panelHtml, /최초 진입 한 줄 요약/);
+  assert.match(panelHtml, /30일 미니 달력/);
+  assert.match(panelHtml, /1회차→2회차 시간순 행동 스토리/);
+  assert.match(panelHtml, /복사 1회 · 우클릭 2회 · 탭전환 4회 · Ctrl 1회/);
+  // 기본 과거→최신순 확인 (1회차가 2회차보다 먼저 렌더됨)
+  assert.ok(panelHtml.indexOf('data-jw-visit-idx="1"') < panelHtml.indexOf('data-jw-visit-idx="2"'));
+
+  // 4) 달력 날짜 클릭 필터 + 전체 회차 보기 복귀 + 최신순 토글 인터랙션
+  domCtx.jevWatchSelectJourneyDate('ip:10.20.30.40', '2026-12-29');
+  assert.match(detailEl.innerHTML, /jw-mcal-3 jw-mcal-sel" data-jw-mcal-date="2026-12-29"/);
+  assert.doesNotMatch(detailEl.innerHTML, /data-jw-visit-idx="1"/);
+  assert.match(detailEl.innerHTML, /data-jw-visit-idx="2"/);
+  assert.match(detailEl.innerHTML, /전체 회차 보기/);
+
+  domCtx.jevWatchSelectJourneyDate('ip:10.20.30.40', '');
+  assert.match(detailEl.innerHTML, /data-jw-visit-idx="1"/);
+  assert.match(detailEl.innerHTML, /data-jw-visit-idx="2"/);
+
+  domCtx.jevWatchToggleJourneyOrder('ip:10.20.30.40');
+  assert.ok(detailEl.innerHTML.indexOf('data-jw-visit-idx="2"') < detailEl.innerHTML.indexOf('data-jw-visit-idx="1"'));
+  assert.match(detailEl.innerHTML, /최신→과거순/);
+
+  // 5) 구버전 리포트(visit_journey_30d 없음, visit_timeline만 존재) 폴백 & XSS 방어
+  const xssItem = {
+    cluster_id: 'ip:9.9.9.9',
+    ip: '9.9.9.9',
+    ips: ['9.9.9.9'],
+    first_seen: '2026-12-27T09:00:00+09:00',
+    first_path: '/price.php?q=<script>alert(1)</script>',
+    first_ref_host: 'evil<img src=x onerror=alert(1)>.com',
+    first_search_keyword: '아산<script>x</script>치과',
+    visit_timeline: [
+      {
+        started_at: '2026-12-27T09:00:00+09:00',
+        ended_at: '2026-12-27T09:02:00+09:00',
+        inflow_channel: 'naver_search',
+        ref_host: 'search.naver.com',
+        path: '/price.php?k=<svg onload=alert(1)>',
+        dwell_sec: 120,
+        sections: ['pricing_non_covered'],
+        events: ['클릭<img src=x>'],
+      },
+    ],
+  };
+  const xssDetail = bare.jevWatchDetailHtml({ item: xssItem, isOwner: true, rowKey: 'ip:9.9.9.9', reportGeneratedAt: '2026-12-30T00:00:00+09:00' });
+  assert.doesNotMatch(xssDetail, /<script>/i);
+  assert.doesNotMatch(xssDetail, /<svg/i);
+  assert.doesNotMatch(xssDetail, /<img\s+src=x/i);
+  assert.match(xssDetail, /1회차→1회차 시간순 행동 스토리/);
+  assert.match(xssDetail, /비급여 수가/);
+});
+
+test('3축 개편 R3: fits 결합 자동BAN·알림해시 재차단 설정 UI·검증·저장·규칙 라벨·사용법 모달', async () => {
+  const ctx = makeSandbox({ window: {} });
+  const def = ctx.jevWatchConfig({});
+  assert.equal(def.auto_ban.push_ep_hash_reban_enabled, true);
+  assert.equal(def.auto_ban.fits_auto_ban_enabled, true);
+  assert.equal(def.auto_ban.fits_auto_ban_min, 0.70);
+  assert.equal(def.auto_ban.days_7d_fits_min, 3);
+  assert.equal(def.auto_ban.visits_7d_fits_min, 4);
+  assert.equal(def.auto_ban.visits_10d_fits_min, 5);
+  assert.equal(def.auto_ban.visits_30d_single_sec_fits_min, 6);
+  assert.equal(def.auto_ban.local_patient_hold_threshold, 0.70);
+
+  // 경계값 검증 실패 케이스
+  const baseCfg = { target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }], thresholds: def.thresholds };
+  assert.equal(ctx.jevWatchValidateConfig({ ...baseCfg, auto_ban: { fits_auto_ban_min: 0.05 } }).ok, false);
+  assert.equal(ctx.jevWatchValidateConfig({ ...baseCfg, auto_ban: { fits_auto_ban_min: 1.05 } }).ok, false);
+  assert.equal(ctx.jevWatchValidateConfig({ ...baseCfg, auto_ban: { days_7d_fits_min: 1 } }).ok, false);
+  assert.equal(ctx.jevWatchValidateConfig({ ...baseCfg, auto_ban: { days_7d_fits_min: 8 } }).ok, false);
+  assert.equal(ctx.jevWatchValidateConfig({ ...baseCfg, auto_ban: { visits_7d_fits_min: 1 } }).ok, false);
+  assert.equal(ctx.jevWatchValidateConfig({ ...baseCfg, auto_ban: { visits_7d_fits_min: 31 } }).ok, false);
+  assert.equal(ctx.jevWatchValidateConfig({ ...baseCfg, auto_ban: { visits_10d_fits_min: 51 } }).ok, false);
+  assert.equal(ctx.jevWatchValidateConfig({ ...baseCfg, auto_ban: { visits_30d_single_sec_fits_min: 1 } }).ok, false);
+  assert.equal(ctx.jevWatchValidateConfig({ ...baseCfg, auto_ban: { local_patient_hold_threshold: 0.45 } }).ok, false);
+  assert.equal(ctx.jevWatchValidateConfig({ ...baseCfg, auto_ban: { local_patient_hold_threshold: 1.0 } }).ok, false);
+
+  // 정상 설정 UI 렌더링 확인
+  const panelHtml = ctx.jevWatchPanelHtml({ report: null, config: def, isOwner: true });
+  for (const id of [
+    'jevWatchPushEpRebanOn',
+    'jevWatchFitsAutoBanOn',
+    'jevWatchAbFitsMin',
+    'jevWatchAbDays7Fits',
+    'jevWatchAbVisits7Fits',
+    'jevWatchAbVisits10Fits',
+    'jevWatchAbVisits30SingleFits',
+    'jevWatchAbLocalPatientHold',
+  ]) {
+    assert.match(panelHtml, new RegExp(`id="${id}"`));
+  }
+
+  // saveJevWatchConfig: 신규 DOM 입력 반영
+  const upserts = [];
+  const saveCtx = makeSandbox({
+    window: {},
+    ME: { role: 'owner' },
+    SETTINGS: {},
+    sb: {
+      from: () => ({
+        upsert: async payload => { upserts.push(payload); return { error: null }; },
+      }),
+    },
+  });
+  const msgEl = { textContent: '' };
+  const rows = [{
+    getAttribute: k => (k === 'data-jw-id' ? 'asan' : null),
+    querySelector: sel => (sel === '.jw-reg-ko' ? { value: '아산시' } : sel === '.jw-reg-on' ? { checked: true } : { value: '아산' }),
+  }];
+  const els = {
+    '#jevWatchFitsHigh': { value: '0.70' },
+    '#jevWatchFitsLow': { value: '0.30' },
+    '#jevWatchIntensityHigh': { value: '2.0' },
+    '#jevWatchPushEpRebanOn': { checked: false },
+    '#jevWatchFitsAutoBanOn': { checked: true },
+    '#jevWatchAbFitsMin': { value: '0.75' },
+    '#jevWatchAbDays7Fits': { value: '4' },
+    '#jevWatchAbVisits7Fits': { value: '5' },
+    '#jevWatchAbVisits10Fits': { value: '6' },
+    '#jevWatchAbVisits30SingleFits': { value: '8' },
+    '#jevWatchAbLocalPatientHold': { value: '0.80' },
+    '#jevWatchSaveMsg': msgEl,
+  };
+  await saveCtx.saveJevWatchConfig({
+    querySelectorAll: sel => (sel === '#jevWatchRegionRows [data-jw-row]' ? rows : []),
+    querySelector: sel => els[sel] || null,
+  });
+  assert.equal(upserts.length, 1);
+  const saved = JSON.parse(saveCtx.SETTINGS['visitor_watch.config']);
+  assert.equal(saved.auto_ban.push_ep_hash_reban_enabled, false);
+  assert.equal(saved.auto_ban.fits_auto_ban_enabled, true);
+  assert.equal(saved.auto_ban.fits_auto_ban_min, 0.75);
+  assert.equal(saved.auto_ban.days_7d_fits_min, 4);
+  assert.equal(saved.auto_ban.visits_7d_fits_min, 5);
+  assert.equal(saved.auto_ban.visits_10d_fits_min, 6);
+  assert.equal(saved.auto_ban.visits_30d_single_sec_fits_min, 8);
+  assert.equal(saved.auto_ban.local_patient_hold_threshold, 0.80);
+
+  // 신규 규칙 라벨 및 사용법 모달 동기화 확인
+  assert.match(ctx.jevWatchRuleLabel('7d_fits_combined'), /7일/);
+  assert.match(ctx.jevWatchRuleLabel('10d_fits_combined'), /10일/);
+  assert.match(ctx.jevWatchRuleLabel('30d_single_sec_fits_combined'), /30일/);
+  assert.match(ctx.jevWatchRuleLabel('push_ep_hash_reban'), /알림 해시/);
+  const ug = vm.runInContext('TRAFFIC_USAGE_GUIDE_DATA', ctx);
+  assert.equal(ug.updated_at, '2026-12-30');
+  assert.match(JSON.stringify(ug.principles), /3축 개편/);
+  assert.match(JSON.stringify(ug.glossary), /push_ep_hash_reban/);
+  assert.match(JSON.stringify(ug.changelog), /방문자 관제 3축 개편 반영/);
 });
