@@ -10874,7 +10874,7 @@ const JEV_WATCH_DEFAULT_CONFIG={
   thresholds:{fits_high:0.70,fits_low:0.30,intensity_high:2.0,periodic_monthly_visits:4,deep_recon_sections:3,out_desktop_min_visits:2,out_desktop_min_sections:2,out_desktop_min_dwell_sec:20,lookback_days:90,recent_days:30},
   auto_ban:{enabled:false,reentry_2track_enabled:true,push_ep_hash_reban_enabled:true,fits_auto_ban_enabled:true,fits_auto_ban_min:0.70,days_7d_fits_min:3,visits_7d_fits_min:4,visits_10d_fits_min:5,visits_30d_single_sec_fits_min:6,local_patient_hold_threshold:0.70,visits_30d_min:5,sections_30d_min:3,visits_30d_require_sensitive:true,days_7d_min:3,days_7d_min_visits_per_day:2,days_7d_require_sensitive:false,ctrl_window_scope:'session',ctrl_warn_only_zoom_and_input:true,fp4_strict_auto_reban_enabled:false,exemption_override_policy:'allow_critical_only',max_per_run:10},
   messages:{immediate_title:'🚨 [방문자 감시관] 신고수집·퇴사자·경쟁 정탐 의심 감지',digest_title:'📋 [방문자 감시관] 21:00 일일 요약',hub_url:'https://jung-plant.com/hr.html#traffic',footer_guide:'자동 차단 활성 — 원장 관제 화면에서 결과 확인·1클릭 복구 가능'},
-  jp_trap_auto_ban_enabled:true,
+  jp_trap_auto_ban_enabled:false,
   llm_trap_guard_enabled:true,
   gemini_bot_protect_enabled:true,
   trap_noul_min:0.70,
@@ -11042,9 +11042,30 @@ function jevWatchValidateConfig(cfg){
     if(dest&&!/^https:\/\/(?:www\.)?(?:jungplantdental\.co\.kr|lp\.jung-plant\.com|asjungplant\.tistory\.com)(?:\/|$)/i.test(dest)){
       return {ok:false,error:`초대링크(${slug}) 목적지는 자사 HTTPS 주소만 허용됩니다.`};
     }
+    if(dest){
+      try{
+        const du=new URL(dest);
+        const lowPq=decodeURIComponent(`${du.pathname}${du.search}${du.hash}`).toLowerCase();
+        if(lowPq.includes(tag)||du.searchParams.has('invite_tag')||du.searchParams.has('utm_source')||du.searchParams.has('src')||du.searchParams.has('jp_x')){
+          return {ok:false,error:`초대링크(${slug}) 목적지에 내부 태그 또는 추적 파라미터를 포함할 수 없습니다.`};
+        }
+      }catch(_){
+        return {ok:false,error:`초대링크(${slug}) 목적지 주소 형식이 올바르지 않습니다.`};
+      }
+    }
     normInv[slug]=dest?{tag:tag.slice(0,32),label,enabled,dest}:{tag:tag.slice(0,32),label,enabled};
   }
-  const normCanary=jevWatchNormalizeCanaryPhrases(cfg&&cfg.canary_phrases);
+  const rawCanList=(cfg&&Array.isArray(cfg.canary_phrases))?cfg.canary_phrases:[];
+  if(rawCanList.length>50)return {ok:false,error:'카나리 문구는 최대 50행까지 저장할 수 있습니다.'};
+  for(let ci=0;ci<rawCanList.length;ci++){
+    const cp=rawCanList[ci]||{};
+    if(String(cp.channel||'').trim().length>60)return {ok:false,error:`카나리 ${ci+1}행 채널은 60자 이내여야 합니다.`};
+    if(String(cp.price||'').trim().length>80)return {ok:false,error:`카나리 ${ci+1}행 가격 표기는 80자 이내여야 합니다.`};
+    if(String(cp.hours||'').trim().length>80)return {ok:false,error:`카나리 ${ci+1}행 진료시간 표기는 80자 이내여야 합니다.`};
+    if(String(cp.term||'').trim().length>80)return {ok:false,error:`카나리 ${ci+1}행 시술명 표기는 80자 이내여야 합니다.`};
+    if(String(cp.note||'').trim().length>120)return {ok:false,error:`카나리 ${ci+1}행 메모는 120자 이내여야 합니다.`};
+  }
+  const normCanary=jevWatchNormalizeCanaryPhrases(rawCanList);
   const msgs={...JEV_WATCH_DEFAULT_CONFIG.messages,...((cfg&&cfg.messages)||{})};
   msgs.immediate_title=String(msgs.immediate_title||JEV_WATCH_DEFAULT_CONFIG.messages.immediate_title).trim();
   msgs.digest_title=String(msgs.digest_title||JEV_WATCH_DEFAULT_CONFIG.messages.digest_title).trim();
@@ -16265,6 +16286,7 @@ function banArchivePanelHtml({settings,isOwner,labelMap}={}){
 function jevWatchReadInviteTagsFromDom(root){
   const host=root||document;
   const out={};
+  const duplicates=[];
   Array.from(host.querySelectorAll('#jevWatchInviteRows [data-jw-inv-row]')).forEach(row=>{
     const slug=String((row.querySelector('.jw-inv-slug')&&row.querySelector('.jw-inv-slug').value)||'').trim().toLowerCase();
     const tag=String((row.querySelector('.jw-inv-tag')&&row.querySelector('.jw-inv-tag').value)||'').trim().toLowerCase();
@@ -16272,8 +16294,10 @@ function jevWatchReadInviteTagsFromDom(root){
     const dest=String((row.querySelector('.jw-inv-dest')&&row.querySelector('.jw-inv-dest').value)||'').trim();
     const enabled=Boolean(row.querySelector('.jw-inv-on')&&row.querySelector('.jw-inv-on').checked);
     if(!slug&&!tag)return;
+    if(Object.prototype.hasOwnProperty.call(out,slug))duplicates.push(slug);
     out[slug]=dest?{tag,label,enabled,dest}:{tag,label,enabled};
   });
+  out._duplicates=duplicates;
   return out;
 }
 function jevWatchAddInviteTag(root){
@@ -16421,6 +16445,15 @@ async function saveJevWatchConfig(root){
   const canWrapEl=host.querySelector('#jevWatchCanaryRows');
   const defAb=JEV_WATCH_DEFAULT_CONFIG.auto_ban;
   const baseAb=(base&&base.auto_ban&&typeof base.auto_ban==='object')?base.auto_ban:{};
+  const invRead=invWrapEl?jevWatchReadInviteTagsFromDom(host):(base.invite_tags||{});
+  const invDups=Array.isArray(invRead._duplicates)?invRead._duplicates:[];
+  const invClean={...invRead};
+  delete invClean._duplicates;
+  const msgElPre=host.querySelector('#jevWatchSaveMsg');
+  if(invDups.length){
+    if(msgElPre)msgElPre.textContent=`중복된 초대링크 코드가 있습니다: ${Array.from(new Set(invDups)).join(', ')}`;
+    return;
+  }
   const next={
     ...base,
     target_regions:rows,
@@ -16464,7 +16497,7 @@ async function saveJevWatchConfig(root){
     llm_trap_guard_enabled:llmGuardEl?Boolean(llmGuardEl.checked):!(base.llm_trap_guard_enabled===false),
     gemini_bot_protect_enabled:gemProtEl?Boolean(gemProtEl.checked):!(base.gemini_bot_protect_enabled===false),
     trap_noul_min:trapMinEl?Number(trapMinEl.value):(base.trap_noul_min!=null?Number(base.trap_noul_min):0.70),
-    invite_tags:invWrapEl?jevWatchReadInviteTagsFromDom(host):(base.invite_tags||{}),
+    invite_tags:invClean,
     canary_phrases:canWrapEl?jevWatchReadCanaryFromDom(host):(base.canary_phrases||[])
   };
   const v=jevWatchValidateConfig(next);

@@ -6089,7 +6089,7 @@ test('Gate 2 회귀: visit_journey_30d[0] is_first_landing=false 보존 · confi
 test('쁘락치 덫 2단계: 기본값·원격 누락 Fail-Closed·유효성 검증·배지·UI·사용법 모달이 일치한다', () => {
   const ctx = makeSandbox();
   const defCfg = ctx.jevWatchConfig({});
-  assert.equal(defCfg.jp_trap_auto_ban_enabled, true);
+  assert.equal(defCfg.jp_trap_auto_ban_enabled, false);
   assert.equal(defCfg.llm_trap_guard_enabled, true);
   assert.equal(defCfg.gemini_bot_protect_enabled, true);
   assert.equal(defCfg.trap_noul_min, 0.70);
@@ -6103,6 +6103,29 @@ test('쁘락치 덫 2단계: 기본값·원격 누락 Fail-Closed·유효성 검
   assert.equal(remoteNoTrap.jp_trap_auto_ban_enabled, false);
   assert.equal(remoteNoTrap.llm_trap_guard_enabled, true);
   assert.equal(remoteNoTrap.gemini_bot_protect_enabled, true);
+
+  // [B9] 사용자 지정 목적지에 내부 태그·추적 파라미터 포함 거부
+  const badDestTagLeak = ctx.jevWatchValidateConfig({
+    target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }],
+    invite_tags: { p7k2: { tag: 'partner_a', label: '파트너A', dest: 'https://jungplantdental.co.kr/?utm_source=partner_a' } },
+  });
+  assert.equal(badDestTagLeak.ok, false);
+  const badDestQuery = ctx.jevWatchValidateConfig({
+    target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }],
+    invite_tags: { p7k2: { tag: 'partner_a', label: '파트너A', dest: 'https://jungplantdental.co.kr/?invite_tag=abc' } },
+  });
+  assert.equal(badDestQuery.ok, false);
+
+  // [N1] 카나리 50행 초과 / 길이 초과 거부
+  const tooManyCanary = Array.from({ length: 51 }, (_, i) => ({ channel: `ch${i}` }));
+  assert.equal(ctx.jevWatchValidateConfig({
+    target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }],
+    canary_phrases: tooManyCanary,
+  }).ok, false);
+  assert.equal(ctx.jevWatchValidateConfig({
+    target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }],
+    canary_phrases: [{ channel: '가'.repeat(61) }],
+  }).ok, false);
 
   // 유효성 검증: 예약 슬러그 / 외부 도메인 / 잘못된 문턱 거부
   const badSlug = ctx.jevWatchValidateConfig({
