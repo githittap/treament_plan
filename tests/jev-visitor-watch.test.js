@@ -5662,13 +5662,18 @@ test('3축 개편 R2: 7·10·30일 표기, 90일 최초진입 한 줄 띠, 30일
   assert.match(stripFb, /네이버 검색/);
   assert.match(stripFb, /포털 정책상 검색어 비공개/);
 
-  // 3) 30일 미니 달력 히트맵 농도 클래스 & reportGeneratedAt 기준 30일 그리드 & mkFeed 없이 상시 노출
+  // 3) 30일 미니 달력 히트맵 농도 클래스 + 7일/10일 구간 테두리 & 범례 & reportGeneratedAt 기준 30일 그리드
   const calHtml = bare.jevWatchMiniCal30Html(item90d, '2026-12-29', '2026-12-30T11:00:00+09:00', 'ip:10.20.30.40');
   assert.equal((calHtml.match(/data-jw-mcal-date=/g) || []).length, 30);
   assert.match(calHtml, /class="jw-mcal-cell jw-mcal-1" data-jw-mcal-date="2026-12-05"/);
   assert.match(calHtml, /class="jw-mcal-cell jw-mcal-2" data-jw-mcal-date="2026-12-20"/);
-  assert.match(calHtml, /class="jw-mcal-cell jw-mcal-3 jw-mcal-sel" data-jw-mcal-date="2026-12-29"/);
-  assert.match(calHtml, /class="jw-mcal-cell jw-mcal-0" data-jw-mcal-date="2026-12-30"/);
+  assert.match(calHtml, /class="jw-mcal-cell jw-mcal-0 jw-mcal-10d" data-jw-mcal-date="2026-12-21"/);
+  assert.match(calHtml, /class="jw-mcal-cell jw-mcal-0 jw-mcal-10d" data-jw-mcal-date="2026-12-23"/);
+  assert.match(calHtml, /class="jw-mcal-cell jw-mcal-0 jw-mcal-7d" data-jw-mcal-date="2026-12-24"/);
+  assert.match(calHtml, /class="jw-mcal-cell jw-mcal-3 jw-mcal-7d jw-mcal-sel" data-jw-mcal-date="2026-12-29"/);
+  assert.match(calHtml, /class="jw-mcal-cell jw-mcal-0 jw-mcal-7d" data-jw-mcal-date="2026-12-30"/);
+  assert.match(calHtml, /<i class="jw-mcal-sw jw-mcal-7d"><\/i>\s*최근 7일/);
+  assert.match(calHtml, /<i class="jw-mcal-sw jw-mcal-10d"><\/i>\s*최근 10일/);
   assert.match(calHtml, /전체 회차 보기/);
 
   // mkFeed가 전혀 로드되지 않아도 상세창 상단에 최초 진입 띠 + 30일 미니 달력 + 시간순 행동 스토리가 상시 노출됨
@@ -5697,7 +5702,7 @@ test('3축 개편 R2: 7·10·30일 표기, 90일 최초진입 한 줄 띠, 30일
 
   // 4) 달력 날짜 클릭 필터 + 전체 회차 보기 복귀 + 최신순 토글 인터랙션
   domCtx.jevWatchSelectJourneyDate('ip:10.20.30.40', '2026-12-29');
-  assert.match(detailEl.innerHTML, /jw-mcal-3 jw-mcal-sel" data-jw-mcal-date="2026-12-29"/);
+  assert.match(detailEl.innerHTML, /jw-mcal-3 jw-mcal-7d jw-mcal-sel" data-jw-mcal-date="2026-12-29"/);
   assert.doesNotMatch(detailEl.innerHTML, /data-jw-visit-idx="1"/);
   assert.match(detailEl.innerHTML, /data-jw-visit-idx="2"/);
   assert.match(detailEl.innerHTML, /전체 회차 보기/);
@@ -5836,4 +5841,183 @@ test('3축 개편 R3: fits 결합 자동BAN·알림해시 재차단 설정 UI·�
   assert.match(JSON.stringify(ug.principles), /3축 개편/);
   assert.match(JSON.stringify(ug.glossary), /push_ep_hash_reban/);
   assert.match(JSON.stringify(ug.changelog), /방문자 관제 3축 개편 반영/);
+});
+
+test('후속 기능 #1(달력 7·10일 테두리 비겹침·범례) & #2(알림해시 복구면제 같이 + clinic_ignore 보호 + push_ep: 메모 DB)', async () => {
+  const H_IP = 'a'.repeat(64);
+  const H_REP = 'b'.repeat(64);
+  const H_MK = 'c'.repeat(64);
+  const H_CLINIC = 'd'.repeat(64);
+  const H_VID = 'e'.repeat(64);
+  const H_FP = 'f'.repeat(64);
+
+  // 1) CSS 규칙 우선순위 확인: .jw-mcal-10d(점선), .jw-mcal-7d(청록 실선), .jw-mcal-sel(최후순위)
+  const idx10d = html.indexOf('.jw-mcal-cell.jw-mcal-10d,.jw-mcal-sw.jw-mcal-10d');
+  const idx7d = html.indexOf('.jw-mcal-cell.jw-mcal-7d,.jw-mcal-sw.jw-mcal-7d');
+  const idxSel = html.indexOf('.jw-mcal-cell.jw-mcal-sel');
+  assert.ok(idx10d > 0 && idx7d > idx10d && idxSel > idx7d, '7d/10d/sel CSS 순서가 겹침 없이 유지돼야 함');
+
+  // 2) jevWatchCollectPushHashesForTarget: archive + report + mkFeed 통합 수집 및 64-hex 필터링
+  const bare = makeSandbox();
+  const collected = bare.jevWatchCollectPushHashesForTarget('ip', '203.0.113.55', {
+    archive: {
+      items: [
+        { key: 'ip:203.0.113.55', ip: '203.0.113.55', push_ep_hash: H_IP.toUpperCase(), push_ep_hashes: ['invalid_short', H_CLINIC] },
+        { key: 'vid:v_link1', ip: '', vid: 'v_link1', reentry_source_ip: '203.0.113.55', push_ep_hash: H_VID },
+        { key: 'ip:198.51.100.9', ip: '198.51.100.9', push_ep_hash: '9'.repeat(64) },
+      ],
+    },
+    report: {
+      items: [
+        {
+          cluster_id: 'ip:203.0.113.55',
+          ip: '203.0.113.55',
+          ips: ['203.0.113.55'],
+          matched_banned_details: [{ ip: '203.0.113.55', matched_keys: { push_ep_hashes: [H_REP] } }],
+        },
+      ],
+    },
+    mkFeed: {
+      sessionsByDays: {
+        30: [{ mk_id: 'mk1', ip: '203.0.113.55', legacy_vid: 'v_link1', push_ep_hash: H_MK }],
+      },
+    },
+  });
+  assert.deepEqual(Array.from(collected), [H_IP, H_REP, H_MK, H_CLINIC, H_VID]);
+
+  // 3) returnBannedVisitor (RPC 성공 경로): fresh ban_archive 조회 + push_ep:<hash> auto_ban_exempt 등록 + clinic_ignore 보호
+  const insertedLabels = [];
+  const labelRows = [
+    { key: `push_ep:${H_CLINIC}`, label: 'clinic_ignore', memo: '우리병원 기기' },
+  ];
+  const labelMap = new Map(labelRows.map(r => [r.key, r]));
+  let freshFetchCalled = 0;
+  const freshArchJson = JSON.stringify({
+    updated_at: '2026-12-30T05:00:00+09:00',
+    items: [
+      { key: 'ip:203.0.113.55', ip: '203.0.113.55', status: 'banned', push_ep_hashes: [H_IP, H_CLINIC] },
+      { key: 'vid:v_rel1', ip: '', vid: 'v_rel1', strong_ban_source_ip: '203.0.113.55', push_ep_hash: H_VID },
+    ],
+  });
+  const ipRpcCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '갱신됨',
+    TRAFFIC_LABEL_ROWS: labelRows,
+    TRAFFIC_LABEL_MAP: labelMap,
+    SETTINGS: { 'visitor_watch.ban_archive': JSON.stringify({ updated_at: '', items: [] }) },
+    confirm: () => true,
+    alert: () => {},
+    render: async () => {},
+    trafficNormalizeIp: x => String(x || '').trim(),
+    sb: {
+      rpc: async (fn, args) => {
+        assert.equal(fn, 'visitor_release_atomic');
+        assert.equal(args.p_ip, '203.0.113.55');
+        return { data: { ok: true, released_vids: ['vid:v_rel1'], released_fps: [] }, error: null };
+      },
+      from: tbl => {
+        if (tbl === 'app_settings') {
+          return {
+            select: () => ({
+              eq: () => ({
+                limit: async () => {
+                  freshFetchCalled++;
+                  return { data: [{ value: freshArchJson }], error: null };
+                },
+              }),
+            }),
+          };
+        }
+        if (tbl === 'visitor_ip_labels') {
+          return {
+            select: () => ({
+              in: async (_col, keys) => ({
+                data: labelRows.filter(r => keys.includes(r.key)),
+                error: null,
+              }),
+            }),
+            insert: async rows => {
+              insertedLabels.push(...rows);
+              return { error: null };
+            },
+          };
+        }
+        return {};
+      },
+    },
+  });
+  await ipRpcCtx.returnBannedVisitor('203.0.113.55');
+  assert.equal(freshFetchCalled, 1, '복구 전 최신 ban_archive 재조회 호출 확인');
+  const insKeys = insertedLabels.map(r => r.key).sort();
+  assert.deepEqual(insKeys, [`push_ep:${H_IP}`, `push_ep:${H_VID}`]);
+  assert.ok(insertedLabels.every(r => r.label === 'auto_ban_exempt'));
+  assert.equal(labelMap.get(`push_ep:${H_CLINIC}`).label, 'clinic_ignore', 'clinic_ignore 알림 해시는 덮어쓰지 않아야 함');
+  assert.equal(labelMap.get(`push_ep:${H_IP}`).label, 'auto_ban_exempt', '캐시된 TRAFFIC_LABEL_MAP도 갱신돼야 함');
+
+  // 4) returnBannedVid (non-RPC fallback 경로) & returnBannedFp (RPC 경로 + optional write error 비차단)
+  const vidInserted = [];
+  const vidCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '갱신됨',
+    SETTINGS: { 'visitor_watch.ban_archive': JSON.stringify({ updated_at: '', items: [{ key: 'vid:v_mobpush1', ip: '', vid: 'v_mobpush1', status: 'banned', push_ep_hash: H_VID }] }) },
+    confirm: () => true,
+    alert: () => {},
+    render: async () => {},
+    sb: {
+      from: tbl => {
+        if (tbl === 'visitor_ip_labels') {
+          return {
+            select: () => ({ in: async () => ({ data: [], error: null }) }),
+            update: () => ({ eq: () => ({ eq: () => ({ select: async () => ({ data: [{ key: 'vid:v_mobpush1' }], error: null }) }) }) }),
+            insert: async rows => { vidInserted.push(...rows); return { error: null }; },
+          };
+        }
+        return { upsert: async () => ({ error: null }) };
+      },
+    },
+  });
+  await vidCtx.returnBannedVid('v_mobpush1');
+  assert.equal(vidInserted.length, 1);
+  assert.equal(vidInserted[0].key, `push_ep:${H_VID}`);
+  assert.equal(vidInserted[0].label, 'auto_ban_exempt');
+
+  const fpAlerts = [];
+  let fpRendered = 0;
+  const fpCtx = makeSandbox({
+    ME: { role: 'owner' },
+    TRAFFIC_LABELS_LOCKED: false,
+    TRAFFIC_LOCK_MSG: '잠김',
+    TRAFFIC_STALE_MSG: '갱신됨',
+    SETTINGS: { 'visitor_watch.ban_archive': JSON.stringify({ updated_at: '', items: [{ key: 'fp2:fp2_aabbccdd11223344', fp2: 'fp2_aabbccdd11223344', status: 'banned', push_ep_hash: H_FP }] }) },
+    confirm: () => true,
+    alert: m => fpAlerts.push(String(m)),
+    render: async () => { fpRendered++; },
+    sb: {
+      rpc: async () => ({ data: { ok: true, released_vids: [], released_fps: ['fp2:fp2_aabbccdd11223344'] }, error: null }),
+      from: tbl => {
+        if (tbl === 'visitor_ip_labels') {
+          return {
+            select: () => ({ in: async () => ({ data: [], error: null }) }),
+            insert: async () => ({ error: { message: 'optional push_ep write error' } }),
+          };
+        }
+        return {};
+      },
+    },
+  });
+  await fpCtx.returnBannedFp('fp2:fp2_aabbccdd11223344');
+  assert.equal(fpRendered, 1, '선택적 push_ep: 저장 실패가 주 복구 성공을 막아선 안 됨');
+  assert.equal(fpAlerts.length, 0);
+
+  // 5) trafficMemoDbCollectRows: push_ep: 접두어 제거 표시
+  const memoRows = bare.trafficMemoDbCollectRows({
+    labelRows: [{ key: `push_ep:${H_IP}`, label: 'auto_ban_exempt', memo: '원장 복구 · 2026-12-30', updated_at: '2026-12-30T05:10:00Z' }],
+  });
+  assert.equal(memoRows.length, 1);
+  assert.equal(memoRows[0].disp, H_IP);
+  assert.equal(memoRows[0].group, 'clinic');
 });
