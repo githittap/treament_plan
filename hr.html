@@ -11115,7 +11115,8 @@ function jevWatchConfig(settingsObj,opts){
   const trapMinNum=(rawTrapMin!==null&&rawTrapMin!==undefined&&typeof rawTrapMin!=='boolean'&&!/^\s*$/.test(String(rawTrapMin)))?Number(rawTrapMin):NaN;
   const trapMinValid=!hasTrapMin||(Number.isFinite(trapMinNum)&&trapMinNum>=0.10&&trapMinNum<=0.99);
   return {
-    version:1,
+    ...(parsed&&typeof parsed==='object'&&!Array.isArray(parsed)?parsed:{}),
+    version:(parsed&&Number.isInteger(Number(parsed.version))&&Number(parsed.version)>0)?Number(parsed.version):1,
     target_regions:regions,
     thresholds:{...def.thresholds,...tIn},
     auto_ban:{
@@ -11228,7 +11229,8 @@ function jevWatchValidateConfig(cfg){
     ok:true,
     error:'',
     config:{
-      version:1,
+      ...(cfg&&typeof cfg==='object'&&!Array.isArray(cfg)?cfg:{}),
+      version:(cfg&&Number.isInteger(Number(cfg.version))&&Number(cfg.version)>0)?Number(cfg.version):1,
       target_regions:normRegions,
       thresholds:{...t,fits_high:Number(fitsHigh.toFixed(2)),fits_low:Number(fitsLow.toFixed(2)),intensity_high:Number(intHigh.toFixed(2)),intensity_low:Number((t.intensity_low!=null?Number(t.intensity_low):1.0).toFixed(2))},
       auto_ban:{

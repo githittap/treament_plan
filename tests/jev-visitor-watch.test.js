@@ -7433,3 +7433,30 @@ test('M3-A Gate2 회귀: jevWatchReport M3 필드 보존(SETTINGS→HealthModel 
   assert.equal(mOverride.signals.find(s => s.id === 'cafe24_mkstat').level, 'bad');
   assert.equal(mOverride.status, 'critical');
 });
+
+test('B2 회귀: jevWatchConfig → jevWatchValidateConfig 저장 시 description 등 미편집 최상위 키와 version을 보존한다', () => {
+  const ctx = makeSandbox({ window: {}, SETTINGS: {} });
+  const loaded = ctx.jevWatchConfig({
+    'visitor_watch.config': JSON.stringify({
+      version: 2,
+      description: '운영 메모 보존 확인',
+      target_regions: [{ id: 'asan', label_ko: '아산', aliases: ['asan'], enabled: true }],
+      thresholds: { fits_high: 0.75, fits_low: 0.6, intensity_high: 1.8, intensity_low: 1.0 },
+      auto_ban: { enabled: true, local_patient_hold_threshold: 0.85 },
+      jp_trap_auto_ban_enabled: false,
+      trap_noul_min: 0.5,
+      llm_trap_guard_enabled: true,
+      gemini_bot_protect_enabled: true,
+      invite_tags: {},
+      canary_phrases: [],
+      reserved_relay_slugs: [],
+    }),
+  });
+  const res = ctx.jevWatchValidateConfig(loaded);
+  assert.equal(res.ok, true);
+  assert.equal(res.config.version, 2);
+  assert.equal(res.config.description, '운영 메모 보존 확인');
+  assert.equal(res.config.trap_noul_min, 0.5);
+  assert.equal(res.config.jp_trap_auto_ban_enabled, false);
+  assert.equal(res.config.auto_ban.local_patient_hold_threshold, 0.85);
+});

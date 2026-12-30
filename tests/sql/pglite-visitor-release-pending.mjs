@@ -363,7 +363,26 @@ try {
   const item50 = findArchItem(rbArch, 'ip:203.0.113.50');
   assert.deepEqual(item50.ad_sync, { naver: 'removed', google: 'removed' });
 
-  console.log('PASS: pglite-visitor-release-pending (auth/whitelist, IPv4/IPv6 remove_pending, patch transition, rollback)');
+  // B1 regression: re-apply M5 and verify 'unban' on a label-only IP (not in ban_archive)
+  // creates a 'released' archive item with remove_pending + requested_at
+  await db.exec(m5Sql);
+  await db.exec(`
+    insert into public.visitor_ip_labels (key, label, memo) values
+      ('ip:203.0.113.77', 'banned', '아카이브없는기존IP');
+  `);
+  await asUser(OWNER);
+  res = (await q(`select public.visitor_release_atomic('203.0.113.77', 'unban', '', '2026-12-30T12:10:00+09:00') r`))[0].r;
+  assert.equal(res.ok, true);
+  await resetRole();
+  const b1Arch = await readArchive();
+  const item77 = findArchItem(b1Arch, 'ip:203.0.113.77');
+  assert.ok(item77, 'B1: unban on label-only IP must create archive entry');
+  assert.equal(item77.status, 'released');
+  assert.equal(item77.ad_sync.naver, 'remove_pending');
+  assert.equal(item77.ad_sync.google, 'remove_pending');
+  assert.equal(item77.ad_sync.requested_at, '2026-12-30T12:10:00+09:00');
+
+  console.log('PASS: pglite-visitor-release-pending (auth/whitelist, IPv4/IPv6 remove_pending, B1 label-only unban, patch transition, rollback)');
 } finally {
   await db.close();
 }

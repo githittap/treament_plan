@@ -260,18 +260,32 @@ begin
     v_new_items := v_new_items || jsonb_build_array(v_elem);
   end loop;
 
-  if not v_found_arch and p_action = 'return' then
-    v_new_items := jsonb_build_array(jsonb_build_object(
-      'ip', v_ip, 'key', 'ip:' || v_ip, 'ip_version', case when position(':' in v_ip) > 0 then 6 else 4 end,
-      'banned_at', v_now_iso, 'returned_at', v_now_iso, 'status', 'returned', 'memo', v_memo,
-      'false_ban_alert', false,
-      'ad_sync', jsonb_build_object(
-        'naver', case when position(':' in v_ip) > 0 then 'ipv4_only' else 'remove_pending' end,
-        'google', 'remove_pending',
-        'requested_at', v_now_iso
-      ),
-      'batch', 'hub_return'
-    )) || v_new_items;
+  if not v_found_arch then
+    if p_action = 'return' then
+      v_new_items := jsonb_build_array(jsonb_build_object(
+        'ip', v_ip, 'key', 'ip:' || v_ip, 'ip_version', case when position(':' in v_ip) > 0 then 6 else 4 end,
+        'banned_at', v_now_iso, 'returned_at', v_now_iso, 'status', 'returned', 'memo', v_memo,
+        'false_ban_alert', false,
+        'ad_sync', jsonb_build_object(
+          'naver', case when position(':' in v_ip) > 0 then 'ipv4_only' else 'remove_pending' end,
+          'google', 'remove_pending',
+          'requested_at', v_now_iso
+        ),
+        'batch', 'hub_return'
+      )) || v_new_items;
+    else
+      v_new_items := jsonb_build_array(jsonb_build_object(
+        'ip', v_ip, 'key', 'ip:' || v_ip, 'ip_version', case when position(':' in v_ip) > 0 then 6 else 4 end,
+        'banned_at', v_now_iso, 'released_at', v_now_iso, 'status', 'released',
+        'false_ban_alert', false,
+        'ad_sync', jsonb_build_object(
+          'naver', case when position(':' in v_ip) > 0 then 'ipv4_only' else 'remove_pending' end,
+          'google', 'remove_pending',
+          'requested_at', v_now_iso
+        ),
+        'batch', 'hub_release'
+      )) || v_new_items;
+    end if;
   end if;
 
   insert into public.app_settings (key, value, updated_at)
