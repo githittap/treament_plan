@@ -523,6 +523,20 @@ tr.ban-warn-row td:first-child{box-shadow:inset 3px 0 0 #faad14}
 .tr-btn-group>:first-child{border-top-left-radius:8px;border-bottom-left-radius:8px}
 .tr-btn-group>:last-child{border-top-right-radius:8px;border-bottom-right-radius:8px}
 .tr-btn-group>:hover,.tr-btn-group>:focus-visible{z-index:1}
+#trafficTablesWrap,#jevWatchPanel,.tr-card{min-width:0;max-width:100%}
+#trafficTablesWrap .card{min-width:0;max-width:100%}
+@media(max-width:640px){
+  .tr-card{padding:12px 10px}
+  .tr-btn-group{flex-wrap:wrap;gap:4px}
+  .tr-btn-group>.mini,.tr-btn-group>a.mini{border-radius:8px;margin-left:0}
+  .jw-cal-grid{gap:2px}
+  .jw-cal-cell{padding:3px 2px;min-width:0}
+  .jw-cal-cnt{font-size:9.5px;overflow-wrap:anywhere}
+  .jw-cal-search{min-width:0;width:100%}
+  .jw-split-right{padding:10px}
+  .jw-tl-card{padding:8px 9px}
+  #trafficSearch{min-width:0!important;width:100%!important;max-width:100%!important}
+}
 /* 빈 화면 (Empty State) */
 .tr-empty-state{padding:26px 18px;text-align:center;border:1px dashed var(--line);border-radius:10px;background:rgba(255,255,255,.02)}
 .tr-es-icon{font-size:26px;line-height:1.2;margin-bottom:6px}
