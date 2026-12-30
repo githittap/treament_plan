@@ -10891,16 +10891,30 @@ function jevWatchNormalizeInviteTags(rawMap){
     const v=rawMap[k];
     if(typeof v==='string'){
       const tag=v.trim().toLowerCase();
-      if(/^[a-z0-9_.-]{1,40}$/.test(tag))out[slug]={tag:tag.slice(0,32),label:tag.slice(0,40),enabled:true};
+      if(/^[a-z0-9_.-]{1,32}$/.test(tag))out[slug]={tag,label:tag.slice(0,40),enabled:true};
     }else if(v&&typeof v==='object'&&!Array.isArray(v)){
       const tag=String(v.tag||v.invite_tag||'').trim().toLowerCase();
-      if(!/^[a-z0-9_.-]{1,40}$/.test(tag))return;
+      if(!/^[a-z0-9_.-]{1,32}$/.test(tag))return;
       const label=String(v.label||tag).trim().slice(0,40)||tag;
       const dest=typeof v.dest==='string'&&v.dest.trim()?v.dest.trim().slice(0,200):'';
-      const entry={tag:tag.slice(0,32),label,enabled:v.enabled!==false};
+      const entry={tag,label,enabled:v.enabled!==false};
       if(dest)entry.dest=dest;
       out[slug]=entry;
     }
+  });
+  return out;
+}
+function jevWatchPreserveCanaryPhrases(rawList){
+  if(!Array.isArray(rawList))return [];
+  const out=[];
+  rawList.forEach(item=>{
+    if(!item||typeof item!=='object'||Array.isArray(item))return;
+    const channel=String(item.channel||'').trim();
+    const price=String(item.price||'').trim();
+    const hours=String(item.hours||'').trim();
+    const term=String(item.term||'').trim();
+    const note=String(item.note||'').trim();
+    if(channel||price||hours||term||note)out.push({channel,price,hours,term,note});
   });
   return out;
 }
@@ -10992,7 +11006,8 @@ function jevWatchConfig(settingsObj,opts){
     gemini_bot_protect_enabled:(parsed&&Object.prototype.hasOwnProperty.call(parsed,'gemini_bot_protect_enabled'))?jevWatchStrictBool(parsed.gemini_bot_protect_enabled,true):def.gemini_bot_protect_enabled,
     trap_noul_min:(parsed&&parsed.trap_noul_min!=null&&parsed.trap_noul_min!==''&&Number.isFinite(Number(parsed.trap_noul_min)))?Number(parsed.trap_noul_min):def.trap_noul_min,
     invite_tags:jevWatchNormalizeInviteTags(parsed&&parsed.invite_tags),
-    canary_phrases:jevWatchNormalizeCanaryPhrases(parsed&&parsed.canary_phrases)
+    canary_phrases:jevWatchPreserveCanaryPhrases(parsed&&parsed.canary_phrases),
+    reserved_relay_slugs:(parsed&&Array.isArray(parsed.reserved_relay_slugs))?parsed.reserved_relay_slugs.map(x=>String(x||'').trim().toLowerCase()).filter(Boolean):[]
   };
 }
 function jevWatchValidateConfig(cfg){
@@ -11026,16 +11041,21 @@ function jevWatchValidateConfig(cfg){
   if(!Number.isFinite(localHold)||localHold<0.50||localHold>0.99)return {ok:false,error:'동네환자 보류 상한(local_patient_hold_threshold)은 0.50~0.99 사이여야 합니다.'};
   const trapMin=(cfg&&cfg.trap_noul_min!=null&&cfg.trap_noul_min!=='')?Number(cfg.trap_noul_min):0.70;
   if(!Number.isFinite(trapMin)||trapMin<0.10||trapMin>0.99)return {ok:false,error:'미끼 탐지 문턱(trap_noul_min)은 0.10~0.99 사이여야 합니다.'};
+  const dynamicReserved=new Set(
+    ((cfg&&Array.isArray(cfg.reserved_relay_slugs))?cfg.reserved_relay_slugs:[])
+      .concat((typeof window!=='undefined'&&Array.isArray(window._jevWatchReservedRelaySlugs))?window._jevWatchReservedRelaySlugs:[])
+      .map(x=>String(x||'').trim().toLowerCase()).filter(Boolean)
+  );
   const rawInv=(cfg&&cfg.invite_tags&&typeof cfg.invite_tags==='object'&&!Array.isArray(cfg.invite_tags))?cfg.invite_tags:{};
   const normInv={};
   const invKeys=Object.keys(rawInv);
   for(let i=0;i<invKeys.length;i++){
     const slug=String(invKeys[i]||'').trim().toLowerCase();
     if(!/^[a-z0-9_-]{1,40}$/.test(slug))return {ok:false,error:`초대링크 코드("${slug}")는 영문·숫자·-·_ 1~40자여야 합니다.`};
-    if(JEV_WATCH_RESERVED_INVITE_SLUGS.has(slug))return {ok:false,error:`초대링크 코드("${slug}")는 기존 공용 /go/ 경로와 겹쳐 사용할 수 없습니다.`};
+    if(JEV_WATCH_RESERVED_INVITE_SLUGS.has(slug)||dynamicReserved.has(slug))return {ok:false,error:`초대링크 코드("${slug}")는 기존 공용 /go/ 경로와 겹쳐 사용할 수 없습니다.`};
     const v=rawInv[invKeys[i]];
     const tag=typeof v==='string'?v.trim().toLowerCase():String((v&&(v.tag||v.invite_tag))||'').trim().toLowerCase();
-    if(!/^[a-z0-9_.-]{1,40}$/.test(tag))return {ok:false,error:`초대링크(${slug})의 내부 태그("${tag}")는 영문·숫자·_·.·- 1~40자여야 합니다.`};
+    if(!/^[a-z0-9_.-]{1,32}$/.test(tag))return {ok:false,error:`초대링크(${slug})의 내부 태그("${tag}")는 영문·숫자·_·.·- 1~32자여야 합니다.`};
     const label=typeof v==='string'?tag:(String((v&&v.label)||tag).trim().slice(0,40)||tag);
     const enabled=typeof v==='string'?true:!(v&&v.enabled===false);
     const dest=typeof v==='object'&&v&&typeof v.dest==='string'?v.dest.trim():'';
@@ -11053,7 +11073,7 @@ function jevWatchValidateConfig(cfg){
         return {ok:false,error:`초대링크(${slug}) 목적지 주소 형식이 올바르지 않습니다.`};
       }
     }
-    normInv[slug]=dest?{tag:tag.slice(0,32),label,enabled,dest}:{tag:tag.slice(0,32),label,enabled};
+    normInv[slug]=dest?{tag,label,enabled,dest}:{tag,label,enabled};
   }
   const rawCanList=(cfg&&Array.isArray(cfg.canary_phrases))?cfg.canary_phrases:[];
   if(rawCanList.length>50)return {ok:false,error:'카나리 문구는 최대 50행까지 저장할 수 있습니다.'};
@@ -16315,8 +16335,8 @@ function jevWatchAddInviteTag(root){
   if(!/^[a-z0-9_-]{1,40}$/.test(slug)||JEV_WATCH_RESERVED_INVITE_SLUGS.has(slug)){
     if(mEl)mEl.textContent='초대 코드는 기존 경로와 겹치지 않는 영문·숫자·-·_ 1~40자여야 합니다.';return;
   }
-  if(!/^[a-z0-9_.-]{1,40}$/.test(tag)){
-    if(mEl)mEl.textContent='내부 태그는 영문·숫자·_·.·- 1~40자여야 합니다.';return;
+  if(!/^[a-z0-9_.-]{1,32}$/.test(tag)){
+    if(mEl)mEl.textContent='내부 태그는 영문·숫자·_·.·- 1~32자여야 합니다.';return;
   }
   const wrap=host.querySelector('#jevWatchInviteRows');
   if(wrap)wrap.insertAdjacentHTML('beforeend',jevWatchInviteRowHtml(slug,dest?{tag,label,enabled:true,dest}:{tag,label,enabled:true},true));

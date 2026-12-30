@@ -6195,4 +6195,32 @@ test('쁘락치 덫 2단계: 기본값·원격 누락 Fail-Closed·유효성 검
   assert.match(html, /agency_or_trap_probe/);
   assert.match(html, /jp_trap_auto_ban_enabled/);
   assert.match(html, /JEV_TRAP_RULE=0/);
+
+  // [B9] 33자 태그 및 동적 공용 /go/ 슬러그 충돌 거부
+  const badLen = ctx.jevWatchValidateConfig({
+    target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }],
+    invite_tags: { ok1: { tag: 'a'.repeat(33), label: '김', enabled: true } },
+  });
+  assert.equal(badLen.ok, false);
+  const badDyn = ctx.jevWatchValidateConfig({
+    target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }],
+    reserved_relay_slugs: ['summer-evt'],
+    invite_tags: { 'summer-evt': { tag: 'partner_b', label: '파트너B', enabled: true } },
+  });
+  assert.equal(badDyn.ok, false);
+
+  // [N1] 기존 저장된 초과 카나리(51행·61자)는 로드 시 잘리지 않고 저장 검증에서 차단됨
+  const overRows = Array.from({ length: 51 }, (_, i) => ({
+    channel: i === 0 ? 'c'.repeat(61) : `ch_${i}`,
+    price: 'p', hours: 'h', term: 't', note: 'n',
+  }));
+  const loadedOver = ctx.jevWatchConfig({
+    'visitor_watch.config': JSON.stringify({
+      target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }],
+      canary_phrases: overRows,
+    }),
+  }, { preserveLoaded: true });
+  assert.equal(loadedOver.canary_phrases.length, 51);
+  assert.equal(loadedOver.canary_phrases[0].channel.length, 61);
+  assert.equal(ctx.jevWatchValidateConfig(loadedOver).ok, false);
 });
