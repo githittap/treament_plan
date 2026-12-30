@@ -5755,7 +5755,7 @@ test('3축 개편 R3: fits 결합 자동BAN·알림해시 재차단 설정 UI·�
   assert.equal(def.auto_ban.visits_7d_fits_min, 4);
   assert.equal(def.auto_ban.visits_10d_fits_min, 5);
   assert.equal(def.auto_ban.visits_30d_single_sec_fits_min, 6);
-  assert.equal(def.auto_ban.local_patient_hold_threshold, 0.70);
+  assert.equal(def.auto_ban.local_patient_hold_threshold, 0.85);
 
   // 경계값 검증 실패 케이스
   const baseCfg = { target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }], thresholds: def.thresholds };
@@ -6071,7 +6071,7 @@ test('Gate 2 회귀: visit_journey_30d[0] is_first_landing=false 보존 · confi
   assert.equal(cfgNull.auto_ban.visits_7d_fits_min, 4);
   assert.equal(cfgNull.auto_ban.visits_10d_fits_min, 5);
   assert.equal(cfgNull.auto_ban.visits_30d_single_sec_fits_min, 6);
-  assert.equal(cfgNull.auto_ban.local_patient_hold_threshold, 0.70);
+  assert.equal(cfgNull.auto_ban.local_patient_hold_threshold, 0.85);
 
   // 3) JEV_KW_DETAIL_URL_KEYS에 landing_ref 포함 → detail.landing_ref에서 검색어 추출
   const kwRes = ctx.jevWatchExtractSearchKeywords({
@@ -6092,7 +6092,7 @@ test('쁘락치 덫 2단계: 기본값·원격 누락 Fail-Closed·유효성 검
   assert.equal(defCfg.jp_trap_auto_ban_enabled, false);
   assert.equal(defCfg.llm_trap_guard_enabled, true);
   assert.equal(defCfg.gemini_bot_protect_enabled, true);
-  assert.equal(defCfg.trap_noul_min, 0.70);
+  assert.equal(defCfg.trap_noul_min, 0.50);
   assert.deepEqual({ ...defCfg.invite_tags }, {});
   assert.deepEqual(Array.from(defCfg.canary_phrases), []);
 
@@ -6248,4 +6248,9 @@ test('쁘락치 덫 2단계: 기본값·원격 누락 Fail-Closed·유효성 검
     const panelBad = ctx.jevWatchPanelHtml({ report: null, config: ldBad, isOwner: true });
     assert.match(panelBad, /DB 값 오류/);
   }
+
+  // [N2/N3/N4] 사용법 모달에 문턱 0.50 단독 충족 불가 · 면제 경보 제외 · 비검증 제미나이 경보 유지 명시
+  assert.match(html, /jp_trap_hit 단독 충족 불가/);
+  assert.match(html, /비검증 제미나이 유입\(document\.referrer\)이 미끼를 밟은 경우 차단만 제외하고 경보는 유지/);
+  assert.match(html, /안동·VPN·초정밀지문·알림해시·미끼 경보도 함께 제외됩니다/);
 });

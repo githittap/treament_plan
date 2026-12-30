@@ -10872,12 +10872,12 @@ const JEV_WATCH_DEFAULT_CONFIG={
   version:1,
   target_regions:JEV_WATCH_DEFAULT_REGIONS,
   thresholds:{fits_high:0.70,fits_low:0.30,intensity_high:2.0,periodic_monthly_visits:4,deep_recon_sections:3,out_desktop_min_visits:2,out_desktop_min_sections:2,out_desktop_min_dwell_sec:20,lookback_days:90,recent_days:30},
-  auto_ban:{enabled:false,reentry_2track_enabled:true,push_ep_hash_reban_enabled:true,fits_auto_ban_enabled:true,fits_auto_ban_min:0.70,days_7d_fits_min:3,visits_7d_fits_min:4,visits_10d_fits_min:5,visits_30d_single_sec_fits_min:6,local_patient_hold_threshold:0.70,visits_30d_min:5,sections_30d_min:3,visits_30d_require_sensitive:true,days_7d_min:3,days_7d_min_visits_per_day:2,days_7d_require_sensitive:false,ctrl_window_scope:'session',ctrl_warn_only_zoom_and_input:true,fp4_strict_auto_reban_enabled:false,exemption_override_policy:'allow_critical_only',max_per_run:10},
+  auto_ban:{enabled:false,reentry_2track_enabled:true,push_ep_hash_reban_enabled:true,fits_auto_ban_enabled:true,fits_auto_ban_min:0.70,days_7d_fits_min:3,visits_7d_fits_min:4,visits_10d_fits_min:5,visits_30d_single_sec_fits_min:6,local_patient_hold_threshold:0.85,visits_30d_min:5,sections_30d_min:3,visits_30d_require_sensitive:true,days_7d_min:3,days_7d_min_visits_per_day:2,days_7d_require_sensitive:false,ctrl_window_scope:'session',ctrl_warn_only_zoom_and_input:true,fp4_strict_auto_reban_enabled:false,exemption_override_policy:'allow_critical_only',max_per_run:10},
   messages:{immediate_title:'🚨 [방문자 감시관] 신고수집·퇴사자·경쟁 정탐 의심 감지',digest_title:'📋 [방문자 감시관] 21:00 일일 요약',hub_url:'https://jung-plant.com/hr.html#traffic',footer_guide:'자동 차단 활성 — 원장 관제 화면에서 결과 확인·1클릭 복구 가능'},
   jp_trap_auto_ban_enabled:false,
   llm_trap_guard_enabled:true,
   gemini_bot_protect_enabled:true,
-  trap_noul_min:0.70,
+  trap_noul_min:0.50,
   invite_tags:{},
   canary_phrases:[]
 };
@@ -11045,7 +11045,7 @@ function jevWatchValidateConfig(cfg){
   if(!Number.isFinite(visits30Single)||!Number.isInteger(visits30Single)||visits30Single<2||visits30Single>50)return {ok:false,error:'30일 1구역 집중 방문 횟수(visits_30d_single_sec_fits_min)는 2~50 사이 정수여야 합니다.'};
   if(!Number.isFinite(localHold)||localHold<0.50||localHold>0.99)return {ok:false,error:'동네환자 보류 상한(local_patient_hold_threshold)은 0.50~0.99 사이여야 합니다.'};
   const hasTrapMinCfg=Boolean(cfg&&Object.prototype.hasOwnProperty.call(cfg,'trap_noul_min'));
-  const rawTrapMinCfg=hasTrapMinCfg?cfg.trap_noul_min:0.70;
+  const rawTrapMinCfg=hasTrapMinCfg?cfg.trap_noul_min:0.50;
   const trapMin=(rawTrapMinCfg!==null&&rawTrapMinCfg!==undefined&&typeof rawTrapMinCfg!=='boolean'&&!/^\s*$/.test(String(rawTrapMinCfg)))?Number(rawTrapMinCfg):NaN;
   if((cfg&&cfg._trap_noul_min_invalid)||!Number.isFinite(trapMin)||trapMin<0.10||trapMin>0.99)return {ok:false,error:'미끼 탐지 문턱(trap_noul_min)은 0.10~0.99 사이 숫자여야 합니다. 기존 DB 값이 잘못됐거나 비어 있어 저장 전 수정이 필요합니다.'};
   const dynamicReserved=new Set(
@@ -14977,7 +14977,7 @@ function openTrafficGuideModal(){
 const TRAFFIC_USAGE_GUIDE_DATA={
   updated_at:'2026-12-30',
   principles:[
-    {title:'쁘락치 덫 2단계 (8문항 Jev · 불투명 초대링크 · 카나리 문구 · 제미나이 보호)',desc:'숨은 미끼링크(/?utm_source=jp_trap) 통과 또는 /go/<불투명코드> 초대링크 경유 방문자를 Jev 8문항 병렬 판정(신규 looks_like_trap_or_scraper_probe Noul + 4유형 Choice agency_or_trap_probe)으로 분류합니다. 주소창에는 내부 태그를 절대 노출하지 않으며, 서버가 detail.invite_tag와 jp_x를 보존합니다. 병원·복구 면제·공식 검색봇·gemini.google.com 경유 보호(gemini_bot_protect_enabled)와 연락 클릭(비안동 방문자 우선 제외 · 안동 활성 IP는 기존 확정 안동 무면제 정책 유지)은 코드 0차에서 최우선 제외됩니다. 미끼+Jev 0.70+ 결합 시 jp_trap_auto_ban_enabled=true이면 즉시 자동 차단(유선 PC IP+표식, 모바일 vid: 전용·공용 IP 보호)하고, 초대링크는 자동 차단 없이 🎫 초대 배지·경보만 띄웁니다. llm_trap_guard_enabled로 제미나이 조언기의 완화 금지 가드를 켜고 끌 수 있으며, 비상 스위치는 JEV_TRAP_RULE=0입니다.'},
+    {title:'쁘락치 덫 2단계 (8문항 Jev · 불투명 초대링크 · 카나리 문구 · 제미나이 보호)',desc:'숨은 미끼링크(/?utm_source=jp_trap) 통과 또는 /go/<불투명코드> 초대링크 경유 방문자를 Jev 8문항 병렬 판정(신규 looks_like_trap_or_scraper_probe Noul + 4유형 Choice agency_or_trap_probe)으로 분류합니다. 주소창에는 내부 태그를 절대 노출하지 않으며, 서버가 detail.invite_tag와 jp_x를 보존합니다. 복구 면제(auto_ban_exempt)·병원 보호(clinic_ignore)는 0차 최우선 제외되어 자동 차단뿐 아니라 안동·VPN·초정밀지문·알림해시·미끼 경보도 함께 제외됩니다. 비검증 제미나이 유입(document.referrer)이 미끼를 밟은 경우 차단만 제외하고 경보는 유지합니다. 미끼+Jev 0.50+ 결합 시 jp_trap_auto_ban_enabled=true이면 즉시 자동 차단(유선 PC IP+표식, 모바일 vid: 전용·공용 IP 보호)하고, 초대링크는 자동 차단 없이 🎫 초대 배지·경보만 띄웁니다. llm_trap_guard_enabled로 제미나이 조언기의 완화 금지 가드를 켜고 끌 수 있으며, 비상 스위치는 JEV_TRAP_RULE=0입니다.'},
     {title:'3축 개편 ① 알림 해시(push_ep_hash) 동일인 클러스터링 & 즉시 재차단',desc:'feed.php의 알림 해시(push_ep_hash)로 IP·쿠키가 바뀌어도 같은 기기를 연결합니다. 이미 차단된 기기가 차단 시각 이후 동일 알림 해시로 재접속하면 원장 직접 차단·자동 BAN 구분 없이 즉시 자동 재차단(유선 PC IP+표식, 모바일 통신사 공용 IP 보호 vid: 전용)하고 텔레그램/허브 경보와 사후보고를 발송합니다. 병원 IP·clinic_ignore·auto_ban_exempt(환자 복구) 대상은 최우선 제외합니다.'},
     {title:'3축 개편 ② 7·10·30일 표기 · 30일 상시 미니 달력 · 시간순 행동 스토리',desc:'feed.php?days=30과 landing_events 90일을 병합해 7일 이전 방문 누락을 없애고, 의심자 표에 "7일 X회 · 10일 Y회 · 30일 Z회"를 동시 표기합니다. 오른쪽 상세창 상단에 ① 최초 진입 한 줄 요약 띠(90일 기준 최초 랜딩·유입 경로·검색어 또는 포털 비공개 사유) ② 30일 미니 달력 히트맵(방문 횟수별 색 농도 · 날짜 클릭 필터 · 전체 회차 보기 복귀) ③ 1회차→N회차 시간순 행동 스토리(과거→최신순 기본 · 최신순 토글)를 상시 제공합니다.'},
     {title:'3축 개편 ③ AI 의심점수(fits) 결합형 자동 BAN 기준 강화',desc:'기존 30일(5회+ & 3구역+ & 민감구역) 규칙에 더해 7일(서로 다른 3일+ 또는 4회+ AND fits≥0.70), 10일(5회+ AND fits≥0.70), 30일 1구역 집중(6회+ AND fits≥0.70) 결합 규칙을 추가했습니다. 단순 3일 방문 평범한 환자는 자동 차단하지 않으며 기존 안전선 3종(연락 클릭 제외 · 동네환자 보류 · 모바일 vid: 전용)을 유지합니다. 모든 문턱값과 알림 해시 스위치는 허브 설정 UI에서 편집할 수 있습니다.'},
@@ -15066,10 +15066,10 @@ const TRAFFIC_USAGE_GUIDE_DATA={
     {raw:'push_ep_hash_reban',ko:'알림 해시(push_ep_hash) 일치 차단 기기 즉시 재차단',note:'원장·자동 구분 없음 · 병원/복구 최우선 제외'},
     {raw:'7d_fits_combined / 10d_fits_combined / 30d_single_sec_fits_combined',ko:'7일·10일·30일 1구역 집중 방문 + AI 의심점수(fits) 결합 자동 차단',note:'단순 3일 방문 평범한 환자 미차단 · 안전선 3종 유지'},
     {raw:'visit_journey_30d / daily_visits_30d',ko:'최근 30일 1회차→N회차 여정 배열 · 날짜별 방문 횟수 맵',note:'상세창 30일 미니 달력 및 시간순 행동 스토리 원천'},
-    {raw:'local_patient_hold_threshold',ko:'동네 실환자 의심 보류 확률 문턱값(기본 0.70)',note:'허브 설정 UI에서 직접 편집 가능'},
-    {raw:'looks_like_trap_or_scraper_probe',ko:'신규 8번째 Jev 문항: 숨은 미끼/초대링크 긁기·정탐 의심 확률',note:'문턱 0.70 확정 / 0.30~0.69 요약 / <0.30 기각'},
+    {raw:'local_patient_hold_threshold',ko:'동네 실환자 의심 보류 확률 문턱값(기본 0.85)',note:'허브 설정 UI에서 직접 편집 가능'},
+    {raw:'looks_like_trap_or_scraper_probe',ko:'신규 8번째 Jev 문항: 숨은 미끼/초대링크 긁기·정탐 의심 확률',note:'문턱 0.50 확정 (jp_trap_hit 단독 충족 불가 · 행동 의심 점수 AND 미끼 표식 동시 필요) / 0.30~0.49 요약 / <0.30 기각'},
     {raw:'agency_or_trap_probe',ko:'4번째 의심 유형: 미끼링크·대행사/후보 초대링크 탐색형',note:'동반 Noul(fits≥0.70) 없을 때 단독 확정 금지'},
-    {raw:'jp_trap_auto_ban_enabled',ko:'미끼링크+Jev 0.70+ 즉시 자동 차단 스위치',note:'유선 PC IP+표식 · 모바일 vid: 전용(공용 IP 보호)'},
+    {raw:'jp_trap_auto_ban_enabled',ko:'미끼링크+Jev 0.50+ 즉시 자동 차단 스위치',note:'유선 PC IP+표식 · 모바일 vid: 전용(공용 IP 보호)'},
     {raw:'llm_trap_guard_enabled',ko:'제미나이 2차 조언기 미끼/초대 완화 금지 토글',note:'OFF 시 하드코딩 미끼 보호 해제'},
     {raw:'gemini_bot_protect_enabled',ko:'공식 구글·제미나이 검색/인용 봇 및 gemini.google.com 경유 보호',note:'코드 0차 최우선 보호(경보·차단 제외)'},
     {raw:'invite_tags / canary_phrases',ko:'불투명 /go/<코드> 초대링크 매핑표 / 채널별 미세 표기 차이 카나리 관리표',note:'DB·허브 직접 편집(코드 하드코딩 0)'}
