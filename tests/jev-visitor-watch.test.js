@@ -7488,3 +7488,17 @@ test('B2/B14 회귀: jevWatchConfig → jevWatchValidateConfig 저장 시 descri
     assert.deepEqual(Object.keys(liveVal.config).filter(k => k.startsWith('_')), []);
   }
 });
+
+test('Note 6: trap_noul_min 렌더·저장 기본 폴백 0.50 (fits_high/fits_auto_ban_min 0.70 보존)', () => {
+  const ctx = makeSandbox();
+  const def = ctx.jevWatchConfig({});
+  assert.equal(def.trap_noul_min, 0.50);
+  assert.equal(def.thresholds.fits_high, 0.70);
+  assert.equal(def.auto_ban.fits_auto_ban_min, 0.70);
+  assert.ok(html.includes("cfg.trap_noul_min!=null?cfg.trap_noul_min:0.50"));
+  assert.ok(html.includes("Object.prototype.hasOwnProperty.call(base,'trap_noul_min')?base.trap_noul_min:0.50"));
+  assert.ok(!html.includes("미끼+Jev 0.70+ 즉시 자동 차단"));
+  assert.ok(html.includes("미끼+Jev 0.50+ 즉시 자동 차단"));
+  assert.ok(html.includes("fits_high:0.70"));
+  assert.ok(html.includes("fits_auto_ban_min:0.70"));
+});

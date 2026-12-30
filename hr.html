@@ -14502,7 +14502,7 @@ function jevWatchPanelHtml({report,config,isOwner,labelMap,mkFeed}={}){
         <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="jevWatchTrapAutoBanOn" ${jevWatchStrictBool(cfg.jp_trap_auto_ban_enabled,false)?'checked':''}> <b>🪤 미끼링크+Jev 즉시 자동 차단</b></label>
         <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="jevWatchLlmTrapGuardOn" ${!(cfg.llm_trap_guard_enabled===false)?'checked':''}> <b>🧠 제미나이 조언기 미끼 완화 금지</b></label>
         <label style="display:flex;align-items:center;gap:6px;font-size:12.5px"><input type="checkbox" id="jevWatchGeminiBotProtectOn" ${!(cfg.gemini_bot_protect_enabled===false)?'checked':''}> <b>🛡️ 공식 구글·제미나이 봇 보호</b></label>
-        <label class="sub">미끼 탐지 문턱 <input type="number" step="0.05" min="0.10" max="0.99" id="jevWatchTrapNoulMin" value="${esc(cfg._trap_noul_min_invalid?'':(cfg.trap_noul_min!=null?cfg.trap_noul_min:0.70))}" style="width:62px">${cfg._trap_noul_min_invalid?` <span class="b no" style="font-size:10px">⚠️ DB 값 오류(${esc(String(cfg.trap_noul_min))}) · 차단 보류 중</span>`:''}</label>
+        <label class="sub">미끼 탐지 문턱 <input type="number" step="0.05" min="0.10" max="0.99" id="jevWatchTrapNoulMin" value="${esc(cfg._trap_noul_min_invalid?'':(cfg.trap_noul_min!=null?cfg.trap_noul_min:0.50))}" style="width:62px">${cfg._trap_noul_min_invalid?` <span class="b no" style="font-size:10px">⚠️ DB 값 오류(${esc(String(cfg.trap_noul_min))}) · 차단 보류 중</span>`:''}</label>
       </div>
       <div style="margin:8px 0">
         <div class="sub" style="font-weight:700;margin-bottom:4px">🎫 불투명 초대링크 매핑표 (<code>lp.jung-plant.com/go/&lt;코드&gt;</code> → 내부 태그, 주소창 노출 없음)</div>
@@ -16316,7 +16316,7 @@ const TRAFFIC_USAGE_GUIDE_DATA={
     {raw:'invite_tags / canary_phrases',ko:'불투명 /go/<코드> 초대링크 매핑표 / 채널별 미세 표기 차이 카나리 관리표',note:'DB·허브 직접 편집(코드 하드코딩 0)'}
   ],
   changelog:[
-    {date:'2026-12-30',note:'쁘락치 덫 2단계(A안+미끼즉시차단) 구현: Jev 8문항 병렬(looks_like_trap_or_scraper_probe + suspect_type 4유형 agency_or_trap_probe) · 코드 0차 제미나이 보호(gemini_bot_protect_enabled) · 제미나이 조언기 토글(llm_trap_guard_enabled) · 미끼+Jev 0.70+ 즉시 자동 차단(jp_trap_auto_ban_enabled, 모바일 vid: 전용) · /go/<불투명코드> 초대링크(invite_tag·jp_x 서버 보존, 주소창 미노출) · 허브 🪤 미끼/🎫 초대 배지 및 설정/카나리 UI 추가(JEV_TRAP_RULE=0 스위치)',owner:'T4'},
+    {date:'2026-12-30',note:'쁘락치 덫 2단계(A안+미끼즉시차단) 구현: Jev 8문항 병렬(looks_like_trap_or_scraper_probe + suspect_type 4유형 agency_or_trap_probe) · 코드 0차 제미나이 보호(gemini_bot_protect_enabled) · 제미나이 조언기 토글(llm_trap_guard_enabled) · 미끼+Jev 0.50+ 즉시 자동 차단(jp_trap_auto_ban_enabled, 모바일 vid: 전용) · /go/<불투명코드> 초대링크(invite_tag·jp_x 서버 보존, 주소창 미노출) · 허브 🪤 미끼/🎫 초대 배지 및 설정/카나리 UI 추가(JEV_TRAP_RULE=0 스위치)',owner:'T4'},
     {date:'2026-12-30',note:'방문자 관제 3축 개편 반영: ① 알림 해시(push_ep_hash) 동일인 클러스터링 및 차단 시각 이후 재접속 즉시 자동 재차단(유선 IP+표식·모바일 vid: 전용·병원/환자복구 최우선 제외) ② 7·10·30일 방문 동시 표기 + 최초 진입 한 줄 요약 띠 + 30일 상시 미니 달력 히트맵 + 1회차→N회차 시간순 행동 스토리(feed.php 30일+landing_events 90일 병합) ③ 7·10·30일 1구역 집중 AI 의심점수(fits) 결합 자동 BAN 규칙 및 전 문턱값 설정 UI 연동',owner:'T4'},
     {date:'2026-12-30',note:'크롤러 영구 차단 3종 + B안 통합 반영: 서버 누적 차단(1분 25p/10분 60p) · 투명 덫 링크(/bbs/_jp_nav_idx.php) · robots.txt 전 허용 그룹 Disallow · 공식 CIDR/FCrDNS 이중 검증(HubSpot 차단) · AI 학습 전용 5종(CCBot·Bytespider·Amazonbot·GPTBot·Google-Extended) 분리 차단 · 누락 robots.txt 2곳(jung-plant.com · lp.jung-plant.com) 신설 · visitor_watch_jev.py 영구 차단 자동 승격 연동',owner:'T4'},
     {date:'2026-12-29',note:'안동 무면제 초강력차단 후속 정비 반영: 8종 면제부·외국어기기·동네환자 보류 예외 없이 즉시 초강력차단 + 모바일 다중지문 원자 RPC(visitor_mobile_strong_ban_atomic: vid+비공유 fp2·fp3, 미배포 404 시 안전 중단[Fail-Closed · 구 RPC 폴백 없음]) · 자동 호출 시 비보호 감시/메모 라벨 차단 승격(N1) · vid 기차단 기기의 새 고정 와이파이/유선 IP 추가 차단(N6) · 자동 출처 보존 및 운영 RPC 백업 완료',owner:'T4'},
@@ -17765,7 +17765,7 @@ async function saveJevWatchConfig(root){
     jp_trap_auto_ban_enabled:trapAbEl?Boolean(trapAbEl.checked):jevWatchStrictBool(base.jp_trap_auto_ban_enabled,false),
     llm_trap_guard_enabled:llmGuardEl?Boolean(llmGuardEl.checked):!(base.llm_trap_guard_enabled===false),
     gemini_bot_protect_enabled:gemProtEl?Boolean(gemProtEl.checked):!(base.gemini_bot_protect_enabled===false),
-    trap_noul_min:trapMinEl?(trapMinEl.value.trim()===''?(base._trap_noul_min_invalid?base.trap_noul_min:''):Number(trapMinEl.value.trim())):(Object.prototype.hasOwnProperty.call(base,'trap_noul_min')?base.trap_noul_min:0.70),
+    trap_noul_min:trapMinEl?(trapMinEl.value.trim()===''?(base._trap_noul_min_invalid?base.trap_noul_min:''):Number(trapMinEl.value.trim())):(Object.prototype.hasOwnProperty.call(base,'trap_noul_min')?base.trap_noul_min:0.50),
     _trap_noul_min_invalid:Boolean(trapMinEl?(trapMinEl.value.trim()===''&&base._trap_noul_min_invalid):base._trap_noul_min_invalid),
     invite_tags:invClean,
     canary_phrases:canWrapEl?jevWatchReadCanaryFromDom(host):(base.canary_phrases||[])
