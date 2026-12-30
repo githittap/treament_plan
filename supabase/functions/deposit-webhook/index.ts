@@ -7,8 +7,10 @@ import { sameHex, sha256Hex as tokenSha256Hex } from "../navertalk-webhook/paylo
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const MAX_EVENT_AGE_MS = 3 * 24 * 60 * 60 * 1000;
-const BUSAN_SMS_PATTERN =
-  /^\s*\[Web발신\]\s*부산(?<month>\d{2})\/(?<day>\d{2})\s+(?<hour>\d{2}):(?<minute>\d{2})\s+(?<maskedAccount>\d+\*+\d+)\s+(?<payer>\S+)\s+(?<transaction>입금|출금)\s*(?<amount>[0-9,]+)\s+잔액\s*[0-9,]+\s*$/u;
+const BUSAN_DEPOSIT_PATTERN =
+  /^\s*\[Web발신\]\s*부산(?<month>\d{2})\/(?<day>\d{2})\s+(?<hour>\d{2}):(?<minute>\d{2})\s+(?<maskedAccount>\d+\*+\d+)\s+(?<payer>.+?)\s+입금\s*(?<amount>[0-9,]+)\s+잔액\s*[0-9,]+\s*$/u;
+const BUSAN_WITHDRAWAL_PATTERN =
+  /^\s*\[Web발신\]\s*부산(?<month>\d{2})\/(?<day>\d{2})\s+(?<hour>\d{2}):(?<minute>\d{2})\s+(?<maskedAccount>\d+\*+\d+)\s+(?:.+?\s+)?출금\s*[0-9,]+(?:\s+.+?)?\s+잔액\s*[0-9,]+\s*$/u;
 const AMOUNT_PATTERN = /^\d{1,3}(,\d{3})*$/;
 const CARD_PAYER_PATTERN = /^[A-Z]{2}\d+$/;
 
@@ -62,7 +64,11 @@ export function parseBusanSms(
   receivedAtIso: string,
 ): ParseResult {
   const normalized = msg.replace(/\s+/g, " ").trim();
-  const match = BUSAN_SMS_PATTERN.exec(normalized);
+  if (BUSAN_WITHDRAWAL_PATTERN.test(normalized)) {
+    return { kind: "ignore", reason: "not-deposit" };
+  }
+
+  const match = BUSAN_DEPOSIT_PATTERN.exec(normalized);
   if (!match?.groups) {
     return { kind: "error", reason: "format" };
   }
@@ -74,12 +80,12 @@ export function parseBusanSms(
     minute: minuteText,
     maskedAccount,
     payer,
-    transaction,
     amount: amountText,
   } = match.groups;
 
-  if (transaction !== "입금") {
-    return { kind: "ignore", reason: "not-deposit" };
+  const trimmedPayer = payer.trim();
+  if (!trimmedPayer) {
+    return { kind: "error", reason: "format" };
   }
 
   if (!AMOUNT_PATTERN.test(amountText)) {
@@ -126,8 +132,8 @@ export function parseBusanSms(
     record: {
       bank_dt: new Date(bankDtMs).toISOString(),
       amount,
-      payer_raw: payer,
-      is_card: CARD_PAYER_PATTERN.test(payer),
+      payer_raw: trimmedPayer,
+      is_card: CARD_PAYER_PATTERN.test(trimmedPayer),
       account_tail: maskedTail(maskedAccount),
       masked_account: maskedAccount,
     },
