@@ -6085,3 +6085,91 @@ test('Gate 2 회귀: visit_journey_30d[0] is_first_landing=false 보존 · confi
   });
   assert.ok(kwRes.keywords.includes('아산 치과'));
 });
+
+test('쁘락치 덫 2단계: 기본값·원격 누락 Fail-Closed·유효성 검증·배지·UI·사용법 모달이 일치한다', () => {
+  const ctx = makeSandbox();
+  const defCfg = ctx.jevWatchConfig({});
+  assert.equal(defCfg.jp_trap_auto_ban_enabled, true);
+  assert.equal(defCfg.llm_trap_guard_enabled, true);
+  assert.equal(defCfg.gemini_bot_protect_enabled, true);
+  assert.equal(defCfg.trap_noul_min, 0.70);
+  assert.deepEqual({ ...defCfg.invite_tags }, {});
+  assert.deepEqual(Array.from(defCfg.canary_phrases), []);
+
+  // 원격 JSON에 jp_trap_auto_ban_enabled 키가 없으면 Fail-Closed(false) 유지
+  const remoteNoTrap = ctx.jevWatchConfig({
+    'visitor_watch.config': JSON.stringify({ auto_ban: { enabled: true } }),
+  });
+  assert.equal(remoteNoTrap.jp_trap_auto_ban_enabled, false);
+  assert.equal(remoteNoTrap.llm_trap_guard_enabled, true);
+  assert.equal(remoteNoTrap.gemini_bot_protect_enabled, true);
+
+  // 유효성 검증: 예약 슬러그 / 외부 도메인 / 잘못된 문턱 거부
+  const badSlug = ctx.jevWatchValidateConfig({
+    target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }],
+    invite_tags: { fb: { tag: 'x1', label: 'X', enabled: true } },
+  });
+  assert.equal(badSlug.ok, false);
+  const badDest = ctx.jevWatchValidateConfig({
+    target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }],
+    invite_tags: { p7k2: { tag: 'x1', label: 'X', dest: 'https://evil.example/' } },
+  });
+  assert.equal(badDest.ok, false);
+  const badMin = ctx.jevWatchValidateConfig({
+    target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }],
+    trap_noul_min: 0.05,
+  });
+  assert.equal(badMin.ok, false);
+
+  const good = ctx.jevWatchValidateConfig({
+    target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }],
+    jp_trap_auto_ban_enabled: true,
+    llm_trap_guard_enabled: true,
+    gemini_bot_protect_enabled: true,
+    trap_noul_min: 0.70,
+    invite_tags: { p7k2: { tag: 'partner_a', label: '파트너A', enabled: true } },
+    canary_phrases: [{ channel: '채널1', price: '50만원', hours: '평일 10:00', term: '당일인레이', note: '테스트' }],
+  });
+  assert.equal(good.ok, true);
+  assert.equal(good.config.invite_tags.p7k2.tag, 'partner_a');
+  assert.equal(good.config.canary_phrases.length, 1);
+
+  // 배지 및 의심자 표·상세창·설정 UI 렌더링 검증
+  assert.equal(ctx.jevWatchSuspectLabel('agency_or_trap_probe'), '미끼·대행사 탐색형');
+  const rep = ctx.jevWatchReport({
+    'visitor_watch.latest_report': JSON.stringify({
+      generated_at: '2026-12-30T18:30:00+09:00',
+      summary: { immediate_count: 1, digest_count: 0, candidates: 1 },
+      items: [{
+        cluster_id: 'ip:211.200.10.20',
+        ip: '211.200.10.20',
+        action: 'immediate_alert',
+        suspect_type: 'agency_or_trap_probe',
+        jp_trap_hit: true,
+        trap_probe_prob: 0.93,
+        invite_tag: 'partner_a',
+        invite_tag_label: '파트너A',
+        invite_slug: 'p7k2',
+        warning_badges: ['🪤 미끼링크 통과', '🎫 초대(파트너A)'],
+      }],
+    }),
+  });
+  const panel = ctx.jevWatchPanelHtml({ report: rep, config: good.config, isOwner: true });
+  assert.match(panel, /🪤 미끼 93%/);
+  assert.match(panel, /🎫 초대\(파트너A\)/);
+  assert.match(panel, /🪤 미끼·대행사 탐색/);
+  assert.match(panel, /id="jevWatchTrapAutoBanOn"/);
+  assert.match(panel, /id="jevWatchLlmTrapGuardOn"/);
+  assert.match(panel, /id="jevWatchGeminiBotProtectOn"/);
+  assert.match(panel, /id="jevWatchTrapNoulMin"/);
+  assert.match(panel, /id="jevWatchInviteRows"/);
+  assert.match(panel, /id="jevWatchCanaryRows"/);
+  // 중복 🪤 미끼링크 통과 배지 칩 방지 확인 (제목 1줄 요약 텍스트와 구분)
+  assert.equal((panel.match(/<span[^>]*>🪤 미끼링크 통과<\/span>/g) || []).length, 0);
+
+  // 사용법 모달 정본 동기화 확인
+  assert.match(html, /looks_like_trap_or_scraper_probe/);
+  assert.match(html, /agency_or_trap_probe/);
+  assert.match(html, /jp_trap_auto_ban_enabled/);
+  assert.match(html, /JEV_TRAP_RULE=0/);
+});
