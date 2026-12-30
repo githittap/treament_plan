@@ -11127,7 +11127,8 @@ function jevWatchValidateConfig(cfg){
       gemini_bot_protect_enabled:(cfg&&cfg.gemini_bot_protect_enabled===undefined)?true:jevWatchStrictBool(cfg.gemini_bot_protect_enabled,true),
       trap_noul_min:Number(trapMin.toFixed(2)),
       invite_tags:normInv,
-      canary_phrases:normCanary
+      canary_phrases:normCanary,
+      reserved_relay_slugs:Array.from(dynamicReserved)
     }
   };
 }
@@ -14969,7 +14970,7 @@ function openTrafficGuideModal(){
 const TRAFFIC_USAGE_GUIDE_DATA={
   updated_at:'2026-12-30',
   principles:[
-    {title:'쁘락치 덫 2단계 (8문항 Jev · 불투명 초대링크 · 카나리 문구 · 제미나이 보호)',desc:'숨은 미끼링크(/?utm_source=jp_trap) 통과 또는 /go/<불투명코드> 초대링크 경유 방문자를 Jev 8문항 병렬 판정(신규 looks_like_trap_or_scraper_probe Noul + 4유형 Choice agency_or_trap_probe)으로 분류합니다. 주소창에는 내부 태그를 절대 노출하지 않으며, 서버가 detail.invite_tag와 jp_x를 보존합니다. 병원·복구 면제·공식 검색봇·gemini.google.com 경유 보호(gemini_bot_protect_enabled)와 연락 클릭은 코드 0차에서 최우선 제외됩니다. 미끼+Jev 0.70+ 결합 시 jp_trap_auto_ban_enabled=true이면 즉시 자동 차단(유선 PC IP+표식, 모바일 vid: 전용·공용 IP 보호)하고, 초대링크는 자동 차단 없이 🎫 초대 배지·경보만 띄웁니다. llm_trap_guard_enabled로 제미나이 조언기의 완화 금지 가드를 켜고 끌 수 있으며, 비상 스위치는 JEV_TRAP_RULE=0입니다.'},
+    {title:'쁘락치 덫 2단계 (8문항 Jev · 불투명 초대링크 · 카나리 문구 · 제미나이 보호)',desc:'숨은 미끼링크(/?utm_source=jp_trap) 통과 또는 /go/<불투명코드> 초대링크 경유 방문자를 Jev 8문항 병렬 판정(신규 looks_like_trap_or_scraper_probe Noul + 4유형 Choice agency_or_trap_probe)으로 분류합니다. 주소창에는 내부 태그를 절대 노출하지 않으며, 서버가 detail.invite_tag와 jp_x를 보존합니다. 병원·복구 면제·공식 검색봇·gemini.google.com 경유 보호(gemini_bot_protect_enabled)와 연락 클릭(비안동 방문자 우선 제외 · 안동 활성 IP는 기존 확정 안동 무면제 정책 유지)은 코드 0차에서 최우선 제외됩니다. 미끼+Jev 0.70+ 결합 시 jp_trap_auto_ban_enabled=true이면 즉시 자동 차단(유선 PC IP+표식, 모바일 vid: 전용·공용 IP 보호)하고, 초대링크는 자동 차단 없이 🎫 초대 배지·경보만 띄웁니다. llm_trap_guard_enabled로 제미나이 조언기의 완화 금지 가드를 켜고 끌 수 있으며, 비상 스위치는 JEV_TRAP_RULE=0입니다.'},
     {title:'3축 개편 ① 알림 해시(push_ep_hash) 동일인 클러스터링 & 즉시 재차단',desc:'feed.php의 알림 해시(push_ep_hash)로 IP·쿠키가 바뀌어도 같은 기기를 연결합니다. 이미 차단된 기기가 차단 시각 이후 동일 알림 해시로 재접속하면 원장 직접 차단·자동 BAN 구분 없이 즉시 자동 재차단(유선 PC IP+표식, 모바일 통신사 공용 IP 보호 vid: 전용)하고 텔레그램/허브 경보와 사후보고를 발송합니다. 병원 IP·clinic_ignore·auto_ban_exempt(환자 복구) 대상은 최우선 제외합니다.'},
     {title:'3축 개편 ② 7·10·30일 표기 · 30일 상시 미니 달력 · 시간순 행동 스토리',desc:'feed.php?days=30과 landing_events 90일을 병합해 7일 이전 방문 누락을 없애고, 의심자 표에 "7일 X회 · 10일 Y회 · 30일 Z회"를 동시 표기합니다. 오른쪽 상세창 상단에 ① 최초 진입 한 줄 요약 띠(90일 기준 최초 랜딩·유입 경로·검색어 또는 포털 비공개 사유) ② 30일 미니 달력 히트맵(방문 횟수별 색 농도 · 날짜 클릭 필터 · 전체 회차 보기 복귀) ③ 1회차→N회차 시간순 행동 스토리(과거→최신순 기본 · 최신순 토글)를 상시 제공합니다.'},
     {title:'3축 개편 ③ AI 의심점수(fits) 결합형 자동 BAN 기준 강화',desc:'기존 30일(5회+ & 3구역+ & 민감구역) 규칙에 더해 7일(서로 다른 3일+ 또는 4회+ AND fits≥0.70), 10일(5회+ AND fits≥0.70), 30일 1구역 집중(6회+ AND fits≥0.70) 결합 규칙을 추가했습니다. 단순 3일 방문 평범한 환자는 자동 차단하지 않으며 기존 안전선 3종(연락 클릭 제외 · 동네환자 보류 · 모바일 vid: 전용)을 유지합니다. 모든 문턱값과 알림 해시 스위치는 허브 설정 UI에서 편집할 수 있습니다.'},

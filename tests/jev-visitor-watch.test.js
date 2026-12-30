@@ -6208,6 +6208,16 @@ test('쁘락치 덫 2단계: 기본값·원격 누락 Fail-Closed·유효성 검
     invite_tags: { 'summer-evt': { tag: 'partner_b', label: '파트너B', enabled: true } },
   });
   assert.equal(badDyn.ok, false);
+  // [R3-B5] 일반 설정 저장 후에도 reserved_relay_slugs 보존 -> 재로드·재저장 시에도 충돌 차단
+  const savedDyn = ctx.jevWatchValidateConfig({
+    target_regions: [{ id: 'asan', label_ko: '아산시', enabled: true, aliases: ['아산'] }],
+    reserved_relay_slugs: ['summer-evt'],
+    invite_tags: {},
+  });
+  assert.equal(savedDyn.ok, true);
+  assert.deepEqual(Array.from(savedDyn.config.reserved_relay_slugs), ['summer-evt']);
+  const reloadedDyn = ctx.jevWatchConfig({ 'visitor_watch.config': JSON.stringify(savedDyn.config) }, { preserveLoaded: true });
+  assert.equal(ctx.jevWatchValidateConfig({ ...reloadedDyn, invite_tags: { 'summer-evt': { tag: 'partner_b', label: '파트너B', enabled: true } } }).ok, false);
 
   // [N1] 기존 저장된 초과 카나리(51행·61자)는 로드 시 잘리지 않고 저장 검증에서 차단됨
   const overRows = Array.from({ length: 51 }, (_, i) => ({
