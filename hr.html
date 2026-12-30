@@ -11225,11 +11225,17 @@ function jevWatchValidateConfig(cfg){
   const msgs={...JEV_WATCH_DEFAULT_CONFIG.messages,...((cfg&&cfg.messages)||{})};
   msgs.immediate_title=String(msgs.immediate_title||JEV_WATCH_DEFAULT_CONFIG.messages.immediate_title).trim();
   msgs.digest_title=String(msgs.digest_title||JEV_WATCH_DEFAULT_CONFIG.messages.digest_title).trim();
+  const cleanTopCfg={};
+  if(cfg&&typeof cfg==='object'&&!Array.isArray(cfg)){
+    for(const [k,val] of Object.entries(cfg)){
+      if(!k.startsWith('_'))cleanTopCfg[k]=val;
+    }
+  }
   return {
     ok:true,
     error:'',
     config:{
-      ...(cfg&&typeof cfg==='object'&&!Array.isArray(cfg)?cfg:{}),
+      ...cleanTopCfg,
       version:(cfg&&Number.isInteger(Number(cfg.version))&&Number(cfg.version)>0)?Number(cfg.version):1,
       target_regions:normRegions,
       thresholds:{...t,fits_high:Number(fitsHigh.toFixed(2)),fits_low:Number(fitsLow.toFixed(2)),intensity_high:Number(intHigh.toFixed(2)),intensity_low:Number((t.intensity_low!=null?Number(t.intensity_low):1.0).toFixed(2))},

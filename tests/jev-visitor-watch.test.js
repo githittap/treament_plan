@@ -7434,24 +7434,25 @@ test('M3-A Gate2 회귀: jevWatchReport M3 필드 보존(SETTINGS→HealthModel 
   assert.equal(mOverride.status, 'critical');
 });
 
-test('B2 회귀: jevWatchConfig → jevWatchValidateConfig 저장 시 description 등 미편집 최상위 키와 version을 보존한다', () => {
+test('B2/B14 회귀: jevWatchConfig → jevWatchValidateConfig 저장 시 description·version·13키(내부 _키 제외)를 정확히 보존한다', () => {
   const ctx = makeSandbox({ window: {}, SETTINGS: {} });
-  const loaded = ctx.jevWatchConfig({
-    'visitor_watch.config': JSON.stringify({
-      version: 2,
-      description: '운영 메모 보존 확인',
-      target_regions: [{ id: 'asan', label_ko: '아산', aliases: ['asan'], enabled: true }],
-      thresholds: { fits_high: 0.75, fits_low: 0.6, intensity_high: 1.8, intensity_low: 1.0 },
-      auto_ban: { enabled: true, local_patient_hold_threshold: 0.85 },
-      jp_trap_auto_ban_enabled: false,
-      trap_noul_min: 0.5,
-      llm_trap_guard_enabled: true,
-      gemini_bot_protect_enabled: true,
-      invite_tags: {},
-      canary_phrases: [],
-      reserved_relay_slugs: [],
-    }),
-  });
+  const orig = {
+    version: 2,
+    description: '운영 메모 보존 확인',
+    target_regions: [{ id: 'asan', label_ko: '아산', aliases: ['asan'], enabled: true }],
+    thresholds: { fits_high: 0.75, fits_low: 0.6, intensity_high: 1.8, intensity_low: 1.0 },
+    auto_ban: { enabled: true, local_patient_hold_threshold: 0.85 },
+    messages: { immediate_title: '즉시', digest_title: '요약' },
+    jp_trap_auto_ban_enabled: false,
+    trap_noul_min: 0.5,
+    llm_trap_guard_enabled: true,
+    gemini_bot_protect_enabled: true,
+    invite_tags: {},
+    canary_phrases: [],
+    reserved_relay_slugs: [],
+  };
+  const loaded = ctx.jevWatchConfig({ 'visitor_watch.config': JSON.stringify(orig) });
+  assert.equal(loaded._trap_noul_min_invalid, false);
   const res = ctx.jevWatchValidateConfig(loaded);
   assert.equal(res.ok, true);
   assert.equal(res.config.version, 2);
@@ -7459,4 +7460,31 @@ test('B2 회귀: jevWatchConfig → jevWatchValidateConfig 저장 시 descriptio
   assert.equal(res.config.trap_noul_min, 0.5);
   assert.equal(res.config.jp_trap_auto_ban_enabled, false);
   assert.equal(res.config.auto_ban.local_patient_hold_threshold, 0.85);
+  assert.equal(Object.prototype.hasOwnProperty.call(res.config, '_trap_noul_min_invalid'), false);
+  assert.deepEqual(Object.keys(res.config).filter(k => k.startsWith('_')), []);
+  assert.equal(Object.keys(res.config).length, 13);
+  assert.deepEqual(Object.keys(res.config.auto_ban).length, 21);
+
+  // 실제 운영 사전 백업 파일이 있으면 무변경 왕복 시 최상위 키 집합(13키)·auto_ban(21키)·값 보존 확인
+  const bp = 'Z:\\12_외부AI\\Antigravity\\방문자_의심감시관_Jev\\backup_m1m5_deploy_20261230\\pre_apply_app_settings_backup.json';
+  if (fs.existsSync(bp)) {
+    const bak = JSON.parse(fs.readFileSync(bp, 'utf8'));
+    const rows = Array.isArray(bak) ? bak : (bak.rows || bak.data || []);
+    const cfgRow = rows.find(r => r.key === 'visitor_watch.config');
+    assert.ok(cfgRow);
+    const liveOrig = JSON.parse(cfgRow.value);
+    const liveLoaded = ctx.jevWatchConfig({ 'visitor_watch.config': cfgRow.value });
+    const liveVal = ctx.jevWatchValidateConfig(liveLoaded);
+    assert.equal(liveVal.ok, true);
+    assert.deepEqual(Object.keys(liveVal.config).sort(), Object.keys(liveOrig).sort());
+    assert.equal(Object.keys(liveVal.config).length, 13);
+    assert.deepEqual(Object.keys(liveVal.config.auto_ban).sort(), Object.keys(liveOrig.auto_ban).sort());
+    assert.equal(Object.keys(liveVal.config.auto_ban).length, 21);
+    assert.equal(liveVal.config.version, liveOrig.version);
+    assert.equal(liveVal.config.description, liveOrig.description);
+    assert.equal(liveVal.config.trap_noul_min, 0.5);
+    assert.equal(liveVal.config.jp_trap_auto_ban_enabled, false);
+    assert.equal(liveVal.config.auto_ban.local_patient_hold_threshold, 0.85);
+    assert.deepEqual(Object.keys(liveVal.config).filter(k => k.startsWith('_')), []);
+  }
 });
